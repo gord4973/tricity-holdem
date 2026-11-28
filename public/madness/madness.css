@@ -278,3 +278,12 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .meter.jpwin { animation: jpWin .6s ease-in-out infinite alternate; border-radius: 8px; } .meter.jpwin b { color: var(--jpC2, #fff6b8); text-shadow: 0 0 12px var(--jpC, #ffd84a); }
 @keyframes jpWin { from { box-shadow: 0 0 0 rgba(255,216,74,0); } to { box-shadow: 0 0 calc(18px * var(--k)) var(--jpC, #ffd84a), inset 0 0 calc(10px * var(--k)) var(--jpC, #ffd84a); } }
 #jp.lvl4 #jpName { top: 15%; } #jp.lvl4 #jpTag { top: 8.5%; }
+
+/* t151u: ?debug=1 audio diagnostics — hidden from normal play */
+#audDiag { position: absolute; z-index: 95; right: 4px; top: 12%; width: min(52vw, 240px); max-height: 48%; overflow: hidden; background: rgba(0,0,0,.86); color: #9f6; font: 10px/1.25 ui-monospace, Menlo, monospace; border: 1px solid #2a6a2a; border-radius: 7px; padding: 4px 6px; pointer-events: auto; }
+#audDiag.min { width: auto; max-width: 70vw; max-height: none; }
+#audDiag.min pre { display: none; }
+#audDiag header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #cfc; font: 400 11px Russo, sans-serif; cursor: pointer; }
+#audDiag header small { font: 10px ui-monospace, monospace; }
+#audDiag button { font-size: 10px; background: #000; color: #9f6; border: 1px solid #3a3; border-radius: 3px; padding: 1px 5px; }
+#audDiag pre { margin: 6px 0 0; max-height: 40vh; overflow: auto; white-space: pre; }

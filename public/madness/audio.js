@@ -18,7 +18,8 @@
   let silentEl = null; function mediaUnlock() { if (silentEl) return; try { silentEl = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA='); silentEl.playsInline = true; silentEl.setAttribute('playsinline', ''); silentEl.loop = false; silentEl.volume = 0.01;
       const pr = silentEl.play(); pr && pr.then(() => diag.media = 'ok').catch(() => diag.media = 'blocked'); } catch (e) { diag.media = 'error'; } }
   const unlock = () => { init(); mediaUnlock(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); if (ctx) { diag.unlocks++; try { const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0); } catch (e) {} } };
-  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { capture: true, passive: true });
+  for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) unlock(); }); addEventListener('pageshow', unlock); addEventListener('focus', unlock);
   const now = () => ctx.currentTime;
   function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
   function osc(type, f0, f1, t, dur, peak, dest, a = .005) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur); env(g, t, a, peak, dur); o.connect(g); g.connect(dest || master); o.start(t); o.stop(t + a + dur + .05); return o; }
@@ -38,6 +39,8 @@
     jpThunder() { const t = now(); noise(t, .9, .5, 'lowpass', 500); osc('sine', 70, 28, t, .8, .5); },
     rollEnd(q = 0) { const t = now(); arp([60, 64, 67, 72, 76, 79, 84, 88], t, .08, .5, .1, 'square'); chord([72, 76, 79, 84], t + .7, 1.4, .1, 'sawtooth'); },
     win(n = 0) { const t = now(); arp([72, 76, 79, 84].map(x => x + (n % 3) * 2), t, .07, .18, .1, 'triangle'); },
+    // t151u: heard only if the recorded symbol clip has not decoded yet (so Android never gets silence on a win)
+    symWin(sym, lvl = 0) { const t = now(), k = ({ PH: 0, OU: 2, EV: 4, EC: 1, RV: 3, TI: 5, KY: 7 }[sym] || 0); arp([72, 76, 79, 84].map(x => x + k), t, .07, .2 + (lvl || 0) * .05, .1 + (lvl || 0) * .02, 'triangle'); },
     bigWin() { const t = now(); arp([60, 64, 67, 72, 76, 79, 84], t, .09, .4, .12, 'square'); chord([72, 76, 79], t + .7, 1.2, .1, 'sawtooth'); noise(t + .65, .9, .12, 'highpass', 5000); },
     fanfare() { const t = now(); [[67, 0], [67, .12], [67, .24], [72, .4], [76, .7], [79, .9]].forEach(([n, d]) => { osc('sawtooth', N(n), 0, t + d, .3, .1); osc('square', N(n - 12), 0, t + d, .3, .06); }); chord([72, 76, 79, 84], t + 1.1, 1.4, .09, 'sawtooth'); },
     coin(i = 0) { const t = now(), f = 1600 + (i % 7) * 140; osc('square', f, 0, t, .06, .07); osc('square', f * 1.5, 0, t + .06, .12, .06); },
@@ -89,7 +92,7 @@
     musicT = setInterval(() => { if (!ctx || muted) return; const t = now(); osc('sawtooth', N(bass[step % 16]), 0, t, .12, .05); if (step % 2) noise(t, .03, .04, 'highpass', 8000); if (step % 4 === 0) osc('sine', 110, 40, t, .12, .12); step++; }, 125); }
 
   // ================= t120u recorded samples =================
-  const SFX_V = '1';
+  const SFX_V = '2';
   // per-clip playback gain (clips are peak-normalised; transient / sparse clips get a lift, dense beds are pulled down)
   const GAIN = { applause: 1, beep: .45, beepGo: .55, bill: 1, blowoff: 1, boom: 1, burnout: .9, chaching: 1.1, cheer: .9, chime: 1, click: .8, coin: .9, coins: 1.2, crowd: .9, drift: 1, engineLoop: .55, engineLoop2: .6,
     engineStart: 1.2, fanfare: 1, fanfareBig: 1, fireworks: 1.6, gear: 1, gravel: .8, gravelHit: 1, horn: 1, humLoop: .45, impact: .9, launch: 1, limiter: .9, mud: 1.1, passby: .9, passby2: 1.1, passby3: 1, plug: 1.3,
@@ -100,15 +103,33 @@
   const CORE = ['reelSpin', 'reelStop', 'reelStopHeavy', 'click', 'tick', 'coin', 'coins', 'whoosh', 'rev', 'rev2', 'screechShort', 'limiter', 'engineLoop', 'chaching', 'drift', 'turbo', 'fanfare', 'crowd', 'fireworks', 'impact', 'whoosh2', 'horn', 'chime', 'spark', 'plug', 'plugIn', 'surge', 'powerUp', 'blowoff', 'beep', 'unlock', 'humLoop', 'fanfareBig', 'limiter', 'burnout', 'screech', 'boom', 'tada', 'applause', 'cheer', 'zap', 'launch', 'engineStart', 'passby', 'coins'];
   const buf = {}, loading = {}; let sbus = null, preloaded = false;
   Object.assign(diag, { total: ALL.length, loaded: 0, failed: [], errors: [], fmt: {}, http: {}, samples: 0 });
-  const canAAC = (() => { try { const a = document.createElement('audio'); return !!(a.canPlayType && a.canPlayType('audio/mp4; codecs="mp4a.40.2"').replace(/no/, '')); } catch (e) { return false; } })();
-  function decode(ab) { return new Promise((res, rej) => { try { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); } catch (e) { rej(e); } }); }
+  // t151u/t152u: canPlayType tests the HTML <audio> element, NOT decodeAudioData. Chrome (Blink, including Android and desktop) often
+  // reports AAC/m4a as playable, then decodeAudioData hangs or fails — and a hung decode left later clips (symbol wins) unloaded.
+  // WebKit (Safari and iPad Chrome) decodes m4a perfectly, so it still prefers m4a. Everyone else prefers mp3, which decodeAudioData handles reliably.
+  // If the first format fails or times out, the other format is tried. Failed loads are retried on the next play.
+  const isWebKit = /Apple Computer/.test(navigator.vendor) || /iP(ad|hone|od)/.test(navigator.userAgent);
+  const prefer = isWebKit ? ['m4a', 'mp3'] : ['mp3', 'm4a'];
+  const DEC_N = /Android/i.test(navigator.userAgent) ? 1 : 2;
+  Object.assign(diag, { engine: isWebKit ? 'webkit' : (/firefox/i.test(navigator.userAgent) ? 'gecko' : 'blink'), prefer: prefer.slice(), vendor: navigator.vendor || '' });
+  function decode(ab) { const copy = ab.slice(0); return new Promise((res, rej) => { let done = false;
+      const ok = b => { if (done) return; if (!b || !b.length || b.duration < .005) return bad(new Error('empty buffer')); done = true; clearTimeout(tm); res(b); };
+      const bad = e => { if (done) return; done = true; clearTimeout(tm); rej(e || new Error('decode failed')); };
+      const tm = setTimeout(() => bad(new Error('decode timeout')), 5000);
+      try { const p = ctx.decodeAudioData(copy, ok, bad); if (p && p.then) p.then(ok, bad); } catch (e) { bad(e); } }); }
+  let decActive = 0, decWait = [];
+  const decLock = () => new Promise(r => { if (decActive < DEC_N) { decActive++; r(); } else decWait.push(() => { decActive++; r(); }); });
+  const decUnlock = () => { decActive--; if (decWait.length) decWait.shift()(); };
   function load(n) { if (buf[n]) return Promise.resolve(buf[n]); if (loading[n]) return loading[n];
-    return loading[n] = (async () => { for (const ext of (canAAC ? ['m4a', 'mp3'] : ['mp3', 'm4a'])) { try { const r = await fetch(`/madness/sfx/${n}.${ext}?v=${SFX_V}`); diag.http[n + '.' + ext] = r.status; if (!r.ok) continue;
-        const b = await decode(await r.arrayBuffer()); buf[n] = b; diag.loaded++; diag.fmt[n] = ext; return b; } catch (e) { diag.errors.push(n + '.' + ext + ': ' + ((e && e.message) || e)); } }
-      diag.failed.push(n); return null; })(); }
-  async function pool(list, k = 3) { const q = list.slice(); await Promise.all([...Array(k)].map(async () => { while (q.length) await load(q.shift()); })); }
-  function preload() { if (preloaded || !ctx) return; preloaded = true; pool(CORE, 4).then(() => { const rest = ALL.filter(n => !CORE.includes(n)); const go = () => pool(rest, 2); (window.requestIdleCallback || (f => setTimeout(f, 800)))(go); }); }
-  window.MadAudio_loadAll = () => { preloaded = true; return pool(ALL, 4); };
+    return loading[n] = (async () => { const errs = [];
+      for (const ext of prefer) { try { const r = await fetch(`/madness/sfx/${n}.${ext}?v=${SFX_V}`); diag.http[n + '.' + ext] = r.status; if (!r.ok) { errs.push(n + '.' + ext + ': HTTP ' + r.status); continue; }
+          const ab = await r.arrayBuffer(); await decLock(); let b; try { b = await decode(ab); } finally { decUnlock(); }
+          buf[n] = b; diag.loaded++; diag.fmt[n] = ext; if (errs.length) diag.errors.push(...errs); return b; }
+        catch (e) { errs.push(n + '.' + ext + ': ' + ((e && e.message) || e)); } }
+      diag.errors.push(...errs); diag.failed.push(n); delete loading[n]; return null; })(); }
+  async function pool(list, k) { k = k || DEC_N; const q = list.slice(); await Promise.all([...Array(k)].map(async () => { while (q.length) await load(q.shift()); })); }
+  function preload() { if (preloaded || !ctx) return; preloaded = true; pool(CORE, DEC_N).then(() => { const rest = ALL.filter(n => !CORE.includes(n) && !buf[n]); const go = () => pool(rest, DEC_N); (window.requestIdleCallback || (f => setTimeout(f, 400)))(go); }); }
+  window.MadAudio_loadAll = () => { preloaded = true; return pool(ALL, DEC_N); };
+  window.MadAudio_retry = () => { (diag.failed.splice(0) || []).forEach(n => { delete loading[n]; load(n); }); };
   function bus() { if (!sbus) { sbus = ctx.createGain(); sbus.gain.value = 1; sbus.connect(master); } return sbus; }
   // play one clip; returns the node pair, or null (and starts loading it) if it isn't decoded yet
   function smp(n, o = {}) { const b = buf[n]; if (!b) { load(n); return null; } const t = now() + (o.delay || 0), src = ctx.createBufferSource(), g = ctx.createGain();
@@ -166,7 +187,7 @@
         case 'RV': r = o('horn', { gain: .75, dur: .45 }); o('horn', { gain: .75, dur: .35, delay: .5 }); o('rev2', { gain: .8, delay: .9 }); break; // RVR: horn toot-toot + rev
         case 'KY': r = o('beep', { gain: .8, rate: 1.3 }); o('beep', { gain: .8, rate: 1.3, delay: .2 }); o('unlock', { gain: .8, delay: .45 }); break; // smart key: fob chirp-chirp + unlock
         default: r = o('coins'); }
-      if (L >= 2) o('crowd', { gain: .6, delay: .5 }); (diag.symWins = diag.symWins || []).push(sym); if (diag.symWins.length > 40) diag.symWins.shift(); return r || 1; },
+      if (L >= 2) o('crowd', { gain: .6, delay: .5 }); if (!r) S.symWin(sym, L); (diag.symWins = diag.symWins || []).push(sym); if (diag.symWins.length > 40) diag.symWins.shift(); return r || 1; },
     phLand: (n = 0) => smp('horn', { gain: .45, rate: 1.1 }) && (smp('chime', { gain: .35, rate: 1.2 }), 1),
     // t129u CHARGE plug lands: connector clunk snapping in + zap/crackle + rising power-up hum; the 2nd and 3rd plug zap harder and hum higher
     plugLand: (k = 1) => { k = Math.max(1, Math.min(3, k)); const r = smp('plugIn', { gain: .8 + k * .12, rate: 1 + (k - 1) * .09 });
@@ -221,6 +242,24 @@
     return { set(x) { const t = now(); v.src.playbackRate.setTargetAtTime(rate0 + x * rateK, t, .08); v.g.gain.setTargetAtTime(GAIN[n] * (base + x * gK), t, .1); }, stop() { if (this.s) return; this.s = 1; const t = now(); v.g.gain.setTargetAtTime(0, t, .12); v.src.stop(t + .8); } }; }
   engine = function () { if (!ctx || muted) return { set() {}, stop() {} }; return loopHandle('engineLoop', .8, .7, 1.3, .4) || engineSynth(); };
   hum = function () { if (!ctx || muted) return { set() {}, stop() {} }; return loopHandle('humLoop', .7, .85, .5, .5) || humSynth(); };
-  window.MadAudio = { init, unlock, music, engine, hum, state: () => ctx ? ctx.state : 'none', play(name, ...a) { if (!ctx || muted) return; try { if (!(R[name] && R[name](...a)) && S[name]) S[name](...a); diag.plays++; diag.last = name; (diag.log = diag.log || []).push(name); if (diag.log.length > 80) diag.log.shift(); } catch (e) { console.warn(e); } }, load, preload, loaded: () => Object.keys(buf), sfx: ALL, diag, get muted() { return muted; },
+  // t151u: ?debug=1 shows a live clip-status panel (tap the header to expand) so a phone can confirm every sound decoded
+  function audioPanel() { if (!/[?&]debug=/.test(location.search)) return;
+    const boot = () => { if (document.getElementById('audDiag')) return; const el = document.createElement('div'); el.id = 'audDiag'; el.className = 'min';
+      el.innerHTML = '<header>AUDIO <small id=audDiagSum></small><span><button type=button id=audDiagRetry>retry</button> <button type=button id=audDiagX>show</button></span></header><pre id=audDiagPre></pre>';
+      (document.getElementById('app') || document.body).appendChild(el);
+      const btn = el.querySelector('#audDiagX'); el.querySelector('header').addEventListener('click', e => { if (e.target.closest('button') && e.target.id === 'audDiagRetry') return; const on = el.classList.toggle('min'); btn.textContent = on ? 'show' : 'hide'; });
+      el.querySelector('#audDiagRetry').addEventListener('click', e => { e.stopPropagation(); if (window.MadAudio_retry) window.MadAudio_retry(); });
+      const paint = () => { const sm = document.getElementById('audDiagSum'), pre = document.getElementById('audDiagPre'); if (!sm) return;
+        const fail = diag.failed.length; sm.textContent = `${diag.loaded}/${diag.total} ${diag.engine || ''} ${ctx ? ctx.state : 'none'}${fail ? ' FAIL ' + fail : ''}`;
+        sm.style.color = fail || (ctx && ctx.state !== 'running') ? '#f66' : '#9f6';
+        if (el.classList.contains('min')) return;
+        const lines = [`prefer ${(diag.prefer || []).join(' then ')}  muted ${muted ? 'YES' : 'no'}  plays ${diag.plays}  samples ${diag.samples}`, ''];
+        for (const n of ALL) { const st = buf[n] ? 'OK' : (diag.failed.includes(n) ? 'FAIL' : (loading[n] ? '...' : '—')); const dur = buf[n] ? (buf[n].duration.toFixed(2) + 's') : ''; lines.push(`${st.padEnd(5)}${n.padEnd(14)}${(diag.fmt[n] || '').padEnd(5)}${dur}`); }
+        if (diag.errors.length) { lines.push('', 'errors:'); diag.errors.slice(-16).forEach(e => lines.push(e)); }
+        pre.textContent = lines.join('\n'); };
+      paint(); setInterval(paint, 500); };
+    if (document.body) boot(); else addEventListener('DOMContentLoaded', boot); }
+  audioPanel();
+    window.MadAudio = { init, unlock, music, engine, hum, state: () => ctx ? ctx.state : 'none', play(name, ...a) { if (!ctx || muted) return; try { if (!(R[name] && R[name](...a)) && S[name]) S[name](...a); diag.plays++; diag.last = name; (diag.log = diag.log || []).push(name); if (diag.log.length > 80) diag.log.shift(); } catch (e) { console.warn(e); } }, load, preload, loaded: () => Object.keys(buf), sfx: ALL, diag, get muted() { return muted; },
     setMuted(m) { muted = m; localStorage.setItem('madMuteV2', m ? '1' : '0'); if (master) master.gain.value = m ? 0 : .8; if (m) music(false); }, names: [...new Set([...Object.keys(S), ...Object.keys(R)])] };
 })();
