@@ -295,3 +295,12 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 @keyframes brPulse { from { transform: translateX(-50%) scale(1); box-shadow: 0 0 8px #ff7a00; } to { transform: translateX(-50%) scale(1.07); box-shadow: 0 0 22px #ffb000; } }
 /* t157u: boost gauge -> 3rd flag flight overlay */
 #boostFly { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 46; pointer-events: none; }
+
+/* t158u: CASH OUT sits next to SPIN, so ask once more before printing the voucher. KEEP PLAYING is the bigger, default action. Tap the dimmed backdrop to keep playing. The overlay is fixed and on top of the bar so a miss-tap can't hit SPIN. */
+#cashConfirm { position: fixed; inset: 0; z-index: 96; background: rgba(0,0,0,.82); }
+#cashConfirm .cashCard { background: #14101c; border: 2px solid #ffd84a; border-radius: 18px; padding: calc(22px * var(--k)) calc(20px * var(--k)); width: min(90vw, 420px); text-align: center; box-shadow: 0 0 40px rgba(255,200,60,.35), 0 12px 40px rgba(0,0,0,.6); }
+#cashConfirm h2 { margin: 0 0 calc(18px * var(--k)); font: 400 calc(26px * var(--k)) Russo, sans-serif; color: #fff; letter-spacing: .3px; }
+#cashKeep { display: block; width: 100%; border: 0; border-radius: 14px; padding: calc(18px * var(--k)) calc(16px * var(--k)); font: 400 calc(22px * var(--k)) Russo, sans-serif; background: linear-gradient(#ffe46a, #e69200); color: #3a1200; box-shadow: 0 4px 0 #7a3d00, inset 0 1px 0 rgba(255,255,255,.5); }
+#cashKeep:active { transform: translateY(2px); box-shadow: 0 2px 0 #7a3d00; }
+#cashYes { display: block; width: 100%; margin-top: calc(12px * var(--k)); border: 0; border-radius: 12px; padding: calc(12px * var(--k)) calc(14px * var(--k)); font: 800 italic calc(16px * var(--k)) Barlow, sans-serif; background: linear-gradient(#2fbf71, #146b3c); color: #fff; box-shadow: 0 3px 0 #0a3a20, inset 0 1px 0 rgba(255,255,255,.25); }
+#cashYes:active { transform: translateY(2px); box-shadow: 0 1px 0 #0a3a20; }

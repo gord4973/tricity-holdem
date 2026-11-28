@@ -8,7 +8,7 @@ const BASE = process.env.MADNESS_URL || 'http://localhost:3490', URL = BASE + '/
     try {
       await p.setViewport({ ...vp, isMobile: true, hasTouch: true }); await p.goto(URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForFunction(() => window.G && !G.busy);
       await p.evaluate(() => { window.__madSpeed = .3; dbg.style.display = 'none'; }); await p.click('#billBtn'); await wait(300); await p.waitForFunction(() => !G.busy && G.st.cents > 0, { timeout: 30000 });
-      await p.click('#cashBtn'); await wait(1700);
+      await p.click('#cashBtn'); await p.waitForSelector('#cashConfirm:not(.hidden)', { timeout: 10000 }); await p.click('#cashYes'); await wait(1700);
       const r = await p.evaluate(() => { const t = document.getElementById('ticket'), b = t.getBoundingClientRect(); return { vis: !t.classList.contains('hidden') && getComputedStyle(t).display !== 'none', l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, vw: innerWidth, vh: innerHeight, txt: t.innerText, fs: parseFloat(getComputedStyle(t).fontSize) }; });
       assert.ok(r.vis, 'voucher shown'); assert.ok(r.l >= 0 && r.r <= r.vw && r.t >= 0 && r.b <= r.vh, 'voucher inside viewport ' + JSON.stringify(r)); assert.ok(r.w >= 150, 'wide enough');
       assert.ok(/CASH-OUT VOUCHER/.test(r.txt) && /\$100\.00/.test(r.txt) && /TICKET #/.test(r.txt), 'readable text'); assert.ok(r.fs >= 9, 'font size ' + r.fs);

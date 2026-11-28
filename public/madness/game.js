@@ -58,6 +58,11 @@ function shake() { const m = $('frame'); m.classList.remove('shakeX'); void m.of
 // ---------------- bill acceptor & ticket ----------------
 async function insertBill() { if (busy) return; A.init(); busy = true; meters(); const b = $('bill'); b.classList.remove('hidden', 'go'); void b.offsetWidth; b.classList.add('go'); A.play('bill');
   await sleep(1200); b.classList.add('hidden'); st.cents += 10000; st.inserted += 10000; save(); await roll('cents', st.cents, 1000, true); A.play('coin', 4); A.play('engineStart'); busy = false; meters(); }
+function cashConfirmOpen() { if (busy || st.cents <= 0) return; if (!$('cashConfirm').classList.contains('hidden')) return;
+  if (auto) { auto = false; $('autoBtn').classList.remove('on'); }
+  $('cashConfirmQ').textContent = 'Cash out ' + money(st.cents) + '?'; $('cashConfirm').classList.remove('hidden'); try { A.play('click'); } catch (e) {} }
+function cashConfirmClose() { $('cashConfirm').classList.add('hidden'); }
+function cashConfirmYes() { cashConfirmClose(); cashOut(); }
 async function cashOut() { if (busy || st.cents <= 0) return; A.init(); busy = true; meters(); const amt = st.cents, no = ++st.ticketNo; st.cents = 0; save();
   const t = $('ticket'); t.innerHTML = `<h4>MITSUBISHI MADNESS</h4><div>CASH-OUT VOUCHER</div><div class=amt>${money(amt)}</div><div>PLAY MONEY · NO CASH VALUE</div><div>${new Date().toLocaleString()}</div><div>TICKET #${no}</div><div class=bc></div><div style="text-align:center;margin-top:4px">tap to take ticket</div>`;
   { const pr = $('cashWrap').getBoundingClientRect(); t.style.bottom = Math.max(8, innerHeight - pr.top + 10) + 'px'; } // t128u: centred above the panel, fully on screen
@@ -151,6 +156,7 @@ function forceOf(kind) {
 // t110u: the win banner (and win highlights) go away the instant a new spin is pressed / starts (base, autoplay, free spins)
 function clearWinBanner() { stopWinCycle(); try { SH.clear(); } catch (e) {} const wb = $('winBanner'); wb.classList.add('hidden'); wb.textContent = ''; $('frame').classList.remove('winning'); try { reels.clearWin(); } catch (e) {} }
 async function spin() {
+  if (!$('cashConfirm').classList.contains('hidden')) return; // t158u: the confirm covers SPIN; never start a spin under it (auto or click-through)
   A.init(); exitAttract(); if (busy) { quick = true; reels.stopNow(); return; }
   clearWinBanner(); jackpotCeleOff();
   if (st.cents < betCents()) { auto = false; $('autoBtn').classList.remove('on'); A.play('deny'); toast(st.cents > 0 ? 'Not enough credits for this bet — lower the bet or insert a bill' : 'Insert a $100 bill to play'); $('billBtn').classList.remove('pulse'); void $('billBtn').offsetWidth; $('billBtn').classList.add('pulse'); return; }
@@ -492,7 +498,10 @@ function showRules() { $('menuBody').innerHTML = `<h3>DRIFT WILD</h3><p>Any spin
   <h3>PHEV CHARGE</h3><p>The Outlander PHEV plugs in. Tap to charge in bursts of 3 – 9 km (REGEN BOOST doubles a burst). A POWER SURGE can stop the charge. Every km pays 1× your bet; a FULL CHARGE is 72 km = 72× bet.</p>`; }
 function showAbout() { $('menuBody').innerHTML = `<p><b>MITSUBISHI MADNESS</b> is a play-money game for fun. No real money, no prizes, no cash value. Vehicle names and pictures show the current Mitsubishi line-up; jackpot amounts are play credits, not vehicles.</p><p>Return to player ≈ ${(window.__rtp || 95.5)}% (simulated). Played ${st.played} spins on this device.</p>`; }
 // ---------------- wiring ----------------
-$('spinBtn').addEventListener('click', spin); $('billBtn').addEventListener('click', insertBill); $('cashBtn').addEventListener('click', cashOut);
+$('spinBtn').addEventListener('click', spin); $('billBtn').addEventListener('click', insertBill); $('cashBtn').addEventListener('click', cashConfirmOpen);
+$('cashKeep').addEventListener('click', e => { e.stopPropagation(); cashConfirmClose(); });
+$('cashYes').addEventListener('click', e => { e.stopPropagation(); cashConfirmYes(); });
+$('cashConfirm').addEventListener('click', e => { if (e.target.id === 'cashConfirm') cashConfirmClose(); });
 $('betUp').addEventListener('click', () => { if (busy) return; st.bet = Math.min(M.BETS.length - 1, st.bet + 1); save(); meters(); A.play('click'); });
 $('betDn').addEventListener('click', () => { if (busy) return; st.bet = Math.max(0, st.bet - 1); save(); meters(); A.play('click'); });
 $('maxBtn').addEventListener('click', () => { if (busy) return; st.bet = M.BETS.length - 1; save(); meters(); A.play('click'); spin(); });

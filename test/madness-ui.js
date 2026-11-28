@@ -87,7 +87,7 @@ const FORCES = (process.env.FORCES || 'win,multi,big,mega,madness,wild,drift,alm
     await p.click('#spinBtn'); await wait(40); assert.ok(await p.evaluate(() => document.getElementById('winBanner').classList.contains('hidden')), 'cycle cleared on SPIN'); await idle();
     console.log('win cycle ok: ' + wc.labels.join(' + ') + ' = ' + wc.total.toFixed(2)); }
   // cash out
-  await p.click('#cashBtn'); await p.waitForFunction(() => G.st.cents === 0 && !G.busy, { timeout: 30000 }); assert.ok(await p.evaluate(() => !document.getElementById('ticket').classList.contains('hidden')), 'ticket printed'); console.log('cash out ok');
+  await p.click('#cashBtn'); await p.waitForSelector('#cashConfirm:not(.hidden)', { timeout: 10000 }); await p.click('#cashYes'); await p.waitForFunction(() => G.st.cents === 0 && !G.busy, { timeout: 30000 }); assert.ok(await p.evaluate(() => !document.getElementById('ticket').classList.contains('hidden')), 'ticket printed'); console.log('cash out ok');
   // attract mode
   await p.evaluate(() => __attract.enter()); await wait(400); assert.ok(await p.evaluate(() => __attract.on), 'attract on'); if (SHOTS) await p.screenshot({ path: SHOTS + '/attract-' + TAG + '.png' }); await p.mouse.click(200, 300); await wait(200); assert.ok(!(await p.evaluate(() => __attract.on)), 'tap exits attract');
   // iPad Pro portrait
