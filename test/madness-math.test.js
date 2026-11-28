@@ -29,7 +29,13 @@ test('triggers: 3/4/5 flags -> wheel tier 1/2/3, 3 plugs -> PHEV charge, meter f
   for (const n of [3, 4, 5]) { const s = M.spin(1, Math.random, { force: g => { for (let r = 0; r < 5; r++) for (let y = 0; y < 3; y++) if (/FL|PL/.test(g[r][y].s)) g[r][y] = { s: 'RV' }; for (let r = 0; r < n; r++) g[r][0] = { s: 'FL' }; } }); assert.deepStrictEqual([s.trigger.type, s.trigger.tier], ['wheel', n - 2]); }
   const c = M.spin(1, Math.random, { force: g => { for (let r = 0; r < 5; r++) for (let y = 0; y < 3; y++) if (/FL|PL/.test(g[r][y].s)) g[r][y] = { s: 'RV' }; for (const r of [0, 2, 4]) g[r][2] = { s: 'PL' }; } }); assert.strictEqual(c.trigger.type, 'charge');
   const m = { n: M.METER_MAX - 1 }; const s = M.spin(1, Math.random, { meter: m, force: g => { for (let r = 0; r < 5; r++) for (let y = 0; y < 3; y++) if (/FL|PL/.test(g[r][y].s)) g[r][y] = { s: 'RV' }; g[0][0] = { s: 'FL' }; } });
-  assert.ok(s.meter.full && s.trigger.via === 'meter' && m.n === 0);
+  // t155u: the filling spin only CHARGES the meter (no wheel); a full meter needs exactly 2 flags on a later spin
+  assert.ok(s.meter.ready && !s.trigger && m.n === M.METER_MAX);
+  const flagsN = n => g => { for (let r = 0; r < 5; r++) for (let y = 0; y < 3; y++) if (/FL|PL/.test(g[r][y].s)) g[r][y] = { s: 'RV' }; for (let r = 0; r < n; r++) g[r][0] = { s: 'FL' }; };
+  const s0 = M.spin(1, Math.random, { meter: m, force: flagsN(0) }); assert.ok(!s0.trigger && m.n === M.METER_MAX, 'charged meter waits on 0 flags');
+  const s1 = M.spin(1, Math.random, { meter: m, force: flagsN(1) }); assert.ok(!s1.trigger && s1.meter.waiting && m.n === M.METER_MAX, 'charged meter waits on 1 flag (SO CLOSE)');
+  const s2 = M.spin(1, Math.random, { meter: m, force: flagsN(2) }); assert.ok(s2.trigger && s2.trigger.via === 'meter' && s2.trigger.tier === 1 && s2.meter.fire && m.n === 0, 'charged + 2 flags = wheel tier 1, meter emptied');
+  const mm = { n: M.METER_MAX }; const s3 = M.spin(1, Math.random, { meter: mm, force: flagsN(3) }); assert.ok(s3.trigger.via === 'flags' && mm.n === M.METER_MAX, '3 flags stay the normal wheel and keep the charge');
 });
 test('reel strips: specials at most once per 3-row window', () => {
   for (const S of [...M.STRIPS, ...M.FREE_STRIPS]) for (let i = 0; i < S.length; i++) for (const k of ['FL', 'PL', 'WD']) if (S[i] === k) for (const d of [1, 2]) assert.notStrictEqual(S[(i + d) % S.length], k);
@@ -136,9 +142,9 @@ test('t138u/t139u: 3 BOOST GAUGES (reels 2-4) launch the BOOSTED WHEEL (no locks
   const rng = M.mulberry32(138); let boosts = 0, meterFires = 0; const meter = { n: 0 }; const N = 600000;
   for (let i = 0; i < N; i++) { const s = M.spin(1, rng, { meter }); if (s.boosts >= 3) { assert.ok(s.trigger && s.trigger.via === 'boost' && s.trigger.tier === M.BOOST_TIER && s.trigger.type === 'wheel'); boosts++; } if (s.trigger && s.trigger.via === 'meter') meterFires++; }
   assert.ok(N / boosts > 350 && N / boosts < 1000, 'boost every ' + (N / boosts).toFixed(0)); assert.ok(meterFires > 600, 'meter still fires ' + meterFires);
-  // the meter path is unchanged: METER_MAX - 1 + one flag = wheel via meter
-  const m2 = { n: M.METER_MAX - 1 }; let got = null; for (let seed = 1; seed < 5000 && !got; seed++) { m2.n = M.METER_MAX - 1; const s = M.spin(1, M.mulberry32(seed), { meter: m2, noDrift: true }); if (s.trigger && s.trigger.via === 'meter') got = s; }
-  assert.ok(got && got.trigger.tier === 1, 'meter wheel still tier 1');
+  // t155u: charged meter + 2 flags -> tier-1 wheel via meter (pays unchanged: same wheel)
+  const m2 = { n: M.METER_MAX }; let got = null; for (let seed = 1; seed < 5000 && !got; seed++) { m2.n = M.METER_MAX; const s = M.spin(1, M.mulberry32(seed), { meter: m2, noDrift: true }); if (s.trigger && s.trigger.via === 'meter') got = s; }
+  assert.ok(got && got.trigger.tier === 1 && got.flags === 2, 'meter wheel is tier 1 on exactly 2 flags');
   for (let seed = 1; seed <= 200; seed++) { const w = M.spinWheel(1, M.mulberry32(seed), M.BOOST_TIER, { forceRevUp: false }); assert.ok(!w.locked); }
 });
 
@@ -160,4 +166,8 @@ test('t143u: 3 flags in a free spin grow the reels ONE more row for the rest of 
   const mean = (mode, n = 40000) => { const g = M.mulberry32(77); let s = 0; for (let i = 0; i < n; i++) s += M.bonusRound(1, g, mode).win; return s / n; };
   const t = mean('turbo'), n = mean('nitro'), m = mean('madness', 30000);
   assert.ok(t > 9.5 && t < 13.5, 'turbo round ' + t); assert.ok(n > 34 && n < 47, 'nitro round ' + n); assert.ok(m > 125 && m < 195, 'madness round ' + m);
+});
+
+test('t155u: full boost meter needs 2 flags - RTP stays ~95% and it still fires about as often as before', () => {
+  const r = M.simulate(1500000, M.mulberry32(155)); assert.ok(r.rtp > .935 && r.rtp < .965, 'rtp ' + r.rtp.toFixed(4)); assert.ok(r.meterEvery > 300 && r.meterEvery < 600, 'meter fires every ' + (r.meterEvery || 0).toFixed(0));
 });

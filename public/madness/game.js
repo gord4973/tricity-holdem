@@ -50,7 +50,7 @@ const disp = { cents: st.cents, win: 0 };
 function meters() { window.__denom = st.denom; $('mCash').textContent = money(disp.cents); $('mCred').textContent = Math.floor(disp.cents / st.denom).toLocaleString(); $('mBet').textContent = betCr(); $('mBetD').textContent = money(betCents()); $('mWin').textContent = cr(disp.win).toLocaleString(); $('mWinD').textContent = money(toCents(disp.win)); $('denomTxt').textContent = denomTxt(st.denom);
   const b = bet(); $('jpG').textContent = usd(M.JP.grand * b); $('jpJ').textContent = usd(M.JP.major * b); $('jpN').textContent = usd(M.JP.minor * b); $('jpM').textContent = usd(M.JP.mini * b);
   $('betDn').disabled = $('betUp').disabled = $('maxBtn').disabled = $('denomBtn').disabled = busy; $('cashBtn').disabled = busy || st.cents <= 0; $('billBtn').disabled = busy;
-  const p = Math.round((st.meter || 0) / M.METER_MAX * 100); try { SH.meter(p / 100); } catch (e) {} }
+  const p = Math.round((st.meter || 0) / M.METER_MAX * 100); if (!holdGauge) try { SH.meter(p / 100); } catch (e) {} const br = document.getElementById('boostReady'); if (br) br.classList.toggle('hidden', !((st.meter || 0) >= M.METER_MAX) || holdGauge); }
 function roll(key, to, ms, tick) { return new Promise(res => { const from = disp[key], t0 = performance.now(); ms *= SPD(); if (quick) ms = Math.min(ms, 250); let last = 0;
   const step = now => { const u = Math.min(1, (now - t0) / ms); disp[key] = from + (to - from) * u; meters(); if (tick && now - last > 70) { last = now; A.play('tick'); } if (u < 1) requestAnimationFrame(step); else { disp[key] = to; meters(); res(); } }; requestAnimationFrame(step); }); }
 function toast(msg, ms = 1800) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), ms); }
@@ -112,6 +112,7 @@ function forceOf(kind) {
     almostbg: g => { clean(g); set(g, 1, 0, { s: 'BG' }); set(g, 2, 2, { s: 'BG' }); },
     drift: g => { clean(g); for (let r = 0; r < 5; r++) for (let y = 0; y < 3; y++) if (g[r][y].s === 'WD' || g[r][y].s === 'OU') g[r][y] = { s: 'RV' }; set(g, 0, 1, { s: 'OU' }); set(g, 1, 0, { s: 'OU' }); set(g, 3, 2, { s: 'OU' }); },
     meter: g => { clean(g); set(g, 0, 1, { s: 'FL' }); },
+    meter2: g => { clean(g); set(g, 0, 1, { s: 'FL' }); set(g, 2, 0, { s: 'FL' }); }, // t155u: exactly 2 flags
     multi: g => { for (let r = 0; r < 5; r++) g[r] = r < 3 ? [{ s: 'RV' }, { s: 'EC' }, { s: 'OU' }] : r === 3 ? [{ s: 'EV' }, { s: 'PH' }, { s: 'EV' }] : [{ s: 'PH' }, { s: 'EV' }, { s: 'PH' }]; }, // 3 separate wins (t116u)
     boost: g => { clean(g); set(g, 1, 0, { s: 'BG' }); set(g, 2, 2, { s: 'BG' }); set(g, 3, 1, { s: 'BG' }); },
     boost2: g => { clean(g); set(g, 1, 0, { s: 'BG' }); set(g, 2, 2, { s: 'BG' }); },
@@ -119,7 +120,10 @@ function forceOf(kind) {
   };
   if (grids[kind]) F.force = grids[kind];
   if (kind === 'drift') { F.drift = 2; }
-  if (kind === 'meter') F.meter = true;
+  if (kind === 'meter') { F.meter = true; F.meterAt = M.METER_MAX - 1; } // 1 flag takes the gauge to 100% = BOOST READY (no wheel yet)
+  if (kind === 'meterready') { F.force = grids.meter2; F.meterAt = M.METER_MAX; } // t155u: gauge already charged + 2 flags = the wheel
+  if (kind === 'boostmorph') { F.force = grids.meter2; F.meterAt = M.METER_MAX; } // t157u: same as meterready (gauge flies to become the 3rd flag)
+  if (kind === 'meter1') { F.force = grids.meter; F.meterAt = M.METER_MAX; }   // t155u: gauge charged + only 1 flag = SO CLOSE, still charged
   if (kind === 'charge' || kind === 'full72' || kind === 'surge') { F.force = grids.charge; F.trigger = { type: 'charge', via: 'plugs' }; F.opts = kind === 'full72' ? { forceFull: true } : kind === 'surge' ? { forceSurgeAt: 30 } : {}; }
   if (/^wheel[345]$/.test(kind)) { const n = +kind[5]; F.force = flags(n); F.trigger = { type: 'wheel', tier: n - 2, via: 'flags' }; }
   { const m = /^w([123]):(\d+)$/.exec(kind); if (m) { F.force = flags(+m[1] + 2); F.trigger = { type: 'wheel', tier: +m[1], via: 'flags' }; F.idx = +m[2]; F.revUp = false; } }
@@ -140,7 +144,7 @@ function forceOf(kind) {
   if (kind === 'almost' || kind === 'almostpl' || kind === 'almostbg') F.force = grids[kind];
   if (kind === 'revup') { F.force = flags(3); F.trigger = { type: 'wheel', tier: 1, via: 'flags' }; F.revUp = true; F.idx = WIDX('madness'); }
   if (kind === 'locked') { F.force = flags(3); F.trigger = { type: 'wheel', tier: 1, via: 'flags' }; F.revUp = false; F.idx = WIDX('major'); }
-  if (kind === 'meterwheel') { F.force = grids.meter; F.meter = true; }
+  if (kind === 'meterwheel') { F.force = grids.meter2; F.meterAt = M.METER_MAX; }
   return F;
 }
 // ---------------- spin ----------------
@@ -153,15 +157,16 @@ async function spin() {
   busy = true; quick = false; meters(); $('spinBtn').classList.add('stop'); $('spinBtn').textContent = 'STOP'; A.play('spin');
   st.cents -= betCents(); st.played++; save(); disp.cents = st.cents; disp.win = 0; meters();
   const fk = forceNext; forceNext = null; const F = fk ? forceOf(fk) : {};
-  if (F.meter) st.meter = M.METER_MAX - 1;
+  if (F.meterAt != null) st.meter = F.meterAt; chargedAtSpin = (st.meter || 0) >= M.METER_MAX;
   const mt = { n: st.meter || 0 };
   const res = M.spin(bet(), rng, { force: F.force, forceDrift: F.drift, noDrift: !!F.force && F.drift == null, forceTrigger: F.trigger, meter: mt });
-  st.meter = mt.n; save(); window.__lastSpin = res;
+  st.meter = mt.n; save(); window.__lastSpin = res; holdGauge = !!(res.meter && res.meter.fire); // t157u: keep the gauge showing FULL until it detaches and flies
   let total = 0;
   try {
     await animateReels(res, null);
     total = await resolve(res, null);
     if (res.meter) meterPulse(res.meter);
+    if (res.meter && res.meter.fire) await boostMorph(res);
     if (res.trigger) total += await trigger(res.trigger, F);
   } catch (e) { console.error('madness spin error', e); window.__spinErrors = (window.__spinErrors || 0) + 1; glog('spin-error', { msg: String(e && e.message || e).slice(0, 200) });
     recoverScreen(); total = Math.max(total, window.__bonusWin || 0, disp.win || 0); }
@@ -175,7 +180,7 @@ async function spin() {
 async function animateReels(res, mode) {
   curMode = mode; const grid = res.pre || res.grid; clearWinBanner();
   const fl = r => grid[r].some(c => c.s === 'FL'), pl = r => grid[r].some(c => c.s === 'PL'), bg = r => grid[r].some(c => c.s === 'BG');
-  const tease = [false, false, false, false, false]; let fsoFar = 0; for (let r = 0; r < 5; r++) { if (fsoFar >= 2 && !mode) tease[r] = true; if (fl(r)) fsoFar++; }
+  const tease = [false, false, false, false, false]; let fsoFar = 0; for (let r = 0; r < 5; r++) { if (fsoFar >= (chargedAtSpin ? 1 : 2) && !mode) tease[r] = true; if (fl(r)) fsoFar++; }
   if (!mode && pl(0) && pl(2)) tease[4] = true; if (!mode && bg(1) && bg(2)) tease[3] = tease[4] = true; // reels always land left to right for (let r = 0; r < 3; r++) tease[r] = false;
   $('frame').classList.add('spinning'); const fast = quick ? .35 : 1; let teased = false; try { SH.spin(); } catch (e) {}
   await reels.spin(grid, { fast, tease,
@@ -187,7 +192,7 @@ async function animateReels(res, mode) {
     toast('DRIFT WILD!', 1100); }
   // t142u: NEAR MISS (2 flags / 2 plugs / 2 boost gauges and the 3rd missed) is a big, short, non-blocking moment: SO CLOSE! over the reels with the landed
   // symbols pulsing, flashing frame, the top-display car revs then stalls, a dramatic sound. It never delays the next spin / autoplay.
-  if (!mode && !res.trigger && tease.some(Boolean)) { const nm = res.flags === 2 ? ['FL', '2 CHECKERED FLAGS', 'ONE MORE FOR THE MADNESS WHEEL'] : res.plugs === 2 && pl(0) && pl(2) ? ['PL', '2 CHARGE PLUGS', 'ONE MORE FOR PHEV CHARGE'] : res.boosts === 2 ? ['BG', '2 BOOST GAUGES', 'ONE MORE FOR THE BOOSTED WHEEL'] : null;
+  if (!mode && !res.trigger && (tease.some(Boolean) || (res.meter && res.meter.waiting && res.flags === 1))) { const nm = (res.meter && res.meter.waiting && res.flags === 1) ? ['FL', '1 CHECKERED FLAG', 'BOOST IS CHARGED · ONE MORE FLAG FIRES IT'] : res.flags === 2 ? ['FL', '2 CHECKERED FLAGS', 'ONE MORE FOR THE MADNESS WHEEL'] : res.plugs === 2 && pl(0) && pl(2) ? ['PL', '2 CHARGE PLUGS', 'ONE MORE FOR PHEV CHARGE'] : res.boosts === 2 ? ['BG', '2 BOOST GAUGES', 'ONE MORE FOR THE BOOSTED WHEEL'] : null;
     if (nm) { fxs({ kind: 'almost', sym: nm[0] }); nearMiss(nm[0], nm[1], nm[2], res.grid); clearHot = 1800 * SPD(); } }
   setTimeout(() => reels.hot.clear(), clearHot);
   shown = res.grid.map(col => col.map(c => ({ ...c })));
@@ -256,7 +261,24 @@ async function boostFill() { toast('3 BOOST GAUGES!', 1400); A.play('boostFill')
   window.__boostFill = { p0, done: false };
   await new Promise(res => { const step = now => { const u = Math.min(1, (now - t0) / ms), e = u * u * (3 - 2 * u); try { SH.meter(p0 + (1 - p0) * e); } catch (er) {} if (u < 1) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); });
   try { SH.meter(1, true); } catch (e) {} shake(); window.__boostFill.done = true; await sleep(900); }
-function meterPulse(m) { meters(); if (m.full) { SH.meter(1, true); toast('BOOST FULL!', 1500); A.play('turbo'); } }
+let chargedAtSpin = false, holdGauge = false;
+// t157u: FULL gauge + 2 flags -> the gauge grows, detaches, flies to an empty reel cell and MORPHS into the THIRD flag (~4.5 s), then the normal 3-flag bonus fires
+async function boostMorph(res) {
+  const g = res.grid, used = new Set(), flagReels = new Set(); for (const w of res.ways || []) for (const [r, y] of w.cells) used.add(r + ',' + y); g.forEach((col, r) => col.forEach(c => { if (c.s === 'FL') flagReels.add(r); }));
+  let tgt = null; for (const pass of [0, 1]) { for (const r of [2, 1, 3, 0, 4]) { if (flagReels.has(r) || tgt) continue; for (const y of [1, 0, 2]) { if (!pass && (used.has(r + ',' + y) || g[r][y].s === 'WD')) continue; tgt = [r, y]; break; } } if (tgt) break; }
+  if (!tgt) { holdGauge = false; meters(); return; }
+  const ms = 4500 * SPD() * (quick ? .6 : 1), hint = { target: tgt, ms }; window.__boostMorph = hint; $('boostReady').classList.add('hidden');
+  const cell = reels.cellRect(tgt[0], tgt[1]), gr = SH.gaugeRect(), fr = $('frame').getBoundingClientRect();
+  toast('BOOST FULL + 2 FLAGS!', 1600);
+  const hooks = { start() { A.play('boostMorph', 0); shake(); }, detach() { holdGauge = false; meters(); A.play('boostMorph', 1); shake(); },
+    fly() { A.play('boostMorph', 2); },
+    morph() { g[tgt[0]][tgt[1]] = { s: 'FL' }; try { shown[tgt[0]][tgt[1]] = { s: 'FL' }; } catch (e) {} res.morphed = tgt; res.flags = 3; reels.transformReel(tgt[0], g[tgt[0]]); markWins(res); g.forEach((col, r) => col.forEach((c, y) => { if (c.s === 'FL') reels.lineUp([[r, y]], 5); })); A.play('boostMorph', 3); A.play('flag', 2); shake(); toast('3 FLAGS!', 1500); hint.morphed = true; } };
+  try { await MadBoostFly.run({ from: gr, to: { x: cell.left + cell.width / 2, y: cell.top + cell.height / 2, w: cell.width, h: cell.height }, ms, frame: { cx: fr.left + fr.width / 2, top: fr.top, w: fr.width }, hooks }); }
+  finally { holdGauge = false; meters(); }
+  await sleep(700);
+}
+// t155u: the gauge fills with flags as before; at 100% it is CHARGED ("BOOST READY - land 2 flags!") and the next 2-flag spin fires the Madness Wheel
+function meterPulse(m) { meters(); if (m.ready) { SH.meter(1, true); toast('BOOST READY! LAND 2 FLAGS!', 2200); A.play('turbo'); window.__boostReady = { at: performance.now() }; } }
 // ---------------- big wins ----------------
 const TIER_TXT = { big: 'BIG WIN', mega: 'MEGA WIN', madness: 'MITSUBISHI MADNESS!', total: 'BONUS TOTAL', bonus: 'BONUS WIN' };
 // t141u: BONUS-WIN FINALE. Every bonus round that pays >= 3x bet (wheel credits/locks/jackpots, Rally, S-AWC, PHEV Charge, free-spin totals) ends in a
@@ -307,8 +329,8 @@ async function trigger(t, F) {
   if (t.type === 'charge') { fxs({ kind: 'trigger', type: 'charge' }); toast('3 CHARGE PLUGS!', 1200); await sleep(700); return runFeature('charge', F); }
   fxs({ kind: 'trigger', type: 'wheel', tier: t.tier, via: t.via });
   if (t.via === 'boost') { await boostFill(); await cinematic({ title: 'BOOSTED WHEEL!', sub: '3 BOOST GAUGES · NO LOCKS', color: '#c43cff', car: 'phev', dur: 2000 }); }
-  else { if (t.via === 'meter') { toast('BOOST FULL — WHEEL TIME!', 1500); await sleep(800); } else await sleep(600);
-  await cinematic({ title: 'MADNESS WHEEL', sub: t.via === 'meter' ? 'BOOST FULL' : `${t.tier + 2} CHECKERED FLAGS`, color: '#ffd84a', car: 'ec', dur: 1900 }); }
+  else { if (t.via === 'meter') { toast('3 FLAGS — WHEEL TIME!', 1700); await sleep(500); } else await sleep(600);
+  await cinematic({ title: 'MADNESS WHEEL', sub: t.via === 'meter' ? 'BOOST FULL · 2 FLAGS' : `${t.tier + 2} CHECKERED FLAGS`, color: '#ffd84a', car: 'ec', dur: 1900 }); }
   const w = await wheel(t.tier, F, t.via); meters(); let total = w.win; window.__bonusWin = total;
   if (w.wedge.jp && !w.locked) await jackpotWin(w.wedge.jp, w.win); else if (w.win) { if (await bonusWin(w.win, w.locked ? 'LOCKED WEDGE' : w.wedge.label)) { disp.win += w.win; meters(); } else await roll('win', disp.win + w.win, 900, true); if (!w.feat) bonusCelebrate('wheel', w.win); }
   if (w.feat) total += await runFeature(w.feat, F);
@@ -458,10 +480,10 @@ function showPay() { const b = bet(), cell = (s, n) => { const u = M.wayPay(s, n
   <table class=paytab><tr><th></th><th>Symbol</th><th>3</th><th>4</th><th>5</th></tr>`;
   for (const s of M.PAYSYMS.slice().reverse()) h += `<tr class="${M.SYM[s].kind}"><td><img src="/madness/art/${s}.webp?v=4" alt=""></td><td>${M.SYM[s].name}</td>${[3, 4, 5].map(n => cell(s, n)).join('')}</tr>`;
   h += `</table><p>5 of a kind on one way: PHEV ${M.PAY.PH[2]}× bet, Outlander ${M.PAY.OU[2]}×, Sportback EV ${M.PAY.EV[2]}×, Eclipse Cross ${M.PAY.EC[2]}×, RVR ${M.PAY.RV[2]}×. Values above change with your bet and denomination. <b>5 Outlander PHEVs on the centre row = PHEV GRAND (${usd(M.JP.grand * b)})</b>.</p><h3>Specials</h3><p><img src="/madness/art/WD.webp" alt=""> MADNESS WILD (reels 2-4) substitutes for every symbol; in base play it can carry ×2/×3, in free spins ×2 – ×10. Multipliers on one way multiply.</p>
-  <p><img src="/madness/art/FL.webp" alt=""> 3 / 4 / 5 CHECKERED FLAGS anywhere spin the MADNESS WHEEL (more flags = fewer locked wedges).</p><p><img src="/madness/art/BG.webp" alt=""> 3 BOOST GAUGES (reels 2, 3, 4) fill the BOOST gauge instantly and spin the BOOSTED WHEEL: the Madness Wheel with every wedge unlocked, jackpots included.</p><p><img src="/madness/art/PL.webp" alt=""> 3 CHARGE PLUGS (reels 1, 3, 5) start PHEV CHARGE: 1 km = 1× bet, full 72 km = 72× bet (${usd(72 * b)}).</p>`;
+  <p><img src="/madness/art/FL.webp" alt=""> 3 / 4 / 5 CHECKERED FLAGS anywhere spin the MADNESS WHEEL (more flags = fewer locked wedges). <b>BOOST READY</b> (gauge at 100%): just 2 flags spin it.</p><p><img src="/madness/art/BG.webp" alt=""> 3 BOOST GAUGES (reels 2, 3, 4) fill the BOOST gauge instantly and spin the BOOSTED WHEEL: the Madness Wheel with every wedge unlocked, jackpots included.</p><p><img src="/madness/art/PL.webp" alt=""> 3 CHARGE PLUGS (reels 1, 3, 5) start PHEV CHARGE: 1 km = 1× bet, full 72 km = 72× bet (${usd(72 * b)}).</p>`;
   $('menuBody').innerHTML = h; window.__payShown = { bet: b, betCr: betCr(), denom: st.denom, rows: Object.fromEntries(M.PAYSYMS.map(s => [s, [3, 4, 5].map(n => ({ usd: fmt(M.wayPay(s, n, b)), cr: cr(M.wayPay(s, n, b)), x: M.PAY[s][n - 3] }))])) }; }
 function showRules() { $('menuBody').innerHTML = `<h3>DRIFT WILD</h3><p>Any spin, a car can drift across reel 2, 3 or 4 in a cloud of tyre smoke and turn the whole reel WILD. A drift wild always lands at least one win.</p>
-  <h3>BOOST GAUGE</h3><p>The round BOOST gauge in the top display fills with every checkered flag that lands without a wheel. Full BOOST = a free Madness Wheel. <b>New:</b> 3 BOOST GAUGE symbols (reels 2, 3, 4) fill the gauge instantly and launch the BOOSTED WHEEL with no locked wedges. The flag fill keeps going either way.</p>
+  <h3>BOOST GAUGE</h3><p>The round BOOST gauge in the top display fills with every checkered flag that lands without a wheel. At 100% it is CHARGED (<b>BOOST READY</b>): land <b>2 checkered flags</b> on a spin and the gauge fires a free Madness Wheel and empties. One flag while charged is a SO CLOSE; 3+ flags is the normal wheel. <b>Also:</b> 3 BOOST GAUGE symbols (reels 2, 3, 4) fill the gauge instantly and launch the BOOSTED WHEEL with no locked wedges. The flag fill keeps going either way.</p>
   <h3>MADNESS WHEEL</h3><p>12 wedges: TURBO / NITRO / MADNESS SPINS, RALLY RACE, S-AWC CHALLENGE, PHEV CHARGE, 10× and 25× bet, and the RVR MINI (${M.JP.mini}×), ECLIPSE MINOR (${M.JP.minor}×), OUTLANDER MAJOR (${M.JP.major}×) and PHEV GRAND (${M.JP.grand}×) jackpots. With 3 flags the GRAND, MAJOR and MADNESS wedges are locked (5× bet); 4 flags lock only the GRAND; 5 flags unlock everything. REV UP can smash the locks before the spin.</p>
   <h3>JACKPOTS</h3><p>Four jackpots, each a Mitsubishi star: <b>RVR MINI</b> ${M.JP.mini}× bet, <b>ECLIPSE MINOR</b> ${M.JP.minor}×, <b>OUTLANDER MAJOR</b> ${M.JP.major}× and the <b>PHEV GRAND</b> ${M.JP.grand}× (5 Outlander PHEVs on the centre row, or the Madness Wheel). Each one lights up the whole machine with its own vehicle showcase — the bigger the jackpot, the bigger the show — and the celebration stays on the main screen until your next spin. Tap to skip ahead.</p>
   <h3>FREE SPINS</h3><p>TURBO (8): multiplier wilds. NITRO (8): the reels grow to 5×4 for 1,024 ways, + drift wild reels. MADNESS (10): + a win multiplier that climbs to ×10. 3 flags = +5 spins <b>and the reels GROW one more row</b> for the rest of the round (5×3 → 5×4 = 1,024 ways; NITRO 5×4 → 5×5 = 3,125 ways). It happens once per round. GEAR UP can upgrade the round mid-way.</p>
@@ -491,6 +513,6 @@ window.G = { st, M, spin, insertBill, cashOut, get busy() { return busy; }, get 
 // t147u test hook: ?debug=1&autostart=1 taps the START / wheel / trail / charge buttons by itself (the real game NEVER does - every bonus round waits for the player)
 if (DEBUG && qs.has('autostart')) setInterval(() => { const vis = sel => [...document.querySelectorAll(sel)].find(b => !b.disabled && b.getBoundingClientRect().width > 0); const b = vis('#sceneHow button') || vis('#splash:not(.hidden) #startBtn') || vis('#wheelBox:not(.hidden) #wheelHub') || vis('#sceneBtns .sbtn'); if (b) { window.__autoclicks = (window.__autoclicks || 0) + 1; b.click(); } }, 200);
 if (DEBUG) { window.G.force = k => { forceNext = k; }; const d = $('dbg'); d.classList.remove('hidden');
-  d.innerHTML = ['rv5', 'ph5', 'win', 'multi', 'big', 'mega', 'madness', 'wild', 'drift', 'almost', 'meter', 'jackpot', 'boost', 'boost2', 'almostpl', 'almostbg', 'c10', 'c25', 'jpmini', 'jpminor', 'jpmajor', 'jpgrand', 'wheel3', 'wheel4', 'wheel5', 'revup', 'locked', 'turbo', 'nitro', 'madspins', 'gearup', 'rally', 'rally1', 'offroad', 'summit', 'rescue', 'charge', 'full72', 'surge', 'wcharge', 'mini', 'minor', 'major', 'grandwheel'].map(k => `<button data-f="${k}">${k}</button>`).join('');
+  d.innerHTML = ['rv5', 'ph5', 'win', 'multi', 'big', 'mega', 'madness', 'wild', 'drift', 'almost', 'meter', 'jackpot', 'boost', 'boost2', 'almostpl', 'almostbg', 'meter2', 'meterready', 'boostmorph', 'meter1', 'c10', 'c25', 'jpmini', 'jpminor', 'jpmajor', 'jpgrand', 'wheel3', 'wheel4', 'wheel5', 'revup', 'locked', 'turbo', 'nitro', 'madspins', 'gearup', 'rally', 'rally1', 'offroad', 'summit', 'rescue', 'charge', 'full72', 'surge', 'wcharge', 'mini', 'minor', 'major', 'grandwheel'].map(k => `<button data-f="${k}">${k}</button>`).join('');
   d.addEventListener('click', e => { const k = e.target.dataset.f; if (k) { forceNext = k; toast('next: ' + k, 900); } }); }
 })();

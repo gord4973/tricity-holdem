@@ -38,6 +38,7 @@
     jpLand() { const t = now(); arp([60, 64, 67, 72, 76, 79, 84, 88], t, .09, .5, .1, 'square'); chord([72, 76, 79, 84], t + .8, 1.6, .1, 'sawtooth'); },
     jpThunder() { const t = now(); noise(t, .9, .5, 'lowpass', 500); osc('sine', 70, 28, t, .8, .5); },
     rollEnd(q = 0) { const t = now(); arp([60, 64, 67, 72, 76, 79, 84, 88], t, .08, .5, .1, 'square'); chord([72, 76, 79, 84], t + .7, 1.4, .1, 'sawtooth'); },
+    boostMorph(ph = 0) { const t = now(); osc('sawtooth', 90 + ph * 120, 500 + ph * 400, t, .9, .14); if (ph === 3) { arp([72, 76, 79, 84], t, .07, .25, .12, 'square'); noise(t, .3, .3, 'highpass', 3000); } },
     win(n = 0) { const t = now(); arp([72, 76, 79, 84].map(x => x + (n % 3) * 2), t, .07, .18, .1, 'triangle'); },
     // t151u: heard only if the recorded symbol clip has not decoded yet (so Android never gets silence on a win)
     symWin(sym, lvl = 0) { const t = now(), k = ({ PH: 0, OU: 2, EV: 4, EC: 1, RV: 3, TI: 5, KY: 7 }[sym] || 0); arp([72, 76, 79, 84].map(x => x + k), t, .07, .2 + (lvl || 0) * .05, .1 + (lvl || 0) * .02, 'triangle'); },
@@ -198,6 +199,13 @@
       smp('blowoff', { gain: .45 + k * .15, rate: 1 + (k - 1) * .1, delay: .35 }); smp('chime', { gain: .3 + k * .1, rate: Math.pow(2, (k * 4) / 12), delay: .05 }); if (k >= 2) smp('rev2', { gain: .35 + (k - 2) * .3, rate: 1 + k * .06, dur: 1, delay: .1 }); if (k >= 3) smp('launch', { gain: .7, delay: .3 });
       if (!r) { const t = now(); osc('sawtooth', 300 + k * 120, 1400 + k * 300, t, .5, .12 + k * .03); noise(t + .4, .2, .2, 'highpass', 2500); } return 1; },
     // t138u 3 BOOST GAUGES: the needle sweeps to FULL - turbo spool, climbing rev, blow-off, exhaust flames (burnout) and a crowd roar
+    // t157u gauge -> 3rd flag flight: ph0 charge-up (turbo spool + rev), ph1 detach (louder, higher), ph2 fly (whoosh + launch), ph3 morph (impact + fanfare + chime + crowd)
+    boostMorph: (ph = 0) => { let r;
+      if (ph === 0) { r = smp('turbo', { gain: 1, rate: .9, dur: 1.5 }); smp('rev2', { gain: .7, rate: .9, dur: 1.2, delay: .15 }); smp('humLoop', { gain: .6, rate: 1.2, dur: 1.2 }); }
+      else if (ph === 1) { r = smp('rev2', { gain: 1, rate: 1.15, dur: 1.9 }); smp('turbo', { gain: 1.1, rate: 1.2, dur: 1.8, delay: .1 }); smp('sparks', { gain: .5, dur: 1.5, delay: .1 }); }
+      else if (ph === 2) { r = smp('whoosh2', { gain: 1, rate: .9 }); smp('launch', { gain: .8, delay: .05 }); smp('rev2', { gain: .8, rate: 1.4, dur: .9 }); }
+      else { r = smp('impact', { gain: 1.1 }); smp('fanfare', { gain: .8, delay: .1 }); smp('chime', { gain: .9, rate: 2, delay: .1 }); smp('crowd', { gain: .4, delay: .3 }); smp('zap', { gain: .6, delay: .02 }); }
+      return r ? 1 : 0; },
     boostFill: () => { const r = smp('turbo', { gain: 1, rate: 1.1, dur: 1.6 }); smp('rev2', { gain: .9, rate: 1.15, dur: 1.7, delay: .1 }); smp('blowoff', { gain: .9, delay: 1.55 }); smp('burnout', { gain: .6, dur: 1.4, delay: 1.5 }); smp('crowd', { gain: .5, delay: 1.7 });
       if (!r) { const t = now(); osc('sawtooth', 80, 900, t, 1.6, .2); noise(t + 1.5, .5, .35, 'bandpass', 900, 1); } return 1; },
     // t141u BONUS-WIN FINALE rollup: rollStart = engine spool-up (louder/longer per tier q 0-3); rollTick(u 0..1, q, n) = coin that climbs in pitch+gain as the

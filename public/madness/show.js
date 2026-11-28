@@ -185,6 +185,8 @@
       a.script = (a, now2, dt, v) => { if (!S.cele) { a.dead = true; return; } a.x -= (.17 + .03 * (cfg.lvl || 1)) * dt; a.v = .22; a.flame = .5; a.flash = Math.sin(now2 / 260) > .7 ? 1 : 0; if (a.x < -base * 1.15) a.x = S.W + 30; if (Math.random() < .25) sparks(a.x + base * .5, laneY(v, 1) - base * .1, 1, cfg.color2); };
       ev('celebrate', { id: cfg.name }); },
     celebrateOff() { if (!S.cele) return; S.cele = null; S.actors.forEach(a => { if (a.cele) a.dead = true; }); if (S.hero && S.hero.cele) S.hero = null; S.cam.tz = 1.04; ev('celebrate-off'); },
+    // t157u: where the round gauge sits on screen (client px) so the boost->flag flight can launch from it
+    gaugeRect() { fit(); const k = S.k(), R = Math.min(S.H * .2, 46 * k); return { x: S.rect.left + S.W - R - 8 * k, y: S.rect.top + S.H - R * 1.05 - 24 * k, r: R }; },
     get celebrating() { return S.cele ? S.cele.name : null; },
     clear() { S.texts.length = 0; S.tred = 0; S.fireworks = 0; S.actors.forEach(a => { if (a.hero && !a.cele) a.dead = true; }); if (!S.cele) S.hero = null; },
     setAttract(on) { S.attract = on; }, setTint(c) { S.tint = c || ''; }, pause(p) { S.paused = p; }, _S: S,

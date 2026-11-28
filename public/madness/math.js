@@ -31,7 +31,7 @@
   const FS_START = { turbo: 8, nitro: 8, madness: 10 }, FS_RETRIG = 5, FS_MAX = 50, MADNESS_MULT_MAX = 10;
   const GEAR_UP = { turbo: { p: 0.10, to: 'nitro', add: 2 }, nitro: { p: 0.08, to: 'madness', add: 2 } }; // mid-round upgrade, once per round
   const MODES = { turbo: { name: 'TURBO SPINS', wildMult: true, drift: 0, prog: false }, nitro: { name: 'NITRO SPINS', wildMult: true, drift: FS_DRIFT.nitro, prog: false, rows: 4 }, madness: { name: 'MADNESS SPINS', wildMult: true, drift: FS_DRIFT.madness, prog: true } };
-  const METER_MAX = 220;            // Madness Meter: every flag that lands without a trigger adds a notch; full = guaranteed wheel
+  const METER_MAX = 220;            // Madness Meter: every flag that lands without a trigger adds a notch; full = CHARGED, then a 2-flag spin fires the wheel (t155u)
   const GRAND_ROW = 1;              // 5 Outlander PHEVs on the centre row = PHEV GRAND jackpot
   // ---- Madness Wheel: 12 wedges, index 0 at the top, clockwise ----
   const WHEEL = [
@@ -132,7 +132,11 @@
       if (opts.forceTrigger) trigger = opts.forceTrigger;
       else if (!opts.noTrigger) { if (boosts >= 3) trigger = { type: 'wheel', tier: BOOST_TIER, via: 'boost' }; else if (flags >= 3) trigger = { type: 'wheel', tier: Math.min(3, flags - 2), via: 'flags' }; else if (plugs >= 3) trigger = { type: 'charge', via: 'plugs' }; }
       const m = opts.meter; let meter = null;
-      if (m) { if (!trigger && flags) { m.n = Math.min(METER_MAX, m.n + flags); meter = { add: flags, n: m.n }; if (m.n >= METER_MAX) { m.n = 0; trigger = { type: 'wheel', tier: 1, via: 'meter' }; meter.full = true; } } }
+      // t155u/t156u: flags fill the BOOST meter exactly as before, but a FULL meter no longer pays on 1 flag: it stays CHARGED ("BOOST READY") and the
+      // next spin that lands exactly 2 flags (3+ is the normal wheel) spins the Madness Wheel (same tier-1 wheel, same pays) and empties it.
+      if (m) { const charged = m.n >= METER_MAX;
+        if (charged) { if (!trigger && flags === 2) { m.n = 0; trigger = { type: 'wheel', tier: 1, via: 'meter' }; meter = { add: flags, n: 0, fire: true, full: true }; } else if (!trigger) meter = { add: 0, n: m.n, waiting: true, flags }; }
+        else if (!trigger && flags) { m.n = Math.min(METER_MAX, m.n + flags); meter = { add: flags, n: m.n }; if (m.n >= METER_MAX) meter.ready = true; } }
       return { grid, pre: drift ? pre : null, stops, ways, win, flags, plugs, boosts, drift, jackpot, trigger, meter, mode: null };
     }
     const retrig = flags >= 3 ? FS_RETRIG : 0;
