@@ -22,8 +22,8 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) unlock(); }); addEventListener('pageshow', unlock); addEventListener('focus', unlock);
   const now = () => ctx.currentTime;
   function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
-  function osc(type, f0, f1, t, dur, peak, dest, a = .005) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur); env(g, t, a, peak, dur); o.connect(g); g.connect(dest || master); o.start(t); o.stop(t + a + dur + .05); return o; }
-  function noise(t, dur, peak, type, freq, q, dest, a = .005) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = type || 'lowpass'; f.frequency.value = freq || 1000; f.Q.value = q || 1; env(g, t, a, peak, dur); s.connect(f); f.connect(g); g.connect(dest || master); s.start(t, Math.random()); s.stop(t + a + dur + .05); return { s, f, g }; }
+  function osc(type, f0, f1, t, dur, peak, dest, a = .005) { diag.synth = (diag.synth || 0) + 1; const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur); env(g, t, a, peak, dur); o.connect(g); g.connect(dest || master); o.start(t); o.stop(t + a + dur + .05); return o; }
+  function noise(t, dur, peak, type, freq, q, dest, a = .005) { diag.synth = (diag.synth || 0) + 1; const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = type || 'lowpass'; f.frequency.value = freq || 1000; f.Q.value = q || 1; env(g, t, a, peak, dur); s.connect(f); f.connect(g); g.connect(dest || master); s.start(t, Math.random()); s.stop(t + a + dur + .05); return { s, f, g }; }
   const N = n => 440 * Math.pow(2, (n - 69) / 12);
   const chord = (notes, t, dur, peak, type = 'triangle') => notes.forEach((n, i) => osc(type, N(n), 0, t + i * .0, dur, peak));
   const arp = (notes, t, step, dur, peak, type = 'square') => notes.forEach((n, i) => osc(type, N(n), 0, t + i * step, dur, peak));
@@ -132,7 +132,7 @@
   window.MadAudio_retry = () => { (diag.failed.splice(0) || []).forEach(n => { delete loading[n]; load(n); }); };
   function bus() { if (!sbus) { sbus = ctx.createGain(); sbus.gain.value = 1; sbus.connect(master); } return sbus; }
   // play one clip; returns the node pair, or null (and starts loading it) if it isn't decoded yet
-  function smp(n, o = {}) { const b = buf[n]; if (!b) { load(n); return null; } const t = now() + (o.delay || 0), src = ctx.createBufferSource(), g = ctx.createGain();
+  function smp(n, o = {}) { const b = buf[n]; if (!b) { diag.miss = (diag.miss || 0) + 1; (diag.missNames = diag.missNames || {})[n] = (diag.missNames[n] || 0) + 1; load(n); return null; } const t = now() + (o.delay || 0), src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = b; src.playbackRate.value = o.rate || 1; src.loop = !!o.loop; g.gain.value = (GAIN[n] || 1) * (o.gain == null ? 1 : o.gain); src.connect(g); g.connect(bus()); if (o.verb && verb) { const vs = ctx.createGain(); vs.gain.value = o.verb; g.connect(vs); vs.connect(verb); }
     src.start(t, o.offset || 0); if (o.dur) { g.gain.setValueAtTime(g.gain.value, t + o.dur - .15); g.gain.linearRampToValueAtTime(0, t + o.dur); src.stop(t + o.dur + .05); } diag.samples++; return { src, g }; }
   let hbT = 0;
@@ -245,21 +245,31 @@
   // t151u: ?debug=1 shows a live clip-status panel (tap the header to expand) so a phone can confirm every sound decoded
   function audioPanel() { if (!/[?&]debug=/.test(location.search)) return;
     const boot = () => { if (document.getElementById('audDiag')) return; const el = document.createElement('div'); el.id = 'audDiag'; el.className = 'min';
-      el.innerHTML = '<header>AUDIO <small id=audDiagSum></small><span><button type=button id=audDiagRetry>retry</button> <button type=button id=audDiagX>show</button></span></header><pre id=audDiagPre></pre>';
+      el.innerHTML = '<header>AUDIO <small id=audDiagSum></small><span><button type=button id=audDiagTest>test</button> <button type=button id=audDiagRetry>retry</button> <button type=button id=audDiagX>show</button></span></header><pre id=audDiagPre></pre>';
       (document.getElementById('app') || document.body).appendChild(el);
-      const btn = el.querySelector('#audDiagX'); el.querySelector('header').addEventListener('click', e => { if (e.target.closest('button') && e.target.id === 'audDiagRetry') return; const on = el.classList.toggle('min'); btn.textContent = on ? 'show' : 'hide'; });
+      const btn = el.querySelector('#audDiagX'); el.querySelector('header').addEventListener('click', e => { if (e.target.closest('button') && e.target.id !== 'audDiagX') return; const on = el.classList.toggle('min'); btn.textContent = on ? 'show' : 'hide'; });
+      // 'test' walks through the symbol win sounds (lowest to biggest) and the key events, one every 1.3 s, so you can hear each on this device
+      el.querySelector('#audDiagTest').addEventListener('click', e => { e.stopPropagation(); init(); const seq = [['symWin', 'PH', 0], ['symWin', 'OU', 0], ['symWin', 'EV', 0], ['symWin', 'EC', 0], ['symWin', 'RV', 0], ['symWin', 'TI', 0], ['symWin', 'KY', 0], ['lineUp', 3, 0], ['lineUp', 5, 0], ['bigWin'], ['fanfare'], ['jpSlam'], ['plugLand', 3], ['boostLand', 3]]; let i = 0; const go = () => { if (i >= seq.length) return; const [n, ...a] = seq[i++]; window.MadAudio.play(n, ...a); setTimeout(go, 1300); }; go(); });
       el.querySelector('#audDiagRetry').addEventListener('click', e => { e.stopPropagation(); if (window.MadAudio_retry) window.MadAudio_retry(); });
       const paint = () => { const sm = document.getElementById('audDiagSum'), pre = document.getElementById('audDiagPre'); if (!sm) return;
         const fail = diag.failed.length; sm.textContent = `${diag.loaded}/${diag.total} ${diag.engine || ''} ${ctx ? ctx.state : 'none'}${fail ? ' FAIL ' + fail : ''}`;
         sm.style.color = fail || (ctx && ctx.state !== 'running') ? '#f66' : '#9f6';
         if (el.classList.contains('min')) return;
-        const lines = [`prefer ${(diag.prefer || []).join(' then ')}  muted ${muted ? 'YES' : 'no'}  plays ${diag.plays}  samples ${diag.samples}`, ''];
+        const lines = [`prefer ${(diag.prefer || []).join(' then ')}  muted ${muted ? 'YES' : 'no'}  ctx ${ctx ? ctx.state + ' ' + ctx.sampleRate + 'Hz' : 'none'}`, `plays ${diag.plays}  clips ${diag.samples}  synth ${diag.synth || 0}  not-ready ${diag.miss || 0}`, '', 'LAST PLAYS (clip = recording, synth = fallback)'];
+        for (const q of (diag.plog || []).slice(-20).reverse()) lines.push(`${q.n.padEnd(11)} ${q.clip ? 'clip x' + q.clip : '        '}${q.synth ? ' synth x' + q.synth : ''}${q.miss ? ' NOT-READY x' + q.miss : ''}`);
+        lines.push('', 'CLIPS');
         for (const n of ALL) { const st = buf[n] ? 'OK' : (diag.failed.includes(n) ? 'FAIL' : (loading[n] ? '...' : '—')); const dur = buf[n] ? (buf[n].duration.toFixed(2) + 's') : ''; lines.push(`${st.padEnd(5)}${n.padEnd(14)}${(diag.fmt[n] || '').padEnd(5)}${dur}`); }
         if (diag.errors.length) { lines.push('', 'errors:'); diag.errors.slice(-16).forEach(e => lines.push(e)); }
         pre.textContent = lines.join('\n'); };
-      paint(); setInterval(paint, 500); };
+      paint(); setInterval(paint, 500);
+      // t154u: debug mode only - post a compact summary (device, decode status, clip-vs-synth counts) to the existing /madness/log so a remote check is possible
+      let lastSent = 0; setInterval(() => { try { if (!diag.plays || diag.plays === lastSent) return; lastSent = diag.plays; const byName = {}; (diag.plog || []).forEach(q => { const o = byName[q.n] = byName[q.n] || { c: 0, s: 0, m: 0, n: 0 }; o.n++; o.c += q.clip ? 1 : 0; o.s += q.synth ? 1 : 0; o.m += q.miss ? 1 : 0; });
+        fetch('/madness/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'audio', engine: diag.engine, ctx: ctx && ctx.state, rate: ctx && ctx.sampleRate, loaded: diag.loaded, failed: diag.failed.length, fmt: [...new Set(Object.values(diag.fmt))].join(','), plays: diag.plays, clips: diag.samples, synth: diag.synth || 0, notReady: diag.miss || 0, muted, last20: JSON.stringify(byName).slice(0, 290), ua: navigator.userAgent.slice(0, 120) }) }).catch(() => {}); } catch (e) {} }, 4000); };
     if (document.body) boot(); else addEventListener('DOMContentLoaded', boot); }
   audioPanel();
-    window.MadAudio = { init, unlock, music, engine, hum, state: () => ctx ? ctx.state : 'none', play(name, ...a) { if (!ctx || muted) return; try { if (!(R[name] && R[name](...a)) && S[name]) S[name](...a); diag.plays++; diag.last = name; (diag.log = diag.log || []).push(name); if (diag.log.length > 80) diag.log.shift(); } catch (e) { console.warn(e); } }, load, preload, loaded: () => Object.keys(buf), sfx: ALL, diag, get muted() { return muted; },
+    window.MadAudio = { init, unlock, music, engine, hum, state: () => ctx ? ctx.state : 'none', play(name, ...a) { if (!ctx || muted) { if (ctx && muted) diag.mutedSkips = (diag.mutedSkips || 0) + 1; return; } const c0 = diag.samples, s0 = diag.synth || 0, miss0 = diag.miss || 0;
+      try { if (!(R[name] && R[name](...a)) && S[name]) S[name](...a); diag.plays++; diag.last = name; (diag.log = diag.log || []).push(name); if (diag.log.length > 80) diag.log.shift(); } catch (e) { console.warn(e); diag.errors.push('play ' + name + ': ' + ((e && e.message) || e)); }
+      // t154u: what actually sounded - recorded clips started vs synth voices vs clips that were not decoded yet
+      const L = (diag.plog = diag.plog || []); L.push({ n: name, clip: diag.samples - c0, synth: (diag.synth || 0) - s0, miss: (diag.miss || 0) - miss0, st: ctx.state, at: Math.round(performance.now()) }); if (L.length > 400) L.shift(); }, load, preload, loaded: () => Object.keys(buf), sfx: ALL, diag, get muted() { return muted; },
     setMuted(m) { muted = m; localStorage.setItem('madMuteV2', m ? '1' : '0'); if (master) master.gain.value = m ? 0 : .8; if (m) music(false); }, names: [...new Set([...Object.keys(S), ...Object.keys(R)])] };
 })();
