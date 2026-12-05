@@ -94,3 +94,10 @@ function rulesHTML(x) { const S = x.settings, om = { '2': '2x', '345': '3-4-5x',
   <li><b>Place</b> 4/10 pay 9:5, 5/9 pay 7:5, 6/8 pay 7:6. <b>Hardways</b>: hard 4/10 pay 7:1, hard 6/8 pay 9:1. Place, Hardways and Come Odds are off on the come-out.</li>
   <li><b>Field</b> (one roll): 3, 4, 9, 10, 11 pay 1:1, 2 pays 2:1, 12 pays 3:1. <b>Props</b> (one roll): Any 7 4:1, Any Craps 7:1, 2 or 12 30:1, 3 or 11 15:1, Horn.</li>
   <li>Winning Line, Place, Hardway, Field and prop bets stay up - tap REMOVE to take them down. Table min ${money(S.min)}, max ${money(S.max)} per bet. Play money only.</li></ul>`; }
+
+// explosive celebration centred on a winning bet (screen coords). amt = '+$35'. Removes itself.
+function winBurst(x, y, amt, big) { const b = document.createElement('div'); b.className = 'wburst'; b.style.left = x + 'px'; b.style.top = y + 'px'; let h = '<div class=fl></div><div class=ring></div><div class="ring r2"></div>';
+  const n = big ? 22 : 16, cols = ['#ffd23c', '#ff4d6d', '#4dd2ff', '#7dffa6', '#ffffff', '#c77dff'];
+  for (let i = 0; i < n; i++) h += `<div class=sp style="--a:${i / n * 360 + Math.random() * 8}deg;--d:${50 + Math.random() * (big ? 70 : 45)}px;animation-delay:${Math.random() * .08}s"></div>`;
+  for (let i = 0; i < (big ? 26 : 16); i++) { const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 90; h += `<div class=cb style="background:${cols[i % cols.length]};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d + 40}px;--r:${Math.random() * 900}deg;animation-delay:${.05 + Math.random() * .15}s"></div>`; }
+  if (amt) h += `<div class=amt>${esc(amt)}</div>`; b.innerHTML = h; document.body.appendChild(b); setTimeout(() => b.remove(), 3800); return b; }

@@ -117,8 +117,9 @@ export class CrapsScene {
   // flash spots green (win) / red (lose)
   flash(spots) { const L = window.CrapsLayout.get(false);
     for (const [spot, kind] of spots) { const a = window.CrapsLayout.chipAnchor(L, spot === 'pass' ? 'pass' : spot); if (!a) continue; const c = L2W(a.x + a.w / 2, a.y + a.h / 2);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(a.w / 100, a.h / 100), new THREE.MeshBasicMaterial({ color: kind === 'win' ? 0x5dff8a : 0xff3b3b, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(a.w / 100, a.h / 100), new THREE.MeshBasicMaterial({ color: kind === 'win' ? 0xffd23c : 0x000000, transparent: true, opacity: 0, blending: kind === 'win' ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false }));
       m.rotation.x = -Math.PI / 2; m.position.set(c.x, .02, c.z); this.hlGroup.add(m); this.fx.push({ dur: 6.5, f: k => { m.material.opacity = Math.sin(Math.min(1, k * 9) * Math.PI / 2) * (k < .8 ? 1 : (1 - k) / .2) * (.42 + .13 * Math.sin(k * 40)) * (kind === 'win' ? 1 : .8); }, done: () => { this.hlGroup.remove(m); m.geometry.dispose(); m.material.dispose(); } }); } }
+  spotToScreen(spot) { const L = window.CrapsLayout.get(false), a = window.CrapsLayout.chipAnchor(L, spot); if (!a) return null; const c = L2W(a.x + a.w / 2, a.y + a.h / 2); this.cam.updateMatrixWorld(); return this.worldToScreen(c.x, .05, c.z); }
   worldToScreen(x, y, z) { const v = new THREE.Vector3(x, y, z).project(this.cam), r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }
   setInset(px) { px = Math.round(px || 0); if (px === (this.inset || 0)) return; this.inset = px; this.resize(); }
   resize() { const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1, ins = Math.min(this.inset || 0, w * .4); this.renderer.setSize(w, h, false); this.cam.aspect = (w + ins) / h;

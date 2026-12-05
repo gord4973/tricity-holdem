@@ -56,10 +56,26 @@ table.edge{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}t
 .board{position:relative;margin:0 auto;user-select:none;-webkit-user-select:none;touch-action:manipulation;border-radius:14px;box-shadow:0 0 0 6px #4a1f0c,0 0 0 10px #22100a,0 10px 30px #000c}
 .board canvas{display:block;width:100%;height:100%;border-radius:12px}
 .board .tap{position:absolute;border-radius:10px}.board .tap:active,.board .tap.flash{background:#ffffff26}
-.board .tap.off{background:#00000040}.board .tap.win{animation:winf 6.8s}.board .tap.lose{animation:losef 5s}
-@keyframes winf{0%,88%{background:#5dff8a55;box-shadow:0 0 18px #5dff8a}100%{background:transparent}}@keyframes losef{0%,80%{background:#ff3b3b44}100%{background:transparent}}
+.board .tap.off{background:#00000040}.board .tap.win{animation:winf 6.8s}.board .tap.lose{animation:losef 3s}
+@keyframes winf{0%,88%{background:#5dff8a55;box-shadow:0 0 18px #5dff8a}100%{background:transparent}}@keyframes losef{0%,75%{background:#000000a0;filter:grayscale(1)}100%{background:transparent}}
 .board .mybet{position:absolute;transform:translate(-50%,-62%);pointer-events:none;display:flex;flex-direction:column;align-items:center;z-index:3;animation:drop .25s ease-out}
 .board .mybet .amt{font-size:11px;font-weight:700;background:#000c;padding:0 5px;border-radius:6px;margin-top:-2px;white-space:nowrap}
 @keyframes drop{from{transform:translate(-50%,-140%) scale(1.3);opacity:.3}}
 .puck2d{position:absolute;width:var(--p);height:var(--p);border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:calc(var(--p)*.32);transition:left .6s cubic-bezier(.3,1.4,.5,1),top .6s cubic-bezier(.3,1.4,.5,1);box-shadow:0 3px 6px #000a;z-index:4;pointer-events:none;transform:translate(-50%,-50%)}
 .puck2d.on{background:#f7f5ef;color:#111;border:3px solid #111}.puck2d.off{background:#111;color:#f7f5ef;border:3px solid #f7f5ef}
+
+/* explosive burst on a winning bet */
+.wburst{position:fixed;z-index:63;width:0;height:0;pointer-events:none}
+.wburst .fl{position:absolute;left:-70px;top:-70px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,#fff 0,#fff6c0 25%,#ffd23c66 50%,transparent 70%);animation:wfl .6s ease-out both}
+.wburst .ring{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:4px solid #ffe27a;box-shadow:0 0 16px #ffd23c,inset 0 0 10px #fff;animation:wring .9s cubic-bezier(.1,.6,.3,1) both}
+.wburst .ring.r2{border-color:#7dffa6;box-shadow:0 0 16px #19ff6a;animation-delay:.15s}
+.wburst .sp{position:absolute;left:-2px;top:-10px;width:4px;height:20px;border-radius:2px;background:linear-gradient(#fff,#ffd23c 40%,#ff7a00);transform-origin:50% 50%;animation:wsp .85s cubic-bezier(.1,.7,.3,1) both}
+.wburst .cb{position:absolute;left:-5px;top:-4px;width:10px;height:8px;border-radius:2px;animation:wcb 1.6s cubic-bezier(.2,.6,.4,1) both}
+.wburst .amt{position:absolute;left:0;top:0;font:700 clamp(18px,2.2vmax,30px) Oswald,sans-serif;color:#fff;background:linear-gradient(#25b553,#0b5a24);border:2px solid #b6ffcc;border-radius:12px;padding:2px 12px;box-shadow:0 0 18px #19ff6a,0 6px 14px #000a;white-space:nowrap;text-shadow:0 2px 2px #0008;animation:wamt 3.6s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes wfl{0%{transform:scale(.2);opacity:1}100%{transform:scale(1.6);opacity:0}}
+@keyframes wring{0%{transform:scale(.3);opacity:1}100%{transform:scale(var(--rs,7));opacity:0}}
+@keyframes wsp{0%{transform:rotate(var(--a)) translateY(0) scaleY(.3);opacity:1}100%{transform:rotate(var(--a)) translateY(calc(-1 * var(--d))) scaleY(1);opacity:0}}
+@keyframes wcb{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
+@keyframes wamt{0%{transform:translate(-50%,-50%) scale(0)}12%{transform:translate(-50%,-125%) scale(1.3)}22%,85%{transform:translate(-50%,-115%) scale(1);opacity:1}100%{transform:translate(-50%,-160%) scale(.9);opacity:0}}
+.board .tap.winpulse{z-index:3;animation:wpulse .45s ease-in-out 9 alternate both;border-radius:8px}
+@keyframes wpulse{from{box-shadow:0 0 0 2px #ffe27a,0 0 12px 2px #ffd23c;background:#ffd23c22}to{box-shadow:0 0 0 4px #fff3b0,0 0 34px 10px #ffd23c,inset 0 0 26px #ffd23c;background:#ffd23c55}}
