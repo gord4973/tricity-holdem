@@ -2,8 +2,8 @@
 
 Multiplayer **play-money** No-Limit Texas Hold'em for Tricity Mitsubishi events. No real money, no buy-in.
 
-- Host screen (TV/projector): `/host` — sign in with the host PIN (Render env var `HOST_PIN`), pick blind-level length and optional turn timer, show the join URL / PIN / QR code, then deal.
-- Players (phones): `/` or `/j/<PIN>` — enter the PIN and a nickname.
+- Host screen (TV/projector): `/host/holdem` (the old `/host` link redirects there) — sign in with the host PIN (Render env var `HOST_PIN`), pick blind-level length and optional turn timer, show the join URL / PIN / QR code, then deal.
+- Players (phones): `/play` or `/play/j/<PIN>` (the old `/` and `/j/<PIN>` links redirect there) — enter the PIN and a nickname.
 - Up to 20 players, 120 chips each per game. Blinds 1/2, 2/4, 5/10, 10/20, 20/40, 50/100, 100/200, 200/400, 500/1000…; levels rise on a timer (default 10 min) or via the host's "Next blind level" button and apply from the next hand.
 - Server-authoritative engine (`engine.js`) with crypto shuffle, side pots, split pots, heads-up rules, min-raise / incomplete all-in rules.
 

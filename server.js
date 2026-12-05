@@ -14,8 +14,11 @@ const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.t
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
 const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps)\/[\w.-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json());
-app.get(['/', '/play', '/j/:pin'], html('play.html'));
-app.get('/host', html('host.html'));
+app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
+app.get('/', (q, r) => r.redirect(302, '/play'));
+app.get('/j/:pin', (q, r) => { const qs = q.originalUrl.includes('?') ? q.originalUrl.slice(q.originalUrl.indexOf('?')) : ''; r.redirect(302, '/play/j/' + encodeURIComponent(q.params.pin) + qs); });
+app.get(['/host/holdem', '/host/holdem/'], html('host.html'));
+app.get(['/host', '/host/'], (q, r) => r.redirect(302, '/host/holdem'));
 // Free Bet Blackjack table (same server, own socket namespace /bj)
 app.get(['/blackjack', '/blackjack/j/:pin'], html('bj-play.html'));
 app.get('/blackjack/host', html('bj-host.html'));
@@ -30,6 +33,12 @@ app.get(['/craps/host', '/craps/host/'], (q, r) => r.redirect(302, '/host/craps'
 const sendManifest = f => (q, r) => { r.set('Cache-Control', 'no-store'); r.type('application/manifest+json'); r.send(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/\?v=\w+/g, '?v=' + VER)); };
 app.get('/manifest-craps-host.json', sendManifest('manifest-craps-host.json'));
 app.get('/manifest-craps.json', sendManifest('manifest-craps.json'));
+app.get('/manifest.json', sendManifest('manifest.json'));
+app.get('/manifest-host.json', sendManifest('manifest-host.json'));
+app.get('/manifest-madness.json', sendManifest('manifest-madness.json'));
+app.get('/manifest-gorilla.json', sendManifest('manifest-gorilla.json'));
+app.get('/manifest-bj.json', sendManifest('manifest-bj.json'));
+app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
 app.get(['/craps/icons', '/craps/install'], html('craps/icons.html'));
 app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)
@@ -266,7 +275,7 @@ io.on('connection', s => {
     if (!st || !p || st.bot) return err(cb, 'No such player');
     const code = crypto.randomBytes(6).toString('hex'), exp = Date.now() + 15 * 60000;
     st.rejoin = { code, exp }; st.rejoinOpenUntil = exp;
-    ok(cb, { path: `/j/${R.pin}?r=${code}`, name: p.name, connected: sockAlive(st.sid) });
+    ok(cb, { path: `/play/j/${R.pin}?r=${code}`, name: p.name, connected: sockAlive(st.sid) });
   });
   if (process.env.TEST_HOOKS === '1') s.on('test:loseTimers', (o, cb) => { const R = hostRoom(); if (R) { clear(R, 'turn'); clear(R, 'next'); } cb && cb({ ok: 1 }); }); // test-only: simulate a lost timer
   H('host:confirm', (R, o) => { if (R.table.stage !== 'lobby') throw new Error('Only in the lobby'); const st = R.seats[o.id]; if (!st || !R.table.get(o.id)) throw new Error('No such player'); if (st.bot) throw new Error('Computer players don\'t pay a buy-in'); st.pay = o.on ? 'confirmed' : (st.pay === 'confirmed' ? 'pending' : st.pay); });
