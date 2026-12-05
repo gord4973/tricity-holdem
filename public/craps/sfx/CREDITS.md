@@ -14,7 +14,7 @@ Dice bounces off the felt/back wall and UI clicks are synthesized live in WebAud
 | [532861](https://freesound.org/people/Joma86/sounds/532861/) | AllInPushChips.wav | Joma86 | CC0 1.0 (Creative Commons 0) | chips |
 | [532860](https://freesound.org/people/Joma86/sounds/532860/) | AllInPushChips2.wav | Joma86 | CC0 1.0 (Creative Commons 0) | chips2 |
 | [532866](https://freesound.org/people/Joma86/sounds/532866/) | PokerChipsDropping.wav | Joma86 | CC0 1.0 (Creative Commons 0) | chipStack |
-| [438129](https://freesound.org/people/craigsmith/sounds/438129/) | G16-05-Casino Ambience.wav | craigsmith | CC0 1.0 (Creative Commons 0) | ambience |
+| [438129](https://freesound.org/people/craigsmith/sounds/438129/) | G16-05-Casino Ambience.wav | craigsmith | CC0 1.0 (Creative Commons 0) | ambience | Rebuilt Dec 2026 into a 100 s non-repeating bed (time-shifted, pitch-varied, two layered beds, distant chip/dice sounds from this pack, equal-power loop seam). |
 | [124996](https://freesound.org/people/phmiller42/sounds/124996/) | aww.wav | phmiller42 | CC0 1.0 (Creative Commons 0) | aww |
 | [619007](https://freesound.org/people/mrrap4food/sounds/619007/) | crowd `oh - - disappointed.mp3 | mrrap4food | CC0 1.0 (Creative Commons 0) | groan |
 | [264499](https://freesound.org/people/noah0189/sounds/264499/) | Crowd Ooohs and Ahhhs in Excitement | noah0189 | CC0 1.0 (Creative Commons 0) | ooh |

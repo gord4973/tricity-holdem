@@ -146,3 +146,20 @@ function whyText(l, r) { const t = r.t, d = r.d || [], pt = r.pointBefore, s = l
 // lingering celebration layer: bursts + amounts + why labels stay pulsing until betting opens
 const LINGER = []; function clearLinger() { while (LINGER.length) { const e = LINGER.pop(); e.classList.add('gone'); setTimeout(() => e.remove(), 450); } document.querySelectorAll('.tap.winpulse,.tap.losehold').forEach(e => e.classList.remove('winpulse', 'losehold')); }
 function lossLabel(x, y, txt) { const b = document.createElement('div'); b.className = 'lbl-lose'; b.style.left = x + 'px'; b.style.top = y + 'px'; b.textContent = txt; document.body.appendChild(b); LINGER.push(b); return b; }
+
+// ---- dealer voice calls (stickman). Same logic on the host and the phones; clips come from CrapsAudio.voice.
+// Number call as the dice settle, outcome call after it (queued, never overlapping), then at most one extra call.
+const DV = { numSeq: -1, outSeq: -1, openKey: '', lastShooter: null };
+function dvNumberKey(d, comeOut) { const t = d[0] + d[1]; if (t === 7 || (comeOut && (t === 2 || t === 3 || t === 12))) return null; return d[0] === d[1] && [4, 6, 8, 10].includes(t) ? 'h' + t : 'n' + t; }
+function dvOutcome(r) { const e = k => r.events.some(x => x.k === k), t = r.t;
+  if (e('sevenOut')) return 'sevenOut'; if (e('pointMade')) return 'pointMade'; if (e('pointSet')) return 'point' + t; if (e('natural')) return t === 7 ? 'natural7' : 'natural11'; if (e('craps')) return 'craps' + t; return null; }
+function dvExtra(r, min) { const L = Object.values(r.results || {}).flatMap(p => p.lines || []), won = re => L.some(l => l.out === 'win' && re.test(l.s)), best = Math.max(0, ...Object.values(r.results || {}).map(p => p.net || 0));
+  if (best >= Math.max(10000, 20 * (min || 500))) return 'bigWin'; if (r.events.some(x => x.k === 'hot')) return 'hotShooter'; if (won(/^h\d+$/)) return 'hardWin'; if (won(/^(y2|y3|y11|y12|horn)$/)) return 'hornWin'; if (won(/^field$/)) return 'fieldWin'; return null; }
+function dvSettle(seq, d, comeOut) { if (!window.CrapsAudio || DV.numSeq === seq) return; DV.numSeq = seq; const k = dvNumberKey(d, comeOut); if (k) CrapsAudio.voice.say(k, { maxWait: 2500 }); }
+function dvResult(x) { const r = x.lastRoll; if (!r || !window.CrapsAudio || DV.outSeq === r.seq) return; DV.outSeq = r.seq; dvSettle(r.seq, r.d, r.comeOut);
+  const o = dvOutcome(r); if (o) CrapsAudio.voice.say(o, { maxWait: 4500 }); const ex = dvExtra(r, x.settings && x.settings.min); if (ex) CrapsAudio.voice.say(ex, { maxWait: 6000 }); }
+function dvRollStart(seq) { if (window.CrapsAudio && Math.random() < .75) CrapsAudio.voice.say('diceOut', { maxWait: 1200 }); }
+// betting opens (after the payout celebration): "coming out" / "new shooter" on a come-out, sometimes "place your bets" with a point on
+function dvTick(x, now) { if (!window.CrapsAudio || !x || x.stage !== 'betting' || x.paused || now < x.throwReadyAt - 100) return; const key = (x.lastRoll ? x.lastRoll.seq : 0) + ':' + x.shooterId; if (key === DV.openKey) return;
+  const first = !DV.openKey; DV.openKey = key; if (first && x.lastRoll) { DV.lastShooter = x.shooterId; return; }
+  if (!x.point) { CrapsAudio.voice.say(DV.lastShooter && DV.lastShooter !== x.shooterId ? 'newShooter' : 'comingOut', { maxWait: 2500 }); } else if (Math.random() < .5) CrapsAudio.voice.say('placeBets', { maxWait: 2500 }); DV.lastShooter = x.shooterId; }
