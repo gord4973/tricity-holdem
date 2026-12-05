@@ -9,7 +9,7 @@ const ALL_SPOTS = ['pass', 'dp', 'po', 'dpo', 'come', 'dc', 'field', ...POINTS.m
 
 module.exports = function attach({ io, pwOk }) {
   const nsp = io.of('/craps'), rooms = {}, E = process.env;
-  const ROLL_MS = +E.CRAPS_ROLL_MS || 5600, REVEAL_MS = E.CRAPS_REVEAL_MS != null ? +E.CRAPS_REVEAL_MS : 7600, BOT_MS = E.CRAPS_BOT_MS != null ? +E.CRAPS_BOT_MS : null, AWAY_MS = +E.CRAPS_AWAY_MS || 4000;
+  const ROLL_MS = +E.CRAPS_ROLL_MS || 5600, REVEAL_MS = E.CRAPS_REVEAL_MS != null ? +E.CRAPS_REVEAL_MS : 7600, REVEAL_WIN_MS = E.CRAPS_REVEAL_MS != null ? +E.CRAPS_REVEAL_MS : 11500, BOT_MS = E.CRAPS_BOT_MS != null ? +E.CRAPS_BOT_MS : null, AWAY_MS = +E.CRAPS_AWAY_MS || 4000;
   const tok = () => crypto.randomBytes(16).toString('hex');
   function newPin() { let p; do p = String(crypto.randomInt(1000, 9999)); while (rooms[p]); return p; }
   const sockAlive = sid => { const k = sid && nsp.sockets.get(sid); return !!(k && k.connected); };
@@ -68,7 +68,7 @@ module.exports = function attach({ io, pwOk }) {
 
   // ---- table flow ----
   function openBetting(R, revealMs) { const t = R.table, now = Date.now(); t.stage = 'betting'; R.throwReadyAt = now + revealMs; R.throwDeadline = R.settings.betSec ? R.throwReadyAt + R.settings.betSec * 1000 : null; R.awaySince = 0;
-    for (const id in R.seats) { const s = R.seats[id]; s.ready = false; if (s.bot) s.betAt = now + (BOT_MS != null ? BOT_MS : revealMs * .6 + Bots.delayMs()); } }
+    for (const id in R.seats) { const s = R.seats[id]; s.ready = false; if (s.bot) s.betAt = R.throwReadyAt + (BOT_MS != null ? BOT_MS : 300 + Bots.delayMs()); } }
   function botRebuy(R) { const t = R.table; for (const p of t.players) if (isBot(R, p.id) && p.chips + t.onTable(p) < t.min * 2) { p.chips += t.startChips; p.buyins++; t.addLog(`🤖 ${p.name} bought back in`); } }
   function throwDice(R, meta = {}, why) {
     const t = R.table, now = Date.now(); if (t.stage !== 'betting') throw new Error('Not time to throw'); if (R.paused) throw new Error('Paused by the host');
@@ -83,7 +83,11 @@ module.exports = function attach({ io, pwOk }) {
   function resolve(R) { const t = R.table, ro = R.rolling; R.rolling = null; if (!ro) { openBetting(R, 500); return; }
     const rec = t.roll(ro.d[0], ro.d[1], { power: ro.power, angle: ro.angle });
     for (const p of t.players) { const res = rec.results[p.id]; p.lastWin = {}; if (res) for (const l of res.lines) if (l.out === 'win') p.lastWin[l.s] = 1; }
-    botRebuy(R); openBetting(R, REVEAL_MS); }
+    const anyWin = Object.values(rec.results).some(r => r.lines.some(l => l.out === 'win')); botRebuy(R); openBetting(R, anyWin ? REVEAL_WIN_MS : REVEAL_MS); }
+  // the shooter (or host) can cut the celebration short
+  function skipReveal(R) { const t = R.table, now = Date.now(); if (t.stage !== 'betting' || !R.throwReadyAt || now >= R.throwReadyAt) return; const d = R.throwReadyAt - now; R.throwReadyAt = now; if (R.throwDeadline) R.throwDeadline -= d; for (const id in R.seats) { const s = R.seats[id]; if (s.bot && s.betAt) s.betAt = now + 300 + Bots.delayMs() * .5; } }
+  const paying = R => R.table.stage === 'betting' && Date.now() < (R.throwReadyAt || 0) - 150;
+  const notPaying = R => { if (paying(R)) throw new Error('Paying the winners - betting opens in a moment'); };
   function tick(R) {
     const t = R.table, now = Date.now(); if (R.paused || t.stage === 'lobby' || t.stage === 'gameover') return false;
     if (t.stage === 'rolling') { if (now >= R.rolling.endAt) { resolve(R); return true; } return false; }
@@ -122,6 +126,7 @@ module.exports = function attach({ io, pwOk }) {
     H('host:passDice', R => { const t = R.table; if (t.stage !== 'betting') throw new Error('Wait for the dice to stop'); const old = t.shooter(); const n = t.passDice(); if (!n) throw new Error('Nobody can shoot'); if (old && n !== old) t.addLog(`Host passed the dice to ${n.name}`); });
     H('host:kick', (R, o) => { const t = R.table, p = t.get(o.id); if (!p) throw new Error('No such player'); if (t.stage === 'rolling') throw new Error('Wait for the dice to stop'); const st = R.seats[o.id]; if (st && st.sid) nsp.to(st.sid).emit('kicked'); delete R.seats[o.id]; t.removePlayer(o.id); t.addLog(`${p.name} left the table`); });
     H('host:end', R => { const t = R.table; if (t.stage === 'lobby') throw new Error('Game not started'); if (t.stage === 'rolling' && R.rolling) resolve(R); t.endGame(); R.paused = false; R.endedAt = Date.now(); });
+    H('host:skip', R => skipReveal(R));
     H('host:addBot', (R, o) => { const t = R.table, lv = String(o.level || '').toLowerCase(); if (!Bots.LEVELS.includes(lv)) throw new Error('Pick a level'); if (t.players.length >= MAX_SEATS) throw new Error(`Table is full (${MAX_SEATS} seats)`); if (t.stage === 'gameover') throw new Error('Game over');
       const name = Bots.pickName(lv, t.players.map(p => p.name)), id = 'b' + crypto.randomBytes(4).toString('hex'); t.addPlayer(id, name); R.seats[id] = { token: tok(), sid: null, bot: lv, paid: 1, betAt: Date.now() + 800 }; t.addLog(`🤖 ${name} (${Bots.LABELS[lv]}) joined the table`); });
     H('host:confirm', (R, o) => { const st = R.seats[o.id], p = R.table.get(o.id); if (!st || !p) throw new Error('No such player'); if (st.bot) throw new Error("Computer players don't pay a buy-in"); if (o.on) { st.paid = p.buyins; st.sent = false; } else st.paid = Math.max(0, (st.paid || 0) - 1); });
@@ -145,10 +150,11 @@ module.exports = function attach({ io, pwOk }) {
     s.on('seat:check', (o = {}, cb) => { const R = rooms[s.data.pin], id = s.data.pid, st = R && R.seats[id], bound = !!(st && st.sid === s.id); ok(cb, { bound, game: !!R }); if (bound && R.table.get(id)) s.emit('state', { ...publicView(R), me: meView(R, id) }); });
     const P = (ev, fn) => s.on(ev, (o = {}, cb) => { const R = rooms[s.data.pin], id = s.data.pid; if (!R || !R.seats[id] || R.seats[id].sid !== s.id) return err(cb, 'Not in a game', 'rebind'); if (R.paused && ev !== 'sitout' && ev !== 'buyin:sent' && ev !== 'leave') return err(cb, 'Paused by the host');
       try { const x = fn(R, id, o || {}); ok(cb, x || {}); } catch (e) { err(cb, e.message); } after(R); });
-    P('bet', (R, id, o) => ({ placed: R.table.placeBet(id, String(o.spot), +o.amount) }));
-    P('bet:remove', (R, id, o) => ({ back: R.table.removeBet(id, String(o.spot), o.amount) }));
-    P('bet:clear', (R, id) => ({ n: R.table.clearBets(id) }));
-    P('bet:rebet', (R, id) => ({ placed: R.table.rebet(id) }));
+    P('bet', (R, id, o) => { notPaying(R); return { placed: R.table.placeBet(id, String(o.spot), +o.amount) }; });
+    P('skip', (R, id) => { const sh = R.table.shooter(); if (!sh || sh.id !== id) throw new Error('Only the shooter can skip'); skipReveal(R); });
+    P('bet:remove', (R, id, o) => (notPaying(R), { back: R.table.removeBet(id, String(o.spot), o.amount) }));
+    P('bet:clear', (R, id) => (notPaying(R), { n: R.table.clearBets(id) }));
+    P('bet:rebet', (R, id) => (notPaying(R), { placed: R.table.rebet(id) }));
     P('ready', (R, id, o) => { R.seats[id].ready = o.on !== false; });
     P('throw', (R, id, o) => { const t = R.table; if (!t.shooter() || t.shooter().id !== id) throw new Error("You're not the shooter"); throwDice(R, { power: o.power, angle: o.angle }); });
     P('rebuy', (R, id) => { const t = R.table, p = t.get(id); if (t.stage === 'lobby' || t.stage === 'gameover') throw new Error('Only during a game'); if (p.chips >= t.min) throw new Error('You still have chips to bet'); p.chips += t.startChips; p.buyins++; R.seats[id].sent = false; t.addLog(`💵 ${p.name} bought back in (buy-in #${p.buyins})`); });

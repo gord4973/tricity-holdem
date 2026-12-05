@@ -96,8 +96,47 @@ function rulesHTML(x) { const S = x.settings, om = { '2': '2x', '345': '3-4-5x',
   <li>Winning Line, Place, Hardway, Field and prop bets stay up - tap REMOVE to take them down. Table min ${money(S.min)}, max ${money(S.max)} per bet. Play money only.</li></ul>`; }
 
 // explosive celebration centred on a winning bet (screen coords). amt = '+$35'. Removes itself.
-function winBurst(x, y, amt, big) { const b = document.createElement('div'); b.className = 'wburst'; b.style.left = x + 'px'; b.style.top = y + 'px'; let h = '<div class=fl></div><div class=ring></div><div class="ring r2"></div>';
+function winBurst(x, y, amt, big, why) { const b = document.createElement('div'); b.className = 'wburst'; b.style.left = x + 'px'; b.style.top = y + 'px'; let h = '<div class=fl></div><div class=ring></div><div class="ring r2"></div>';
   const n = big ? 22 : 16, cols = ['#ffd23c', '#ff4d6d', '#4dd2ff', '#7dffa6', '#ffffff', '#c77dff'];
   for (let i = 0; i < n; i++) h += `<div class=sp style="--a:${i / n * 360 + Math.random() * 8}deg;--d:${50 + Math.random() * (big ? 70 : 45)}px;animation-delay:${Math.random() * .08}s"></div>`;
   for (let i = 0; i < (big ? 26 : 16); i++) { const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 90; h += `<div class=cb style="background:${cols[i % cols.length]};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d + 40}px;--r:${Math.random() * 900}deg;animation-delay:${.05 + Math.random() * .15}s"></div>`; }
-  if (amt) h += `<div class=amt>${esc(amt)}</div>`; b.innerHTML = h; document.body.appendChild(b); setTimeout(() => b.remove(), 3800); return b; }
+  if (amt) h += `<div class=amt>${esc(amt)}${why ? `<small>${esc(why)}</small>` : ''}</div>`; b.innerHTML = h; document.body.appendChild(b); LINGER.push(b); setTimeout(() => { if (b.isConnected && !LINGER.includes(b)) b.remove(); }, 60000); return b; }
+
+// ---- "why it won / why it lost" for learners (short, one line)
+const TRUE_ODDS = { 4: '2:1', 10: '2:1', 5: '3:2', 9: '3:2', 6: '6:5', 8: '6:5' }, LAY_ODDS = { 4: '1:2', 10: '1:2', 5: '2:3', 9: '2:3', 6: '5:6', 8: '5:6' }, PLACE_PAY = { 4: '9:5', 10: '9:5', 5: '7:5', 9: '7:5', 6: '7:6', 8: '7:6' };
+function whyText(l, r) { const t = r.t, d = r.d || [], pt = r.pointBefore, s = l.s, W = l.out === 'win', n = (s.match(/\d+/) || [])[0], dd = `${d[0]}+${d[1]}`;
+  if (l.out === 'push') return `${betName(s).toUpperCase()} PUSH: 12 is a tie for Don't bets - you get it back`;
+  if (l.out === 'move') return `${betName(s).toUpperCase()} MOVES to the ${t}: it now wins if ${t} rolls before 7`;
+  const one = /^(field|any7|craps|y2|y3|y11|y12|horn)$/.test(s);
+  if (W) switch (true) {
+    case s === 'pass': return r.comeOut ? `PASS LINE WINS: ${t} on the come-out, pays 1:1` : `PASS LINE WINS: point ${t} hit before 7, pays 1:1`;
+    case s === 'po': return `ODDS WIN: point ${t} hit, pays true odds ${TRUE_ODDS[t]}`;
+    case s === 'dp': return r.comeOut ? `DON'T PASS WINS: ${t} on the come-out, pays 1:1` : `DON'T PASS WINS: 7 came before point ${pt}, pays 1:1`;
+    case s === 'dpo': return `LAY ODDS WIN: 7 before ${pt}, pays ${LAY_ODDS[pt]}`;
+    case s === 'come': return `COME WINS: ${t} on its first roll, pays 1:1`;
+    case s === 'dc': return `DON'T COME WINS: ${t} on its first roll, pays 1:1`;
+    case /^c\d/.test(s): return `COME ${n} WINS: ${n} hit again before 7, pays 1:1`;
+    case /^co\d/.test(s): return `COME ${n} ODDS WIN: pays true odds ${TRUE_ODDS[n]}`;
+    case /^d\d/.test(s): return `DON'T COME ${n} WINS: 7 came before ${n}, pays 1:1`;
+    case /^do\d/.test(s): return `DON'T COME ${n} ODDS WIN: pays ${LAY_ODDS[n]}`;
+    case s === 'field': return `FIELD WINS: ${t} pays ${t === 2 ? '2:1' : t === 12 ? '3:1' : '1:1'}`;
+    case /^p\d/.test(s): return `PLACE ${n} WINS: ${n} rolled, pays ${PLACE_PAY[n]}`;
+    case /^h\d/.test(s): return `HARD ${n}: ${dd} pays ${n == 4 || n == 10 ? '7:1' : '9:1'}`;
+    case s === 'any7': return `ANY 7 WINS: ${dd} = 7, pays 4:1`;
+    case s === 'craps': return `ANY CRAPS WINS: ${t} pays 7:1`;
+    case s === 'horn': return `HORN WINS: ${t} hit, pays ${t === 2 || t === 12 ? '27:4' : '3:1'}`;
+    case /^y\d/.test(s): return `${betName(s).toUpperCase()} WINS: ${t} pays ${BET[s] ? BET[s].pays.replace(' to ', ':') : ''}`; }
+  switch (true) {
+    case s === 'pass' || s === 'come': return t === 7 ? `${betName(s).toUpperCase()} LOSES: 7 came before the point` : `${betName(s).toUpperCase()} LOSES: ${t} is craps on the first roll`;
+    case s === 'po' || /^co\d/.test(s): return `ODDS LOSE: 7 came first`;
+    case s === 'dp' || s === 'dc': return t === pt ? `${betName(s).toUpperCase()} LOSES: the point ${t} hit` : `${betName(s).toUpperCase()} LOSES: ${t} on the first roll`;
+    case s === 'dpo' || /^do\d/.test(s): return `LAY ODDS LOSE: the number hit before 7`;
+    case /^c\d/.test(s): return `COME ${n} LOSES: 7 came before ${n}`;
+    case /^d\d/.test(s): return `DON'T COME ${n} LOSES: ${n} hit before 7`;
+    case /^p\d/.test(s): return `PLACE ${n} LOSES: 7 rolled first`;
+    case /^h\d/.test(s): return t === 7 ? `HARD ${n} LOSES: 7 rolled` : `HARD ${n} LOSES: ${t} came the easy way (${dd})`;
+    case one: return `${betName(s).toUpperCase()} LOSES: one-roll bet, ${t} didn't win it`; }
+  return `${betName(s)} ${W ? 'wins' : 'loses'}`; }
+// lingering celebration layer: bursts + amounts + why labels stay pulsing until betting opens
+const LINGER = []; function clearLinger() { while (LINGER.length) { const e = LINGER.pop(); e.classList.add('gone'); setTimeout(() => e.remove(), 450); } document.querySelectorAll('.tap.winpulse,.tap.losehold').forEach(e => e.classList.remove('winpulse', 'losehold')); }
+function lossLabel(x, y, txt) { const b = document.createElement('div'); b.className = 'lbl-lose'; b.style.left = x + 'px'; b.style.top = y + 'px'; b.textContent = txt; document.body.appendChild(b); LINGER.push(b); return b; }

@@ -115,10 +115,14 @@ export class CrapsScene {
       const chips = breakChips(amt).slice(0, 12); chips.reverse(); chips.forEach((v, i) => { const m = this.chipMeshes[v]; if (!m || cnt[v] >= 1600) return; q.setFromEuler(new THREE.Euler(0, (p.seat * 1.7 + i * .9) % 6.28, 0)); M.compose(new THREE.Vector3(w.x + Math.sin(i * 2.1) * .02, .04 + i * .077, w.z + Math.cos(i * 1.3) * .02), q, sc); m.setMatrixAt(cnt[v]++, M); }); }
     for (const d of CHIP) { const m = this.chipMeshes[d.v]; m.count = cnt[d.v]; m.instanceMatrix.needsUpdate = true; } this.dirty = true; }
   // flash spots green (win) / red (lose)
-  flash(spots) { const L = window.CrapsLayout.get(false);
+  // highlight bet areas: win = gold additive glow, lose = darken. mode 'hold' keeps a win pulsing until clearFlash()
+  flash(spots, mode) { const L = window.CrapsLayout.get(false);
     for (const [spot, kind] of spots) { const a = window.CrapsLayout.chipAnchor(L, spot === 'pass' ? 'pass' : spot); if (!a) continue; const c = L2W(a.x + a.w / 2, a.y + a.h / 2);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(a.w / 100, a.h / 100), new THREE.MeshBasicMaterial({ color: kind === 'win' ? 0xffd23c : 0x000000, transparent: true, opacity: 0, blending: kind === 'win' ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2; m.position.set(c.x, .02, c.z); this.hlGroup.add(m); this.fx.push({ dur: 6.5, f: k => { m.material.opacity = Math.sin(Math.min(1, k * 9) * Math.PI / 2) * (k < .8 ? 1 : (1 - k) / .2) * (.42 + .13 * Math.sin(k * 40)) * (kind === 'win' ? 1 : .8); }, done: () => { this.hlGroup.remove(m); m.geometry.dispose(); m.material.dispose(); } }); } }
+      m.rotation.x = -Math.PI / 2; m.position.set(c.x, .02, c.z); this.hlGroup.add(m); const dispose = () => { this.hlGroup.remove(m); m.geometry.dispose(); m.material.dispose(); };
+      if (mode === 'hold' && kind === 'win') { const t0 = performance.now() / 1000, fx = { dur: 1e6, hold: true, f: () => { const t = performance.now() / 1000 - t0; m.material.opacity = Math.min(1, t * 4) * (.38 + .2 * Math.sin(t * 7)) * (fx.fade != null ? Math.max(0, 1 - (performance.now() / 1000 - fx.fade) / .4) : 1); if (fx.fade != null && performance.now() / 1000 - fx.fade > .4) fx.t0 = -1e9; }, done: dispose }; this.fx.push(fx); continue; }
+      this.fx.push({ dur: kind === 'win' ? 6.5 : 3, f: k => { m.material.opacity = Math.sin(Math.min(1, k * 9) * Math.PI / 2) * (k < .8 ? 1 : (1 - k) / .2) * (kind === 'win' ? .42 + .13 * Math.sin(k * 40) : .55); }, done: dispose }); } }
+  clearFlash() { const now = performance.now() / 1000; for (const f of this.fx) if (f.hold && f.fade == null) f.fade = now; this.dirty = true; }
   spotToScreen(spot) { const L = window.CrapsLayout.get(false), a = window.CrapsLayout.chipAnchor(L, spot); if (!a) return null; const c = L2W(a.x + a.w / 2, a.y + a.h / 2); this.cam.updateMatrixWorld(); return this.worldToScreen(c.x, .05, c.z); }
   worldToScreen(x, y, z) { const v = new THREE.Vector3(x, y, z).project(this.cam), r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }
   setInset(px) { px = Math.round(px || 0); if (px === (this.inset || 0)) return; this.inset = px; this.resize(); }
