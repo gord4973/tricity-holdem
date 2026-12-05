@@ -14,6 +14,12 @@ const VIEWS = [['phone-portrait', 412, 915, 'phone', 0], ['phone-landscape', 915
         await sc.roll([1 + k % 6, 1 + (k * 5) % 6], { seed, power, angle, budget: 4.9, elapsed: 99 }); await frames(45);
         const o = sc.diceOnScreen(); const a = sc.dice[0].position, c = sc.dice[1].position; const spread = Math.hypot(a.x - c.x, a.z - c.z); worstSpread = Math.max(worstSpread, spread);
         res.push({ k, ok: o.ok, spread: +spread.toFixed(2), d: o.dice.map(d => [d.x0, d.y0, d.x1, d.y1].map(Math.round)) }); if (k < N - 1) { sc.endRoll(0); await frames(2); } }
+      // stress: force the settled dice far apart / against the rails and corners, then let the close-up re-frame
+      const FORCE = [[[-10.5, -5.8], [10.5, 6.0]], [[-10.5, 6.0], [10.5, -5.8]], [[-10.5, -5.8], [10.5, -5.8]], [[-10.5, 6.0], [10.5, 6.0]], [[10.5, -5.8], [10.5, 6.0]], [[-10.5, -5.8], [-9.6, -5.8]], [[10.4, 6.0], [9.5, 6.0]], [[0, -5.8], [0.6, 6.0]]];
+      for (let j = 0; j < FORCE.length; j++) { sc.endRoll(0); await frames(2); await sc.roll([2, 5], { seed: 99 + j, power: .5, angle: 0, budget: 4.9, elapsed: 99 }); const F = sc.play.sim.frames;
+        for (let q = Math.max(0, F.length - 3); q < F.length; q++) F[q].p = FORCE[j].map(([x, z]) => [x, .26, z]); await frames(60);
+        const o = sc.diceOnScreen(), a = sc.dice[0].position, c = sc.dice[1].position, spread = Math.hypot(a.x - c.x, a.z - c.z); worstSpread = Math.max(worstSpread, spread);
+        res.push({ k: 'force' + j, ok: o.ok, spread: +spread.toFixed(2), d: o.dice.map(d => [d.x0, d.y0, d.x1, d.y1].map(Math.round)) }); }
       return { res, worstSpread }; }, mode, inset, N);
     const bad = r.res.filter(x => !x.ok); total += r.res.length; fails += bad.length;
     console.log(`${nm} ${w}x${h}${inset ? ' inset ' + inset : ''}: ${r.res.length - bad.length}/${r.res.length} both dice in frame, widest spread ${r.worstSpread.toFixed(2)} (table 22 wide)` + (bad.length ? ' BAD ' + JSON.stringify(bad.slice(0, 3)) : ''));

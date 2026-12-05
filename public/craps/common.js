@@ -96,11 +96,17 @@ function rulesHTML(x) { const S = x.settings, om = { '2': '2x', '345': '3-4-5x',
   <li>Winning Line, Place, Hardway, Field and prop bets stay up - tap REMOVE to take them down. Table min ${money(S.min)}, max ${money(S.max)} per bet. Play money only.</li></ul>`; }
 
 // explosive celebration centred on a winning bet (screen coords). amt = '+$35'. Removes itself.
+// keep a burst's +$X / why label fully on screen and off the other labels (its resting box is translate(-50%,-115%) from the spot)
+function placeAmt(a, x, y) { if (!a) return; const w = a.offsetWidth, h = a.offsetHeight, W = innerWidth, H = innerHeight - (window.BURST_BOTTOM || 0), L0 = x - w / 2, T0 = y - 1.15 * h;
+  let L = Math.max(6, Math.min(W - w - 6, L0)), T = Math.max(6, Math.min(H - h - 6, T0));
+  const others = LINGER.map(e => e.querySelector && e.querySelector('.amt')).filter(o => o && o._rc && o !== a), hit = () => others.find(o => L < o._rc.r + 4 && L + w > o._rc.l - 4 && T < o._rc.b + 4 && T + h > o._rc.t - 4);
+  for (let i = 0, o; i < 6 && (o = hit()); i++) { const up = o._rc.t - h - 6; T = up >= 6 ? up : o._rc.b + 6; T = Math.min(H - h - 6, T); }
+  a.style.marginLeft = (L - L0) + 'px'; a.style.marginTop = (T - T0) + 'px'; a._rc = { l: L, t: T, r: L + w, b: T + h }; }
 function winBurst(x, y, amt, big, why) { const b = document.createElement('div'); b.className = 'wburst'; b.style.left = x + 'px'; b.style.top = y + 'px'; let h = '<div class=fl></div><div class=ring></div><div class="ring r2"></div>';
   const n = big ? 22 : 16, cols = ['#ffd23c', '#ff4d6d', '#4dd2ff', '#7dffa6', '#ffffff', '#c77dff'];
   for (let i = 0; i < n; i++) h += `<div class=sp style="--a:${i / n * 360 + Math.random() * 8}deg;--d:${50 + Math.random() * (big ? 70 : 45)}px;animation-delay:${Math.random() * .08}s"></div>`;
   for (let i = 0; i < (big ? 26 : 16); i++) { const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 90; h += `<div class=cb style="background:${cols[i % cols.length]};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d + 40}px;--r:${Math.random() * 900}deg;animation-delay:${.05 + Math.random() * .15}s"></div>`; }
-  if (amt) h += `<div class=amt>${esc(amt)}${why ? `<small>${esc(why)}</small>` : ''}</div>`; b.innerHTML = h; document.body.appendChild(b); LINGER.push(b); setTimeout(() => { if (b.isConnected && !LINGER.includes(b)) b.remove(); }, 60000); return b; }
+  if (amt) h += `<div class=amt>${esc(amt)}${why ? `<small>${esc(why)}</small>` : ''}</div>`; b.innerHTML = h; document.body.appendChild(b); placeAmt(b.querySelector('.amt'), x, y); LINGER.push(b); setTimeout(() => { if (b.isConnected && !LINGER.includes(b)) b.remove(); }, 60000); return b; }
 
 // ---- "why it won / why it lost" for learners (short, one line)
 const TRUE_ODDS = { 4: '2:1', 10: '2:1', 5: '3:2', 9: '3:2', 6: '6:5', 8: '6:5' }, LAY_ODDS = { 4: '1:2', 10: '1:2', 5: '2:3', 9: '2:3', 6: '5:6', 8: '5:6' }, PLACE_PAY = { 4: '9:5', 10: '9:5', 5: '7:5', 9: '7:5', 6: '7:6', 8: '7:6' };

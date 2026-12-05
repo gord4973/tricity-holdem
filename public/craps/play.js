@@ -158,7 +158,7 @@ function render() { const x = st; if (!x || !me) return; const p = x.players.fin
   else if (x.stage !== 'rolling' && $('rollView').classList.contains('show') && !rollTimer) hideRoll();
   if (x.paused) $('shTxt').textContent = '⏸ Paused by the host';
   renderTip(); tick(); }
-function payTick() { const x = st; if (!x) return; const now = Date.now() - offset, paying = x.stage === 'betting' && !x.paused && now < x.throwReadyAt - 100, bar = $('payingBar'); if (!bar) return;
+function payTick() { const x = st; if (!x) return; const now = Date.now() - offset, paying = x.stage === 'betting' && !x.paused && now < x.throwReadyAt - 100, bar = $('payingBar'); if (!bar) return; document.body.classList.toggle('paying', paying);
   if (paying) { bar.classList.add('on'); $('payTxt').textContent = `💰 Paying winners · bets open in ${Math.ceil((x.throwReadyAt - now) / 1000)}s`; $('paySkip').classList.toggle('hidden', !(me && me.shooter)); }
   else { bar.classList.remove('on'); if (LINGER.length || [...$('banners').children].some(c => !c.classList.contains('out'))) endCelebration(); } }
 function endCelebration() { clearLinger(); const b = $('banners'); [...b.children].forEach(c => c.classList.add('out')); clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = ''; }, 460); }

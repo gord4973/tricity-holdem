@@ -182,24 +182,24 @@ export class CrapsScene {
       else { const k = ease(Math.min(1, ph - 1)); target = { pos: follow.pos.clone().lerp(close.pos, k), look: follow.look.clone().lerp(close.look, k) }; fovT = 34; }
       if (st >= P.sim.end && !P.revealed) { P.revealed = true; P.tEnd = now; this.onEvent('settle', { d: P.d }); }
       if (P.revealed) { target = close; fovT = 30; if (now - P.tEnd > .25 && P.res) { const r = P.res; P.res = null; r(); } }
-      if (ph >= 1 || P.revealed) target = this._fit(target, fovT); // never zoom so far in that a die leaves the frame
+      if (ph >= 1 || P.revealed) { const f = this._fit(target, fovT); if (f) target = f; else { fovT = this.cam.aspect < 1 ? 46 : 38; target = this._fit(this.camHome, fovT, 60) || this.camHome; } } // never zoom so far in that a die leaves the frame; dice very far apart -> pull back to the wide table view
     } else if (this.holdUntil && now < this.holdUntil) { target = this._hold || target; active = true; }
     // ease camera
     const k = 1 - Math.pow(P ? .0008 : .02, dtw); this.camCur.pos.lerp(target.pos, k); this.camCur.look.lerp(target.look, k); if (Math.abs(this.cam.fov - fovT) > .01) { this.cam.fov += (fovT - this.cam.fov) * k; this.cam.updateProjectionMatrix(); active = true; }
     if (this.camCur.pos.distanceTo(target.pos) > .005) active = true;
     this.cam.position.copy(this.camCur.pos); if (this.shake > .002) { this.cam.position.x += (Math.random() - .5) * this.shake; this.cam.position.y += (Math.random() - .5) * this.shake * .6; this.shake *= Math.pow(.02, dtw); active = true; } this.cam.lookAt(this.camCur.look);
-    if (active || this.alwaysRender) this.renderer.render(this.scene, this.cam);
+    if ((active || this.alwaysRender) && !window.__noRender) this.renderer.render(this.scene, this.cam);
   }
   // Push the camera back along its view direction until BOTH dice (with margin) project inside the visible frame.
   // Handles the stats-panel view offset and the HUD bands (host plates at the bottom, phone header/skip button).
-  _fit(view, fovDeg) { const look = view.look.clone(), dir = view.pos.clone().sub(look); let D = dir.length(); if (D < 1e-3) return view; dir.multiplyScalar(1 / D);
+  _fit(view, fovDeg, cap = 26) { const look = view.look.clone(), dir = view.pos.clone().sub(look); let D = dir.length(); if (D < 1e-3) return view; dir.multiplyScalar(1 / D);
     const fwd = dir.clone().negate(), right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(right, fwd);
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1, ins = Math.min(this.inset || 0, w * .4), tv = Math.tan(fovDeg * Math.PI / 360), th = tv * (w + ins) / h;
     const xl = -th + 2 * th * ins / (w + ins), xr = th, M = this.mode === 'phone' ? (h > w ? { t: .1, b: .12, l: .08, r: .08 } : { t: .13, b: .14, l: .08, r: .08 }) : { t: .12, b: .2, l: .07, r: .07 };
     const L = xl + (xr - xl) * M.l, R = xr - (xr - xl) * M.r, T = tv - 2 * tv * M.t, B = -tv + 2 * tv * M.b, rad = DIE * .95; let need = D;
     for (const m of this.dice) { const q = m.position.clone().sub(look), x = q.dot(right), y = q.dot(up), z = q.dot(fwd);
       need = Math.max(need, (x + rad) / R - z, (x - rad) / L - z, (y + rad) / T - z, (y - rad) / B - z); }
-    need = Math.min(need, 26); if (need <= D + 1e-4) return view; return { pos: look.clone().addScaledVector(dir, need), look }; }
+    if (need > cap) return null; if (need <= D + 1e-4) return view; return { pos: look.clone().addScaledVector(dir, need), look }; }
   // test hook: are both dice fully on screen right now? returns their projected boxes in canvas pixels
   diceOnScreen() { const r = this.renderer.domElement.getBoundingClientRect(), out = []; this.cam.updateMatrixWorld();
     for (const m of this.dice) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < 8; i++) { const v = new THREE.Vector3((i & 1 ? .5 : -.5) * DIE, (i & 2 ? .5 : -.5) * DIE, (i & 4 ? .5 : -.5) * DIE).applyQuaternion(m.quaternion).add(m.position).project(this.cam);

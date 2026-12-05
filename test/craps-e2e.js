@@ -18,7 +18,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const st1 = await ph1.evaluate(() => ({ shooter: me.shooter, tips: !!document.querySelector('#tipBox .tip'), stage: st.stage }));
   assert.ok(st1.shooter, 'first human is the shooter'); assert.ok(st1.tips, 'tips show by default');
   // bets: phone1 pass line by tapping the felt; phone2 pass + field; ipad dont pass
-  const tap = async (p, spot) => { await p.evaluate(sp => document.querySelector(`.tap[data-spot="${sp}"]`).click(), spot); await sleep(250); };
+  const tap = async (p, spot) => { await p.waitForFunction('st && st.stage==="betting" && Date.now() - offset >= st.throwReadyAt - 100', { timeout: 45000, polling: 100 }); await p.evaluate(sp => document.querySelector(`.tap[data-spot="${sp}"]`).click(), spot); await sleep(250); };
   await tap(ph1, 'pass'); await tap(ph2, 'pass'); await tap(ph2, 'field'); await tap(pad, 'dp');
   let bets = await host.evaluate(() => Object.fromEntries(st.players.map(p => [p.name, p.bets])));
   assert.equal(bets.Gord.pass, 500); assert.equal(bets.Sam.field, 500); assert.equal(bets.Tina.dp, 500);
