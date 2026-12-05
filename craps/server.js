@@ -97,7 +97,7 @@ module.exports = function attach({ io, pwOk }) {
     if (ss.bot) { const botsDone = t.players.every(p => !isBot(R, p.id) || R.seats[p.id].ready), hs = humans(R).filter(p => { const s = R.seats[p.id]; return s.sid && !s.sittingOut; }), allReady = hs.every(p => R.seats[p.id].ready);
       const autoAt = R.throwDeadline || R.throwReadyAt + 25000;
       if (botsDone && now >= R.throwReadyAt + 1200 && (allReady || now >= autoAt)) { throwDice(R, {}); return true; } }
-    else if (!ss.sid || ss.sittingOut || !t.canShoot(sh)) { if (!R.awaySince) R.awaySince = now; if (now - R.awaySince >= (t.canShoot(sh) ? AWAY_MS : 300)) { t.addLog(`${sh.name} ${t.canShoot(sh) ? 'is away' : 'is out of chips'} - the dice move on`); R.awaySince = 0; t.passDice(); R.throwReadyAt = Math.max(R.throwReadyAt, now + 800); if (R.settings.betSec) R.throwDeadline = R.throwReadyAt + R.settings.betSec * 1000; return true; } }
+    else if (!ss.sid || ss.sittingOut || !t.canShoot(sh)) { if (!R.awaySince) R.awaySince = now; if (now - R.awaySince >= (t.canShoot(sh) && !ss.sittingOut ? AWAY_MS : 300)) { t.addLog(`${sh.name} ${!t.canShoot(sh) ? 'is out of chips' : ss.sittingOut ? 'is sitting out' : 'is away'} - the dice move on`); R.awaySince = 0; t.passDice(); R.throwReadyAt = Math.max(R.throwReadyAt, now + 800); if (R.settings.betSec) R.throwDeadline = R.throwReadyAt + R.settings.betSec * 1000; return true; } }
     else { R.awaySince = 0; if (R.throwDeadline && now >= R.throwDeadline) { throwDice(R, {}, 'time'); return true; } }
     return changed;
   }

@@ -1,6 +1,6 @@
 // Tricity Craps - host screen (TV / iPad): lobby, 3D table, plates for up to 20 players, banners, stats, tips.
 const V = document.querySelector('meta[name=craps-v]').content;
-const s = io('/craps'); let st = null, PIN = localStorage.getItem('crapsHostPin'), offset = 0, scene = null, sceneP = null, animSeq = 0, shownSeq = 0, voiceOn = localStorage.getItem('crapsVoice') !== '0', lastPoint;
+const s = io('/craps'); let st = null, PIN = localStorage.getItem('crapsHostPin'), offset = 0, scene = null, sceneP = null, animSeq = 0, shownSeq = null, voiceOn = localStorage.getItem('crapsVoice') !== '0', lastPoint;
 const pwv = () => sessionStorage.getItem('holdemPw') || $('pw').value;
 function show(id) { ['login', 'lobby', 'tbl', 'over'].forEach(x => $(x).classList.toggle('hidden', x !== id)); }
 if (PIN) { $('resumeBox').classList.remove('hidden'); $('rpin').textContent = '#' + PIN; }
@@ -86,7 +86,8 @@ function render() { const x = st; if (!x) return; $('rulesBody').innerHTML = rul
     if (x.stage === 'rolling' && x.rolling && animSeq !== x.rolling.seq) { animSeq = x.rolling.seq; const el = Math.max(0, (Date.now() - offset - x.rolling.at) / 1000); scene.roll(x.rolling.d, { seed: x.rolling.seed, power: x.rolling.power, angle: x.rolling.angle, budget: x.rolling.ms / 1000 - .7, elapsed: el }); }
     if (x.stage !== 'rolling') { scene.setPuck(x.point); if (lastPoint !== x.point && lastPoint !== undefined) CrapsAudio.play('chips2', { vol: .4 }); lastPoint = x.point; }
     if (x.stage !== 'rolling' || !scene.play) scene.setBets(x.players);
-    if (x.lastRoll && x.lastRoll.seq !== shownSeq && x.stage !== 'rolling') { const first = !shownSeq; shownSeq = x.lastRoll.seq; scene.endRoll(1.5); if (!first) onResult(x); else scene.showDice(x.lastRoll.d, x.lastRoll.seq); } }
+    if (shownSeq === null) { shownSeq = x.lastRoll ? x.lastRoll.seq : 0; if (x.lastRoll && x.stage !== 'rolling') scene.showDice(x.lastRoll.d, x.lastRoll.seq); }
+    if (x.lastRoll && x.lastRoll.seq !== shownSeq && x.stage !== 'rolling') { shownSeq = x.lastRoll.seq; scene.endRoll(1.5); onResult(x); } }
 }
 function tick() { const x = st; if (!x || x.stage === 'lobby' || x.stage === 'gameover') return; const now = Date.now() - offset; let l = 'THROW', v = '–';
   if (x.paused) { l = 'PAUSED'; v = '⏸'; } else if (x.stage === 'rolling') { l = 'DICE'; v = '🎲'; } else if (now < x.throwReadyAt) { l = 'PAYING'; v = '💰'; } else if (x.throwDeadline) { v = Math.max(0, Math.ceil((x.throwDeadline - now) / 1000)) + 's'; } else v = 'ready';

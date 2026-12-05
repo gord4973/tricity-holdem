@@ -1,0 +1,60 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name=theme-color content="#5c0a12">
+<link rel=manifest href=/manifest-craps.json?v=1><link rel=icon type=image/png href=/favicon-craps-player.png?v=1><link rel=apple-touch-icon href=/apple-touch-icon-craps-player.png?v=1>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-status-bar-style content=black-translucent><meta name=apple-mobile-web-app-title content="Craps">
+<meta name=craps-v content="__V__"><title>Tricity Craps</title><link rel=stylesheet href=/craps/craps.css>
+<script type=importmap>{"imports":{"three":"/craps/vendor/three/build/three.module.js?v=__V__","three/addons/":"/craps/vendor/three/examples/jsm/","cannon":"/craps/vendor/cannon-es.js?v=__V__"}}</script>
+<style>
+body{overflow:hidden;position:fixed;inset:0}section{position:fixed;inset:0;display:flex;flex-direction:column}
+#joinS,#waitS,#overS{align-items:center;justify-content:center;padding:20px;overflow:auto;text-align:center}
+#joinS .card{width:min(420px,94vw)}#joinS input{font-size:22px;text-align:center;margin:6px 0 12px}
+#hdr{display:flex;align-items:center;gap:8px;padding:max(6px,env(safe-area-inset-top)) 10px 6px;background:linear-gradient(#000d,#0008);border-bottom:1px solid #ffffff1c}
+#hdr .me{flex:1;min-width:0;line-height:1.05}#hdr .me .nm{font-size:13px;color:#fffb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hdr .me .ch{font-size:24px;font-weight:700;color:#7dffa6}#hdr .me .ch small{font-size:13px;color:#ffe6a8;font-weight:600}
+#hdr button{padding:7px 9px;font-size:18px;border-radius:10px;min-width:40px}#hdr button.on{background:linear-gradient(#ffd75a,#d39b12);color:#2a1800}
+#status{display:flex;align-items:center;gap:10px;padding:6px 10px;font-size:15px;background:#0006;position:relative}#status .pk{display:inline-flex;width:34px;height:34px;border-radius:50%;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none}#status .pk.on{background:#fff;color:#111;border:2px solid #111}#status .pk.off{background:#111;color:#fff;border:2px solid #fff}
+#status .pt{font-size:20px;font-weight:700;color:#ffd23c}#status .sh{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fffc}#status .lr{font-size:20px;white-space:nowrap}#status .lr b{margin-left:4px}
+#tbar{position:absolute;left:0;bottom:0;height:3px;background:#ffd23c;transition:width .25s linear}
+#tipBox{padding:0 8px;position:relative;z-index:5}#tipBox .tip{margin-top:6px;font-size:14px;padding:8px 30px 8px 40px}
+#boardWrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px}
+.board .tap .lbl{display:none}
+#tray{padding:6px 8px max(8px,env(safe-area-inset-bottom));background:linear-gradient(#0009,#000e);border-top:1px solid #ffffff1c;position:relative}
+#chipsRow{display:flex;justify-content:space-around;align-items:center;gap:4px;margin-bottom:6px}#chipsRow .chip{--sz:min(13vw,56px);transition:transform .15s}#chipsRow .chip.sel{transform:translateY(-6px) scale(1.12);box-shadow:0 0 0 3px #ffd23c,0 6px 12px #000c}#chipsRow .chip.dis{opacity:.3}
+#acts{display:flex;gap:6px}#acts button{flex:1;padding:10px 4px;font-size:15px}#acts button.on{background:linear-gradient(#ef4a4a,#a8191c)}
+#throwPad{position:absolute;left:0;right:0;bottom:100%;height:min(42vh,320px);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:14px;background:linear-gradient(transparent,#000c 40%);touch-action:none;z-index:6}
+#throwPad .dz{display:flex;gap:14px;font-size:64px;animation:jig .35s ease-in-out infinite alternate;filter:drop-shadow(0 8px 10px #000)}#throwPad.hold .dz{animation:shake .08s linear infinite}#throwPad .lbl{font-size:22px;font-weight:700;color:#ffd23c;text-shadow:0 2px 4px #000;margin-top:8px;letter-spacing:.08em}#throwPad .sub{font-size:13px;color:#fffb}
+#throwPad .arrow{font-size:34px;color:#ffd23caa;animation:up 1s ease-in-out infinite}@keyframes up{50%{transform:translateY(-12px)}}
+@keyframes jig{from{transform:rotate(-6deg)}to{transform:rotate(6deg) translateY(-4px)}}@keyframes shake{0%{transform:translate(2px,0) rotate(4deg)}50%{transform:translate(-2px,2px) rotate(-4deg)}}
+#throwPad .die2d{font-size:68px}
+#rollView{position:fixed;inset:0;z-index:40;background:#000;opacity:0;pointer-events:none;transition:opacity .35s}#rollView.show{opacity:1;pointer-events:auto}#rollView .who{position:absolute;left:0;right:0;top:max(12px,env(safe-area-inset-top));text-align:center;font-size:18px;font-weight:700;color:#ffd23c;text-shadow:0 2px 4px #000;z-index:2}
+#rollView .skip{position:absolute;right:12px;bottom:max(14px,env(safe-area-inset-bottom));z-index:2;font-size:13px}
+#myres{position:fixed;left:50%;top:62%;transform:translateX(-50%);z-index:62;pointer-events:none;text-align:center;font-weight:700}#myres .n{font-size:clamp(44px,13vw,90px);font-family:"Playfair Display";text-shadow:0 3px 0 #000,0 0 20px #000}#myres .n.up{color:#7dffa6}#myres .n.dn{color:#ff7b7b}#myres .l{font-size:14px;background:#000b;border-radius:10px;padding:4px 10px;display:inline-block;max-width:90vw}
+#myres.go{animation:myr 3.2s ease-out both}@keyframes myr{0%{transform:translate(-50%,30px) scale(.6);opacity:0}10%{transform:translate(-50%,0) scale(1.1);opacity:1}20%,80%{transform:translate(-50%,0) scale(1)}100%{transform:translate(-50%,-30px);opacity:0}}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:85;background:linear-gradient(#123d24,#0a2415);border-radius:20px 20px 0 0;padding:14px 14px max(16px,env(safe-area-inset-bottom));box-shadow:0 -10px 40px #000c;max-height:85vh;overflow:auto;animation:sheet .25s ease-out}@keyframes sheet{from{transform:translateY(100%)}}
+.sheet h3{margin:0 0 8px;font-size:20px}.sheet button{width:100%;margin:5px 0;font-size:17px;padding:12px}
+.scrim{position:fixed;inset:0;background:#0009;z-index:84}
+.bicard{background:#ffffff12;border-radius:14px;padding:12px;margin:10px 0;text-align:left;font-family:system-ui;letter-spacing:0}.bicard .em{font-weight:700;word-break:break-all;font-size:17px}
+#plistW{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:10px 0}#plistW span{background:#ffffff1c;border-radius:20px;padding:5px 10px}
+.stand{width:min(520px,94vw);text-align:left}.stand>div{display:flex;justify-content:space-between;padding:7px 12px;border-radius:10px;background:#ffffff14;margin:4px 0}.stand .me{outline:2px solid #ffd23c}
+</style></head><body>
+<section id=joinS><div class=card><div class=logo style="font-size:46px">🎲 Tricity <b>Craps</b><small>PLAY MONEY · UP TO 20 PLAYERS</small></div>
+<div style="margin-top:16px"><label>Game PIN</label><input id=jpin inputmode=numeric maxlength=4 autocomplete=off><label>Your nickname</label><input id=jname maxlength=16 autocomplete=nickname></div>
+<button class=gold style="width:100%;font-size:22px" onclick=join()>Join the table</button><div id=jerr style="color:#ff8a8a;margin-top:10px"></div></div></section>
+
+<section id=waitS class=hidden><div class=logo style="font-size:40px">🎲 You're in!</div><p style="font-size:18px">Waiting for the host to open the table…</p><div id=plistW></div><div id=biW></div><div id=tipW style="max-width:460px;text-align:left"></div>
+<button class=dark style="margin-top:12px" onclick="$('rules').classList.remove('hidden')">📜 How to play craps</button></section>
+
+<section id=game class=hidden>
+<div id=hdr><div class=me><div class=nm id=myName></div><div class=ch id=myChips></div></div><button id=biPill class="gold hidden" onclick=openBuyin()>💵</button><button id=tipBtn onclick=toggleTips() title="Tips">💡</button><button id=statBtn class=hidden onclick=openStats()>📊</button><button id=sndBtn onclick=toggleSound()>🔊</button><button onclick=openMenu()>☰</button></div>
+<div id=status><span class="pk off" id=pk>OFF</span><span class=pt id=ptTxt>COME-OUT</span><span class=sh id=shTxt></span><span class=lr id=lrTxt></span><div id=tbar style="width:0"></div></div>
+<div id=tipBox></div>
+<div id=boardWrap><div class=board id=board><canvas id=bcv></canvas></div></div>
+<div id=tray><div id=throwPad class=hidden><div class=arrow>⇧</div><div class=dz><span id=td1></span><span id=td2></span></div><div class=lbl>SWIPE UP TO THROW</div><div class=sub id=throwSub>You're the shooter · or tap the dice</div></div>
+<div id=chipsRow></div><div id=acts><button id=undoBtn class=dark onclick=undo()>↶ Undo</button><button id=rmBtn class=dark onclick=toggleRemove()>✖ Remove</button><button id=rebetBtn class=dark onclick="act('bet:rebet')">↻ Rebet</button><button id=readyBtn class=green onclick=ready()>✓ Done</button><button id=rebuyBtn class="gold hidden" onclick=rebuy()>💵 Rebuy</button></div></div>
+</section>
+<section id=overS class=hidden><div class=logo style="font-size:36px">🏁 Game over</div><div id=overMe style="font-size:22px;margin:8px"></div><div id=overPot></div><div class=stand id=overStand></div><p style="color:#fffa">Thanks for playing Tricity Craps!</p></section>
+
+<div id=rollView><div class=who id=rollWho></div><button class="dark skip" onclick=hideRoll(true)>Skip ▸</button></div>
+<div id=banners></div><div id=reveal></div><div id=myres></div>
+<div id=rules class="modal hidden" onclick="if(event.target===this)this.classList.add('hidden')"><div class=card><div class=logo style="font-size:26px">How to play <b>Craps</b></div><div id=rulesBody></div><button class=dark onclick="$('rules').classList.add('hidden')">Close</button></div></div>
+<div id=sheetHost></div>
+<script src=/socket.io/socket.io.js></script><script src=/craps/layout.js></script><script src=/craps/common.js></script><script src=/craps/audio.js></script><script src=/craps/play.js></script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))</script></body></html>
