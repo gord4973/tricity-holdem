@@ -81,5 +81,5 @@ body.paying #throwPad{display:none}
 <div id=banners></div><div id=reveal></div><div id=myres></div><div id=winTake><div class=rays></div><div class=glow></div><div class=t1 id=wt1></div><div class=t2 id=wt2></div><div class=t3 id=wt3></div></div><div id=bankTray>DEALER</div><div id=payingBar><span id=payTxt></span><button id=paySkip class=gold onclick="act('skip')">Continue ▸</button></div>
 <div id=rules class="modal hidden" onclick="if(event.target===this)this.classList.add('hidden')"><div class=card><div class=logo style="font-size:26px">How to play <b>Craps</b></div><div id=rulesBody></div><button class=dark onclick="$('rules').classList.add('hidden')">Close</button></div></div>
 <div id=sheetHost></div>
-<script src=/socket.io/socket.io.js></script><script src=/craps/layout.js></script><script src=/craps/common.js></script><script src=/craps/audio.js></script><script src=/craps/play.js></script>
+<script src=/socket.io/socket.io.js></script><script src=/craps/layout.js></script><script src=/craps/common.js></script><script src=/craps/voice/manifest.js></script><script src=/craps/audio.js></script><script src=/craps/play.js></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))</script></body></html>
