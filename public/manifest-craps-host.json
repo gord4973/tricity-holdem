@@ -1,0 +1,38 @@
+{
+  "id": "/craps/host",
+  "name": "Tricity Craps Host",
+  "short_name": "Craps Host",
+  "description": "Run the craps table on your TV or iPad.",
+  "start_url": "/craps/host",
+  "scope": "/craps/host",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#3a2600",
+  "theme_color": "#3a2600",
+  "icons": [
+    {
+      "src": "/icon-craps-host-192.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-craps-host-512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-craps-host-192-maskable.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-craps-host-512-maskable.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

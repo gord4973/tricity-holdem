@@ -32,7 +32,7 @@ label{font-weight:600;color:#ffe6a8;font-size:15px}
 .bnr.win{background:linear-gradient(#ffe27a,#e5a700);color:#3a1d00;text-shadow:0 .04em 0 #fff8;box-shadow:0 0 .6em #ffd23caa}.bnr.win small{color:#3a1d00;text-shadow:none}
 .bnr.bad{background:linear-gradient(#e63b3b,#8c1013);box-shadow:0 0 .6em #f003}.bnr.point{background:linear-gradient(#f7f7f7,#c9c9c9);color:#111;text-shadow:none}.bnr.point small{color:#333;text-shadow:none}
 .bnr.num{background:#000a}.bnr.hot{background:linear-gradient(90deg,#ff5e00,#ffb300,#ff3d00);background-size:200%;animation:slam 3.2s cubic-bezier(.2,1.4,.4,1) .35s both,fire .6s linear infinite;font-size:clamp(28px,6vmin,80px)}
-@keyframes slam{0%{transform:scale(3) rotate(-6deg);opacity:0}12%{transform:scale(.92) rotate(1deg);opacity:1}18%{transform:scale(1.04)}24%,82%{transform:scale(1)}100%{transform:scale(.9) translateY(-30px);opacity:0}}
+@keyframes slam{0%{transform:scale(3) rotate(-6deg);opacity:0}12%{transform:scale(.92) rotate(1deg);opacity:1}18%{transform:scale(1.04)}24%,82%{transform:scale(1);opacity:1}100%{transform:scale(.9) translateY(-30px);opacity:0}}
 @keyframes fire{to{background-position:200% 0}}
 #reveal{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:61;pointer-events:none;font-family:"Playfair Display",serif;font-weight:900;font-size:clamp(90px,26vmin,300px);color:#fff;text-shadow:0 .03em 0 #000,0 0 .25em #000c;line-height:1}
 #reveal.go{animation:rev 2.2s cubic-bezier(.2,1.5,.4,1) both}@keyframes rev{0%{transform:translateX(-50%) scale(.2);opacity:0}15%{transform:translateX(-50%) scale(1.15);opacity:1}25%,75%{transform:translateX(-50%) scale(1)}100%{transform:translateX(-50%) scale(1.3);opacity:0}}

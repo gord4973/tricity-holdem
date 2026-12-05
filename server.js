@@ -26,6 +26,7 @@ app.get(['/madness', '/madness/'], html('madness/index.html'));
 // Tricity Craps (same server, own socket namespace /craps)
 app.get(['/craps', '/craps/', '/craps/j/:pin'], html('craps/index.html'));
 app.get(['/craps/host', '/craps/host/'], html('craps/host.html'));
+app.get(['/craps/icons', '/craps/install'], html('craps/icons.html'));
 app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)
 app.post('/madness/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; madLog.push(e); madLogN++; if (madLog.length > 100) madLog.shift(); r.status(204).end(); });
