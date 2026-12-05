@@ -1,0 +1,71 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#3a2600">
+<link rel=manifest href=/manifest-craps-host.json?v=1><link rel=icon type=image/png href=/favicon-craps-host.png?v=1><link rel=apple-touch-icon href=/apple-touch-icon-craps-host.png?v=1>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-status-bar-style content=black-translucent><meta name=apple-mobile-web-app-title content="Craps Host">
+<meta name=craps-v content="__V__"><title>Tricity Craps - Host</title><link rel=stylesheet href=/craps/craps.css>
+<script type=importmap>{"imports":{"three":"/craps/vendor/three/build/three.module.js?v=__V__","three/addons/":"/craps/vendor/three/examples/jsm/","cannon":"/craps/vendor/cannon-es.js?v=__V__"}}</script>
+<style>
+body{overflow:hidden}section{position:fixed;inset:0}
+#login,#lobby,#over{display:flex;align-items:center;justify-content:center;flex-direction:column;padding:2vh 3vw;overflow:auto}
+#login .card{width:min(560px,94vw)}#login .row{display:flex;gap:10px}#login .row>div{flex:1}#login label{display:block;margin:10px 0 4px}.chk{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:16px}.chk input{width:22px;height:22px}
+.big{font-size:clamp(36px,7vw,90px)}
+.joinbox{display:flex;gap:4vw;align-items:center;justify-content:center;flex-wrap:wrap;margin:1.5vh 0}.url{font-size:clamp(18px,2.8vw,40px);font-weight:700;background:#fff;color:#0d4a24;padding:.3em .8em;border-radius:14px}.pin{font-family:"Playfair Display";font-weight:900;font-size:clamp(60px,10vw,150px);color:#ffd23c;line-height:1;letter-spacing:.06em}
+#qr{background:#fff;padding:10px;border-radius:14px;width:min(26vh,40vw);height:min(26vh,40vw)}
+#plist{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:1100px;margin:1vh 0}#plist>span{background:#ffffff1c;padding:7px 12px;border-radius:30px;font-weight:600;font-size:clamp(14px,2vh,20px)}#plist>span.off{opacity:.5}#plist button{font-size:.75em;padding:3px 9px;margin-left:6px;box-shadow:none}
+.botbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:1vh 0}
+#stage{position:absolute;inset:0}
+#hud{position:absolute;inset:0;pointer-events:none}#hud>*{pointer-events:auto}
+.top{position:absolute;left:10px;right:10px;top:max(8px,env(safe-area-inset-top));display:flex;align-items:center;gap:10px;flex-wrap:wrap;pointer-events:none}.top>*{pointer-events:auto}
+.pill{background:#000b;border:1px solid #ffffff2a;border-radius:14px;padding:5px 12px;line-height:1.1;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}.pill small{display:block;font-size:11px;color:#ffffffa0;letter-spacing:.14em}.pill b{font-size:22px}
+.pill.pt b{color:#ffd23c}.puckmini{display:inline-flex;width:30px;height:30px;border-radius:50%;align-items:center;justify-content:center;font-size:10px;font-weight:700;vertical-align:middle;margin-right:6px}.puckmini.on{background:#fff;color:#111;border:2px solid #111}.puckmini.off{background:#111;color:#fff;border:2px solid #fff}
+.tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.tools button{font-size:13px;padding:7px 10px;border-radius:10px}
+#plates{position:absolute;inset:0;pointer-events:none}
+.plate{position:absolute;width:var(--pw);transform:translate(-50%,0);background:linear-gradient(#1b1b1bee,#0a0a0aee);border:1px solid #ffffff30;border-radius:12px;padding:4px 7px 5px;font-size:var(--pf);line-height:1.15;box-shadow:0 6px 16px #000a;transition:box-shadow .3s,border-color .3s;pointer-events:auto}
+.plate .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plate .ch{color:#7dffa6;font-weight:700}.plate .nt{font-size:.82em;color:#fffa}.plate .nt.up{color:#7dffa6}.plate .nt.dn{color:#ff8a8a}
+.plate.shooter{border-color:#ffd23c;box-shadow:0 0 0 2px #ffd23c,0 0 22px #ffd23c88}.plate .tag{position:absolute;right:5px;top:-10px;font-size:.72em;font-weight:700;border-radius:8px;padding:1px 6px;background:#ffd23c;color:#2a1800}.plate .tag.away{background:#666;color:#fff}.plate .tag.rdy{background:#2fbf62;color:#fff}
+.plate.broke{opacity:.6}.float{position:absolute;left:50%;top:-6px;transform:translateX(-50%);font-weight:700;font-size:1.25em;color:#7dffa6;text-shadow:0 2px 4px #000;animation:fl 2.6s ease-out both;white-space:nowrap;pointer-events:none}.float.neg{color:#ff7b7b}@keyframes fl{0%{transform:translate(-50%,10px);opacity:0}15%{opacity:1}100%{transform:translate(-50%,-48px);opacity:0}}
+#side{position:absolute;right:10px;top:76px;width:min(300px,30vw);max-height:calc(100% - 190px);overflow:auto}
+#hostTip{position:absolute;left:10px;top:76px;width:min(360px,34vw)}
+#ticker{position:absolute;left:12px;bottom:8px;font-size:13px;color:#fffc;text-shadow:0 1px 2px #000;max-width:40vw;pointer-events:none}
+.flychip{position:fixed;z-index:70;pointer-events:none;transition:transform .9s cubic-bezier(.3,.7,.3,1),opacity .3s}
+#joinMini{position:absolute;left:10px;bottom:34px;background:#000b;border-radius:12px;padding:6px;display:flex;gap:8px;align-items:center;font-size:13px}#joinMini img{width:64px;height:64px;background:#fff;border-radius:6px;padding:3px}
+.lset{color:#ffffffcc;text-align:center;font-size:15px}
+.stand{width:min(720px,92vw);margin:10px auto}.stand>div{display:flex;justify-content:space-between;gap:12px;padding:7px 14px;border-radius:10px;background:#ffffff14;margin:4px 0;font-size:clamp(15px,2.3vh,22px)}.stand .top1{background:#ffd23c33}
+.potline{background:#1d8f45;border-radius:12px;padding:10px 16px;margin:8px;font-size:18px;display:inline-block}
+@media (max-aspect-ratio:1/1){#side{top:auto;bottom:calc(var(--rowh,90px) + 18px);right:10px;left:10px;width:auto;max-height:28vh}#hostTip{width:auto;right:10px}}
+</style></head><body>
+<section id=login><div class="card pop"><div class="logo" style="font-size:44px;text-align:center">🎲 Tricity <b>Craps</b><small>HOST · PLAY MONEY</small></div>
+<div id=resumeBox class=hidden style="margin-top:12px;text-align:center"><button class=gold style="width:100%" onclick=resume()>Resume table <span id=rpin></span></button></div>
+<label for=pw>Host PIN</label><input id=pw type=password inputmode=numeric autocomplete=current-password>
+<div class=row><div><label>Table minimum</label><select id=mn><option value=5>$5</option><option value=10>$10</option><option value=25>$25</option></select></div><div><label>Odds allowed</label><select id=od><option value=2>2x</option><option value=345 selected>3-4-5x</option><option value=5>5x</option><option value=10>10x</option></select></div></div>
+<div class=row><div><label>Starting chips</label><select id=sc><option value=500>$500</option><option value=1000 selected>$1,000</option><option value=2000>$2,000</option><option value=5000>$5,000</option></select></div><div><label>Shooter timer</label><select id=bt><option value=0>Off</option><option value=15>15 s</option><option value=20 selected>20 s</option><option value=30>30 s</option><option value=45>45 s</option><option value=60>60 s</option></select></div></div>
+<div class=chk><input type=checkbox id=ston><label for=ston>📊 Odds stats on</label></div><div class=chk><input type=checkbox id=tipon checked><label for=tipon>💡 Tips on (players can still turn theirs off)</label></div>
+<div class=chk><input type=checkbox id=bion onchange="$('biBox').classList.toggle('hidden',!this.checked)"><label for=bion>💵 Buy-in tracking</label></div>
+<div id=biBox class="row hidden"><div><label>Buy-in (CAD)</label><input id=biamt value=5 inputmode=decimal></div><div><label>e-Transfer email</label><input id=biemail type=email></div></div>
+<button class=green style="width:100%;margin-top:14px;font-size:20px" onclick=create()>🎲 Open the table</button><div id=lerr style="color:#ff8a8a;margin-top:8px;text-align:center"></div></div></section>
+
+<section id=lobby class=hidden><div class=logo style="font-size:clamp(34px,5vw,64px)">🎲 Tricity <b>Craps</b><small>JOIN ON YOUR PHONE</small></div>
+<div class=joinbox><div style="text-align:center"><div class=url id=url></div><div style="margin:8px 0 2px;color:#fffa">GAME PIN</div><div class=pin id=pin></div></div><img id=qr alt="QR code"></div>
+<div style="font-size:20px"><b id=pcount>0</b>/20 at the table</div><div id=plist></div>
+<div class=botbar><span style="align-self:center;color:#ffe6a8">🤖 Add computer player:</span><button class=green onclick="addBot('beginner')">+ Beginner</button><button class=blue onclick="addBot('regular')">+ Regular</button><button class=gold onclick="addBot('pro')">+ Pro</button><button class=red style="background:linear-gradient(#a94fe0,#6a1fa0)" onclick="addBot('highroller')">+ High Roller</button></div>
+<div id=bistat class=lset></div><div id=lset class=lset style="margin:6px 0"></div>
+<div style="display:flex;gap:10px;margin-top:8px"><button id=startBtn class=gold style="font-size:24px;padding:12px 30px" onclick="cmd('host:start')">🎲 Start the game</button><button class=dark onclick="$('rules').classList.remove('hidden')">📜 How to play</button></div></section>
+
+<section id=tbl class=hidden><div id=stage></div><div id=hud>
+<div class=top><div class=logo style="font-size:26px">🎲 <b>Craps</b></div>
+<div class="pill pt"><small>POINT</small><span id=pointTxt></span></div><div class=pill><small>SHOOTER</small><b id=shooterTxt style="font-size:18px"></b></div><div class=pill><small id=clkl>THROW</small><b id=clk>–</b></div><div class=pill><small>JOIN PIN</small><b id=pin2></b></div><div class=pill id=potPill><small>BUY-IN POT</small><b id=pot2></b></div>
+<div class=tools><button id=pauseBtn class=gold onclick="cmd('host:pause')">⏸ Pause</button><button class=green onclick="cmd('host:throw')">🎲 Throw</button><button class=dark onclick="cmd('host:passDice')">⏭ Next shooter</button><button class=dark onclick=openBots()>🤖 Players</button><button id=biBtn class=dark onclick=openBuyins()>💵 Buy-ins</button><button id=statsBtn class=dark onclick="cmd('host:stats')">📊 Stats</button><button id=tipsBtn class=dark onclick="cmd('host:tips')">💡 Tips</button><button id=sndBtn class=dark onclick=toggleSound()>🔊</button><button id=voiceBtn class=dark onclick=toggleVoice()>🗣</button><button class=dark onclick="$('rules').classList.remove('hidden')">📜</button><button class=red onclick="$('endModal').classList.remove('hidden')">⏹ End</button></div></div>
+<div id=plates></div><div id=side></div><div id=hostTip></div><div id=joinMini><img id=qr2 alt=""><div>Join at <b id=url2></b><br>PIN <b id=pin3 style="font-size:18px;color:#ffd23c"></b></div></div><div id=ticker></div></div></section>
+
+<section id=over class=hidden><div class=logo style="font-size:clamp(30px,5vw,60px)">🏆 <span id=wname></span></div><div id=bipot></div><div class=stand id=stand></div>
+<div style="display:flex;gap:12px;margin-top:10px"><button class=green style="font-size:20px" onclick="cmd('host:playAgain')">Play again</button><button class=dark style="font-size:20px" onclick="localStorage.removeItem('crapsHostPin');location.reload()">New table</button></div></section>
+
+<div id=rules class="modal hidden" onclick="if(event.target===this)this.classList.add('hidden')"><div class=card><div class=logo style="font-size:28px">How to play <b>Craps</b></div><div id=rulesBody></div><button class=dark onclick="$('rules').classList.add('hidden')">Close</button></div></div>
+<div id=botsModal class="modal hidden" onclick="if(event.target===this)this.classList.add('hidden')"><div class=card style="width:min(620px,94vw)"><div style="font-size:24px;font-weight:700">🤖 Players at the table</div><div class=botbar><button class=green onclick="addBot('beginner')">+ Beginner</button><button class=blue onclick="addBot('regular')">+ Regular</button><button class=gold onclick="addBot('pro')">+ Pro</button><button class=red style="background:linear-gradient(#a94fe0,#6a1fa0)" onclick="addBot('highroller')">+ High Roller</button></div>
+<p style="font-size:14px;color:#fffb;font-family:system-ui;letter-spacing:0">Beginner: random simple bets · Regular: Pass + odds, Place 6 & 8 · Pro: Pass + max odds + Come bets · High Roller: big bets, all the numbers, hardways, horn</p><div id=botList></div><button class=dark onclick="$('botsModal').classList.add('hidden')">Close</button></div></div>
+<div id=biModal class="modal hidden" onclick="if(event.target===this)this.classList.add('hidden')"><div class=card style="width:min(620px,94vw)"><div style="font-size:24px;font-weight:700">💵 Buy-in tracking</div><div id=biBody></div>
+<div class=chk><input type=checkbox id=ebion><label for=ebion>Track buy-ins</label></div><div class=row style="display:flex;gap:10px"><div style="flex:1"><label>Buy-in (CAD)</label><input id=ebiamt inputmode=decimal></div><div style="flex:2"><label>e-Transfer email</label><input id=ebiemail type=email></div></div>
+<div id=bierr style="color:#ff8a8a"></div><div style="display:flex;gap:10px;margin-top:10px"><button class=green onclick=saveBi()>Save</button><button class=dark onclick="$('biModal').classList.add('hidden')">Close</button></div></div></div>
+<div id=endModal class="modal hidden"><div class=card style="text-align:center"><div style="font-size:28px;font-weight:700">End the game now?</div><p style="font-family:system-ui;letter-spacing:0">Chips on the table count toward each player's total. Final standings rank by net chips (chips minus buy-ins).</p><div style="display:flex;gap:12px;justify-content:center"><button class=red style="font-size:20px" onclick="$('endModal').classList.add('hidden');cmd('host:end')">Yes, end game</button><button class=dark style="font-size:20px" onclick="$('endModal').classList.add('hidden')">Cancel</button></div></div></div>
+<div id=banners></div><div id=reveal></div>
+<script src=/socket.io/socket.io.js></script><script src=/craps/layout.js></script><script src=/craps/common.js></script><script src=/craps/audio.js></script><script src=/craps/host.js></script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))</script></body></html>
