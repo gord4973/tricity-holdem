@@ -118,7 +118,7 @@ export class CrapsScene {
   flash(spots) { const L = window.CrapsLayout.get(false);
     for (const [spot, kind] of spots) { const a = window.CrapsLayout.chipAnchor(L, spot === 'pass' ? 'pass' : spot); if (!a) continue; const c = L2W(a.x + a.w / 2, a.y + a.h / 2);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(a.w / 100, a.h / 100), new THREE.MeshBasicMaterial({ color: kind === 'win' ? 0x5dff8a : 0xff3b3b, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2; m.position.set(c.x, .02, c.z); this.hlGroup.add(m); this.fx.push({ dur: 2.2, f: k => { m.material.opacity = Math.sin(Math.min(1, k * 3) * Math.PI / 2) * (1 - k) * .55 * (kind === 'win' ? 1 : .8); }, done: () => { this.hlGroup.remove(m); m.geometry.dispose(); m.material.dispose(); } }); } }
+      m.rotation.x = -Math.PI / 2; m.position.set(c.x, .02, c.z); this.hlGroup.add(m); this.fx.push({ dur: 6.5, f: k => { m.material.opacity = Math.sin(Math.min(1, k * 9) * Math.PI / 2) * (k < .8 ? 1 : (1 - k) / .2) * (.42 + .13 * Math.sin(k * 40)) * (kind === 'win' ? 1 : .8); }, done: () => { this.hlGroup.remove(m); m.geometry.dispose(); m.material.dispose(); } }); } }
   worldToScreen(x, y, z) { const v = new THREE.Vector3(x, y, z).project(this.cam), r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }
   setInset(px) { px = Math.round(px || 0); if (px === (this.inset || 0)) return; this.inset = px; this.resize(); }
   resize() { const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1, ins = Math.min(this.inset || 0, w * .4); this.renderer.setSize(w, h, false); this.cam.aspect = (w + ins) / h;
@@ -177,6 +177,7 @@ export class CrapsScene {
       else { const k = ease(Math.min(1, ph - 1)); target = { pos: follow.pos.clone().lerp(close.pos, k), look: follow.look.clone().lerp(close.look, k) }; fovT = 34; }
       if (st >= P.sim.end && !P.revealed) { P.revealed = true; P.tEnd = now; this.onEvent('settle', { d: P.d }); }
       if (P.revealed) { target = close; fovT = 30; if (now - P.tEnd > .25 && P.res) { const r = P.res; P.res = null; r(); } }
+      if (ph >= 1 || P.revealed) target = this._fit(target, fovT); // never zoom so far in that a die leaves the frame
     } else if (this.holdUntil && now < this.holdUntil) { target = this._hold || target; active = true; }
     // ease camera
     const k = 1 - Math.pow(P ? .0008 : .02, dtw); this.camCur.pos.lerp(target.pos, k); this.camCur.look.lerp(target.look, k); if (Math.abs(this.cam.fov - fovT) > .01) { this.cam.fov += (fovT - this.cam.fov) * k; this.cam.updateProjectionMatrix(); active = true; }
@@ -184,6 +185,22 @@ export class CrapsScene {
     this.cam.position.copy(this.camCur.pos); if (this.shake > .002) { this.cam.position.x += (Math.random() - .5) * this.shake; this.cam.position.y += (Math.random() - .5) * this.shake * .6; this.shake *= Math.pow(.02, dtw); active = true; } this.cam.lookAt(this.camCur.look);
     if (active || this.alwaysRender) this.renderer.render(this.scene, this.cam);
   }
+  // Push the camera back along its view direction until BOTH dice (with margin) project inside the visible frame.
+  // Handles the stats-panel view offset and the HUD bands (host plates at the bottom, phone header/skip button).
+  _fit(view, fovDeg) { const look = view.look.clone(), dir = view.pos.clone().sub(look); let D = dir.length(); if (D < 1e-3) return view; dir.multiplyScalar(1 / D);
+    const fwd = dir.clone().negate(), right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(right, fwd);
+    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1, ins = Math.min(this.inset || 0, w * .4), tv = Math.tan(fovDeg * Math.PI / 360), th = tv * (w + ins) / h;
+    const xl = -th + 2 * th * ins / (w + ins), xr = th, M = this.mode === 'phone' ? (h > w ? { t: .1, b: .12, l: .08, r: .08 } : { t: .13, b: .14, l: .08, r: .08 }) : { t: .12, b: .2, l: .07, r: .07 };
+    const L = xl + (xr - xl) * M.l, R = xr - (xr - xl) * M.r, T = tv - 2 * tv * M.t, B = -tv + 2 * tv * M.b, rad = DIE * .95; let need = D;
+    for (const m of this.dice) { const q = m.position.clone().sub(look), x = q.dot(right), y = q.dot(up), z = q.dot(fwd);
+      need = Math.max(need, (x + rad) / R - z, (x - rad) / L - z, (y + rad) / T - z, (y - rad) / B - z); }
+    need = Math.min(need, 26); if (need <= D + 1e-4) return view; return { pos: look.clone().addScaledVector(dir, need), look }; }
+  // test hook: are both dice fully on screen right now? returns their projected boxes in canvas pixels
+  diceOnScreen() { const r = this.renderer.domElement.getBoundingClientRect(), out = []; this.cam.updateMatrixWorld();
+    for (const m of this.dice) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < 8; i++) { const v = new THREE.Vector3((i & 1 ? .5 : -.5) * DIE, (i & 2 ? .5 : -.5) * DIE, (i & 4 ? .5 : -.5) * DIE).applyQuaternion(m.quaternion).add(m.position).project(this.cam);
+        const px = (v.x + 1) / 2 * r.width, py = (1 - v.y) / 2 * r.height; x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
+      out.push({ x0, y0, x1, y1, inside: x0 >= 0 && y0 >= 0 && x1 <= r.width && y1 <= r.height }); }
+    return { w: r.width, h: r.height, dice: out, ok: out.every(d => d.inside) }; }
   // after the result is shown: keep the close-up a moment, then glide home
   endRoll(holdSec = 1.6) { const P = this.play; if (!P) return; const close = { pos: this.camCur.pos.clone(), look: this.camCur.look.clone() }; this.play = null; this._hold = close; this.holdUntil = performance.now() / 1000 + holdSec; this.dirty = true; }
   dispose() { cancelAnimationFrame(this._raf); this._ro.disconnect(); this.renderer.dispose(); this.el.removeChild(this.renderer.domElement); }

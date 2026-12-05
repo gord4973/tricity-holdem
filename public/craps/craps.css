@@ -27,12 +27,12 @@ label{font-weight:600;color:#ffe6a8;font-size:15px}
 .die2d{display:inline-grid;grid-template-columns:repeat(3,1fr);gap:8%;padding:12%;width:1.3em;height:1.3em;border-radius:22%;background:linear-gradient(145deg,#ef3b44,#a50d18);box-shadow:inset 0 -2px 3px #0005,0 2px 4px #0008;vertical-align:middle}.die2d i{border-radius:50%}.die2d i.on{background:#fff;box-shadow:inset 0 -1px 1px #0004}
 /* banners */
 #banners{position:fixed;left:0;right:0;top:38%;display:flex;flex-direction:column;align-items:center;gap:1vh;pointer-events:none;z-index:60}
-.bnr{font-family:"Playfair Display",Georgia,serif;font-weight:900;text-align:center;padding:.18em .7em .24em;border-radius:.3em;color:#fff;font-size:clamp(40px,9vmin,120px);line-height:1;text-shadow:0 .06em 0 #0009,0 0 .4em #000a;animation:slam 2.8s cubic-bezier(.2,1.4,.4,1) both;white-space:nowrap;letter-spacing:.03em;-webkit-text-stroke:.015em #0006}
+.bnr{font-family:"Playfair Display",Georgia,serif;font-weight:900;text-align:center;padding:.18em .7em .24em;border-radius:.3em;color:#fff;font-size:clamp(40px,9vmin,120px);line-height:1;text-shadow:0 .06em 0 #0009,0 0 .4em #000a;animation:slam 7.8s cubic-bezier(.2,1.4,.4,1) both;white-space:nowrap;letter-spacing:.03em;-webkit-text-stroke:.015em #0006}
 .bnr small{display:block;font-family:Oswald,sans-serif;font-weight:600;font-size:.22em;letter-spacing:.08em;margin-top:.35em;color:#fff;text-shadow:0 2px 4px #000}
 .bnr.win{background:linear-gradient(#ffe27a,#e5a700);color:#3a1d00;text-shadow:0 .04em 0 #fff8;box-shadow:0 0 .6em #ffd23caa}.bnr.win small{color:#3a1d00;text-shadow:none}
 .bnr.bad{background:linear-gradient(#e63b3b,#8c1013);box-shadow:0 0 .6em #f003}.bnr.point{background:linear-gradient(#f7f7f7,#c9c9c9);color:#111;text-shadow:none}.bnr.point small{color:#333;text-shadow:none}
-.bnr.num{background:#000a}.bnr.hot{background:linear-gradient(90deg,#ff5e00,#ffb300,#ff3d00);background-size:200%;animation:slam 3.2s cubic-bezier(.2,1.4,.4,1) .35s both,fire .6s linear infinite;font-size:clamp(28px,6vmin,80px)}
-@keyframes slam{0%{transform:scale(3) rotate(-6deg);opacity:0}12%{transform:scale(.92) rotate(1deg);opacity:1}18%{transform:scale(1.04)}24%,82%{transform:scale(1);opacity:1}100%{transform:scale(.9) translateY(-30px);opacity:0}}
+.bnr.num{background:#000a}.bnr.hot{background:linear-gradient(90deg,#ff5e00,#ffb300,#ff3d00);background-size:200%;animation:slam 8.2s cubic-bezier(.2,1.4,.4,1) .35s both,fire .6s linear infinite;font-size:clamp(28px,6vmin,80px)}
+@keyframes slam{0%{transform:scale(3) rotate(-6deg);opacity:0}4.5%{transform:scale(.92) rotate(1deg);opacity:1}6.5%{transform:scale(1.04)}9%,93%{transform:scale(1);opacity:1}100%{transform:scale(.9) translateY(-30px);opacity:0}}
 @keyframes fire{to{background-position:200% 0}}
 #reveal{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:61;pointer-events:none;font-family:"Playfair Display",serif;font-weight:900;font-size:clamp(90px,26vmin,300px);color:#fff;text-shadow:0 .03em 0 #000,0 0 .25em #000c;line-height:1}
 #reveal.go{animation:rev 2.2s cubic-bezier(.2,1.5,.4,1) both}@keyframes rev{0%{transform:translateX(-50%) scale(.2);opacity:0}15%{transform:translateX(-50%) scale(1.15);opacity:1}25%,75%{transform:translateX(-50%) scale(1)}100%{transform:translateX(-50%) scale(1.3);opacity:0}}
@@ -56,8 +56,8 @@ table.edge{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}t
 .board{position:relative;margin:0 auto;user-select:none;-webkit-user-select:none;touch-action:manipulation;border-radius:14px;box-shadow:0 0 0 6px #4a1f0c,0 0 0 10px #22100a,0 10px 30px #000c}
 .board canvas{display:block;width:100%;height:100%;border-radius:12px}
 .board .tap{position:absolute;border-radius:10px}.board .tap:active,.board .tap.flash{background:#ffffff26}
-.board .tap.off{background:#00000040}.board .tap.win{animation:winf 1.8s}.board .tap.lose{animation:losef 1.8s}
-@keyframes winf{0%,60%{background:#5dff8a55;box-shadow:0 0 18px #5dff8a}100%{background:transparent}}@keyframes losef{0%,50%{background:#ff3b3b44}100%{background:transparent}}
+.board .tap.off{background:#00000040}.board .tap.win{animation:winf 6.8s}.board .tap.lose{animation:losef 5s}
+@keyframes winf{0%,88%{background:#5dff8a55;box-shadow:0 0 18px #5dff8a}100%{background:transparent}}@keyframes losef{0%,80%{background:#ff3b3b44}100%{background:transparent}}
 .board .mybet{position:absolute;transform:translate(-50%,-62%);pointer-events:none;display:flex;flex-direction:column;align-items:center;z-index:3;animation:drop .25s ease-out}
 .board .mybet .amt{font-size:11px;font-weight:700;background:#000c;padding:0 5px;border-radius:6px;margin-top:-2px;white-space:nowrap}
 @keyframes drop{from{transform:translate(-50%,-140%) scale(1.3);opacity:.3}}

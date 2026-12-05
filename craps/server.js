@@ -9,7 +9,7 @@ const ALL_SPOTS = ['pass', 'dp', 'po', 'dpo', 'come', 'dc', 'field', ...POINTS.m
 
 module.exports = function attach({ io, pwOk }) {
   const nsp = io.of('/craps'), rooms = {}, E = process.env;
-  const ROLL_MS = +E.CRAPS_ROLL_MS || 5600, REVEAL_MS = E.CRAPS_REVEAL_MS != null ? +E.CRAPS_REVEAL_MS : 2600, BOT_MS = E.CRAPS_BOT_MS != null ? +E.CRAPS_BOT_MS : null, AWAY_MS = +E.CRAPS_AWAY_MS || 4000;
+  const ROLL_MS = +E.CRAPS_ROLL_MS || 5600, REVEAL_MS = E.CRAPS_REVEAL_MS != null ? +E.CRAPS_REVEAL_MS : 7600, BOT_MS = E.CRAPS_BOT_MS != null ? +E.CRAPS_BOT_MS : null, AWAY_MS = +E.CRAPS_AWAY_MS || 4000;
   const tok = () => crypto.randomBytes(16).toString('hex');
   function newPin() { let p; do p = String(crypto.randomInt(1000, 9999)); while (rooms[p]); return p; }
   const sockAlive = sid => { const k = sid && nsp.sockets.get(sid); return !!(k && k.connected); };
@@ -20,7 +20,7 @@ module.exports = function attach({ io, pwOk }) {
     if (on && !(cents >= 100 && cents <= 100000)) throw new Error('Buy-in amount must be between $1 and $1,000');
     if (on && !EMAIL.test(email)) throw new Error('Enter a valid e-Transfer email for the buy-in');
     const min = pick(o.min, [5, 10, 25], 5) * 100, odds = ['2', '345', '5', '10'].includes(String(o.odds)) ? String(o.odds) : '345';
-    return { min, max: min * 200, odds, startChips: pick(o.startChips, [500, 1000, 2000, 5000], 1000) * 100, betSec: pick(o.betSec, [0, 15, 20, 30, 45, 60], 20), stats: !!o.stats, tips: o.tips !== false && o.tips !== 'false',
+    return { min, max: min * 200, odds, startChips: pick(o.startChips, [500, 1000, 2000, 5000], 1000) * 100, betSec: pick(o.betSec, [0, 20, 25, 35, 50, 65], 25), stats: !!o.stats, tips: o.tips !== false && o.tips !== 'false',
       buyIn: on ? { on: true, cents, email } : { on: false, cents: Number.isFinite(cents) && cents >= 100 ? cents : 500, email: EMAIL.test(email) ? email : '' } };
   }
   function applySettings(R) { const t = R.table, S = R.settings; t.min = S.min; t.max = S.max; t.oddsMult = S.odds; if (t.stage === 'lobby') { t.startChips = S.startChips; for (const p of t.players) p.chips = S.startChips; } }
