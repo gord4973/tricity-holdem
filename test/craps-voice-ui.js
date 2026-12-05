@@ -1,0 +1,34 @@
+// Browser smoke test for the dealer voice: lobby picker (8 voices + Off, previews), voice syncs to phones, calls play on host + phone,
+// mid-game change, phone voice mute. node test/craps-voice-ui.js <url>  (server: TEST_HOOKS=1, fast rolls ok)
+const P = require('puppeteer-core'), fs = require('fs'), path = require('path'), assert = require('assert');
+const URL = process.argv[2] || 'http://localhost:3471', PW = fs.readFileSync(path.join(__dirname, '../data/host_password.txt'), 'utf8').trim(), OUT = process.env.OUT || '/workspace/craps-notes/shots';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => { const b = await P.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required'], protocolTimeout: 600000 }); const errs = [];
+  const mk = async (w, h, mob, nm) => { const ctx = await b.createBrowserContext(); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(nm + ' ' + e.message)); await p.setViewport({ width: w, height: h, isMobile: mob, hasTouch: mob }); return p; };
+  const host = await mk(1180, 820, false, 'host'); const vreq = []; host.on('request', r => { if (/\/craps\/voice\//.test(r.url())) vreq.push(r.url().replace(/^.*\/voice\//, '').replace(/\?.*$/, '')); });
+  await host.goto(URL + '/craps/host'); await host.type('#pw', PW);
+  const opts = await host.$$eval('#vpLobby .vopt b', e => e.map(x => x.textContent)); console.log('lobby voices', JSON.stringify(opts)); assert.equal(opts.length, 9);
+  await host.screenshot({ path: OUT + '/host-voice-lobby.png' });
+  await host.evaluate(() => [...document.querySelectorAll('#vpLobby .vopt')].find(e => /Rex/.test(e.textContent)).click()); await sleep(1500);
+  console.log('preview fetched', vreq.filter(u => /sample/.test(u)));
+  assert.ok(vreq.some(u => /^m2\/sample_0/.test(u)), 'preview loads the sample');
+  await host.evaluate(() => create()); await host.waitForSelector('#lobby:not(.hidden)'); const pin = await host.evaluate(() => st.pin);
+  assert.equal(await host.evaluate(() => st.settings.voice), 'm2');
+  const ph = await mk(412, 915, true, 'phone'); const preq = []; ph.on('request', r => { if (/\/craps\/voice\/[mf]\d\//.test(r.url())) preq.push(r.url().replace(/^.*\/voice\//, '').replace(/\?.*$/, '')); });
+  await ph.goto(URL + '/craps/j/' + pin); await ph.type('#jname', 'Gord'); await ph.evaluate(() => join()); await ph.waitForSelector('#waitS:not(.hidden)');
+  await host.evaluate(() => addBot('pro')); await host.evaluate(() => cmd('host:start')); await ph.waitForSelector('#game:not(.hidden)'); await sleep(1500);
+  await ph.evaluate(() => document.body.click()); await host.evaluate(() => document.body.click());
+  await host.evaluate(() => new Promise(r => s.emit('test:rig', { rolls: [[4, 4], [3, 4]] }, r)));
+  const spy = p => p.evaluate(() => { window.__said = []; const v = CrapsAudio.voice, o = v.say.bind(v); v.say = (k, op) => { window.__said.push(k); return o(k, op); }; });
+  await spy(host); await spy(ph);
+  await ph.waitForFunction('st && st.lastRoll && st.lastRoll.n >= 1', { timeout: 90000, polling: 250 }); await sleep(4000);
+  const hs = await host.evaluate(() => ({ said: window.__said, played: CrapsAudio.diag.voice || 0, id: CrapsAudio.voice.id })), ps = await ph.evaluate(() => ({ said: window.__said, played: CrapsAudio.diag.voice || 0, id: CrapsAudio.voice.id }));
+  console.log('host', JSON.stringify(hs), '\nphone', JSON.stringify(ps)); assert.ok(hs.said.includes('h8') && hs.said.includes('point8'), 'host calls hard eight + point'); assert.ok(ps.said.includes('point8'), 'phone calls the point'); assert.equal(ps.id, 'm2');
+  assert.ok(hs.played >= 1 && ps.played >= 1, 'voice clips actually played');
+  console.log('phone pack files fetched', preq.length, 'other:', JSON.stringify(preq.filter(u => !u.startsWith('m2/')).slice(0, 5)));
+  assert.ok(preq.every(u => u.startsWith('m2/')), 'phone only loads the chosen pack');
+  await host.evaluate(() => openVoice()); await sleep(300); await host.screenshot({ path: OUT + '/host-voice-modal.png' });
+  await host.evaluate(() => pickVoice('f1')); await ph.waitForFunction('CrapsAudio.voice.id === "f1"', { timeout: 10000, polling: 200 }); console.log('mid-game change synced to phone: f1');
+  await ph.evaluate(() => toggleSound()); const vm = await ph.evaluate(() => ({ v: CrapsAudio.voice.muted, all: CrapsAudio.muted, btn: document.getElementById('sndBtn').textContent })); console.log('phone voice mute', JSON.stringify(vm)); assert.ok(vm.v && !vm.all);
+  await ph.evaluate(() => toggleSound()); await ph.evaluate(() => toggleSound()); const back = await ph.evaluate(() => ({ v: CrapsAudio.voice.muted, all: CrapsAudio.muted })); assert.ok(!back.v && !back.all, 'cycle back to all on');
+  console.log(errs.length ? 'ERRORS ' + errs.join(' | ') : 'no page errors'); await b.close(); if (errs.length) process.exit(2); console.log('VOICE UI OK'); })().catch(e => { console.error('VOICE UI FAIL', e.message); process.exit(1); });
