@@ -21,7 +21,7 @@ module.exports = function attach({ io, pwOk }) {
     if (on && !(cents >= 100 && cents <= 100000)) throw new Error('Buy-in amount must be between $1 and $1,000');
     if (on && !EMAIL.test(email)) throw new Error('Enter a valid e-Transfer email for the buy-in');
     const min = pick(o.min, [5, 10, 25], 5) * 100, odds = ['2', '345', '5', '10'].includes(String(o.odds)) ? String(o.odds) : '345';
-    return { min, max: min * 200, odds, startChips: pick(o.startChips, [500, 1000, 2000, 5000], 1000) * 100, betSec: pick(o.betSec, [0, 20, 25, 35, 50, 65], 25), stats: !!o.stats, tips: o.tips !== false && o.tips !== 'false', voice: VOICES.includes(String(o.voice)) ? String(o.voice) : 'm1',
+    return { min, max: min * 200, odds, startChips: pick(o.startChips, [500, 1000, 2000, 5000], 1000) * 100, betSec: pick(o.betSec, [0, 20, 25, 35, 50, 65], 25), winSec: pick(o.winSec, [5, 7, 10, 12, 15, 20], 7), stats: !!o.stats, tips: o.tips !== false && o.tips !== 'false', voice: VOICES.includes(String(o.voice)) ? String(o.voice) : 'm1',
       buyIn: on ? { on: true, cents, email } : { on: false, cents: Number.isFinite(cents) && cents >= 100 ? cents : 500, email: EMAIL.test(email) ? email : '' } };
   }
   function applySettings(R) { const t = R.table, S = R.settings; t.min = S.min; t.max = S.max; t.oddsMult = S.odds; if (t.stage === 'lobby') { t.startChips = S.startChips; for (const p of t.players) p.chips = S.startChips; } }
@@ -49,7 +49,7 @@ module.exports = function attach({ io, pwOk }) {
     const t = R.table, S = R.settings, sh = t.shooter(), lr = t.lastRoll;
     return {
       game: 'craps', pin: R.pin, stage: t.stage, paused: R.paused, serverNow: Date.now(), maxSeats: MAX_SEATS,
-      settings: { min: S.min, max: S.max, odds: S.odds, startChips: S.startChips, betSec: S.betSec, stats: !!S.stats, tips: !!S.tips, voice: S.voice || 'off' }, buyIn: buyInInfo(R),
+      settings: { min: S.min, max: S.max, odds: S.odds, startChips: S.startChips, betSec: S.betSec, stats: !!S.stats, tips: !!S.tips, voice: S.voice || 'off', winSec: S.winSec || 7 }, buyIn: buyInInfo(R),
       point: t.point, shooterId: sh ? sh.id : null, seq: t.seq, rollNo: t.rollNo, throwReadyAt: R.throwReadyAt || 0, throwDeadline: R.throwDeadline || null, shooterRolls: t.shooterRolls, shooterPoints: t.shooterPoints,
       rolling: t.stage === 'rolling' && R.rolling ? { ...R.rolling, ms: ROLL_MS } : null,
       lastRoll: lr ? { seq: lr.seq, n: lr.n, d: lr.d, t: lr.t, hard: lr.hard, comeOut: lr.comeOut, pointBefore: lr.pointBefore, pointAfter: lr.pointAfter, events: lr.events, results: lr.results, shooterName: lr.shooterName, shooterId: lr.shooterId, shooterRolls: lr.shooterRolls, paid: lr.paid } : null,
@@ -84,7 +84,7 @@ module.exports = function attach({ io, pwOk }) {
   function resolve(R) { const t = R.table, ro = R.rolling; R.rolling = null; if (!ro) { openBetting(R, 500); return; }
     const rec = t.roll(ro.d[0], ro.d[1], { power: ro.power, angle: ro.angle });
     for (const p of t.players) { const res = rec.results[p.id]; p.lastWin = {}; if (res) for (const l of res.lines) if (l.out === 'win') p.lastWin[l.s] = 1; }
-    const anyWin = Object.values(rec.results).some(r => r.lines.some(l => l.out === 'win')); botRebuy(R); openBetting(R, anyWin ? REVEAL_WIN_MS : REVEAL_MS); }
+    const anyWin = Object.values(rec.results).some(r => r.lines.some(l => l.out === 'win')); botRebuy(R); openBetting(R, anyWin ? (E.CRAPS_REVEAL_MS != null ? REVEAL_WIN_MS : (R.settings.winSec || 7) * 1000) : REVEAL_MS); }
   // the shooter (or host) can cut the celebration short
   function skipReveal(R) { const t = R.table, now = Date.now(); if (t.stage !== 'betting' || !R.throwReadyAt || now >= R.throwReadyAt) return; const d = R.throwReadyAt - now; R.throwReadyAt = now; if (R.throwDeadline) R.throwDeadline -= d; for (const id in R.seats) { const s = R.seats[id]; if (s.bot && s.betAt) s.betAt = now + 300 + Bots.delayMs() * .5; } }
   const paying = R => R.table.stage === 'betting' && Date.now() < (R.throwReadyAt || 0) - 150;
@@ -114,7 +114,7 @@ module.exports = function attach({ io, pwOk }) {
     s.on('host:create', (o = {}, cb) => { if (!pwOk(o.pw)) return err(cb, 'Wrong host PIN'); let cs; try { cs = clampSettings(o); } catch (e) { return err(cb, e.message); } const R = createRoom(cs); R.hostSid = s.id; s.data.hostPin = R.pin; ok(cb, { pin: R.pin }); broadcast(R); });
     s.on('host:resume', (o = {}, cb) => { const R = rooms[o.pin]; if (!pwOk(o.pw) || !R) return err(cb, 'Game not found'); R.hostSid = s.id; s.data.hostPin = R.pin; ok(cb, { pin: R.pin }); broadcast(R); });
     const H = (ev, fn) => s.on(ev, (o = {}, cb) => { const R = hostRoom(); if (!R) return err(cb, 'Not host'); try { const x = fn(R, o || {}); ok(cb, x || {}); } catch (e) { err(cb, e.message); } after(R); });
-    H('host:settings', (R, o) => { const keep = { stats: R.settings.stats, tips: R.settings.tips, voice: R.settings.voice }; const n = clampSettings({ ...o, stats: o.stats ?? keep.stats, tips: o.tips ?? keep.tips, voice: o.voice ?? keep.voice });
+    H('host:settings', (R, o) => { const keep = { stats: R.settings.stats, tips: R.settings.tips, voice: R.settings.voice, winSec: R.settings.winSec }; const n = clampSettings({ ...o, stats: o.stats ?? keep.stats, tips: o.tips ?? keep.tips, voice: o.voice ?? keep.voice, winSec: o.winSec ?? keep.winSec });
       if (R.table.stage !== 'lobby') { n.min = R.settings.min; n.max = R.settings.max; n.startChips = R.settings.startChips; } R.settings = n; applySettings(R); });
     H('host:stats', (R, o) => { R.settings.stats = o.on != null ? !!o.on : !R.settings.stats; });
     H('host:voice', (R, o) => { if (VOICES.includes(String(o.voice))) R.settings.voice = String(o.voice); });
