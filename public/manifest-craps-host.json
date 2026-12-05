@@ -1,10 +1,10 @@
 {
-  "id": "/craps/host",
+  "id": "/host/craps",
   "name": "Tricity Craps Host",
   "short_name": "Craps Host",
   "description": "Run the craps table on your TV or iPad.",
-  "start_url": "/craps/host",
-  "scope": "/craps/host",
+  "start_url": "/host/craps",
+  "scope": "/host/craps",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#3a2600",

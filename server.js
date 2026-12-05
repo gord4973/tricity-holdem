@@ -25,7 +25,11 @@ app.get(['/gorilla', '/gorilla/'], html('gorilla/index.html'));
 app.get(['/madness', '/madness/'], html('madness/index.html'));
 // Tricity Craps (same server, own socket namespace /craps)
 app.get(['/craps', '/craps/', '/craps/j/:pin'], html('craps/index.html'));
-app.get(['/craps/host', '/craps/host/'], html('craps/host.html'));
+app.get(['/host/craps', '/host/craps/'], html('craps/host.html'));
+app.get(['/craps/host', '/craps/host/'], (q, r) => r.redirect(302, '/host/craps'));
+const sendManifest = f => (q, r) => { r.set('Cache-Control', 'no-store'); r.type('application/manifest+json'); r.send(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/\?v=\w+/g, '?v=' + VER)); };
+app.get('/manifest-craps-host.json', sendManifest('manifest-craps-host.json'));
+app.get('/manifest-craps.json', sendManifest('manifest-craps.json'));
 app.get(['/craps/icons', '/craps/install'], html('craps/icons.html'));
 app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)

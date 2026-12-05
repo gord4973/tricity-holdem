@@ -42,7 +42,7 @@ The app only tracks buy-ins. It never moves or checks money.
 
 ## Tricity Craps (`/craps`)
 Multiplayer play-money craps on the same server (socket namespace `/craps`, same host PIN).
-- Player phones: `/craps` or `/craps/j/<PIN>` · Host (TV/iPad): `/craps/host` · Home-screen icons: `/craps/icons`
+- Player phones: `/craps` or `/craps/j/<PIN>` · Host (TV/iPad): `/host/craps` (the old `/craps/host` link redirects there) · Home-screen icons: `/craps/icons`
 - Up to 20 seats (people + computer players: Beginner, Regular, Pro, High Roller). People can join mid-game.
 - Bets: Pass/Don't Pass, Come/Don't Come, odds (2x, 3-4-5x, 5x, 10x), Place 4-10, Field (2 pays double, 12 triple), Hardways, Any 7, Any Craps, 2, 3, 11, 12, Horn. Place/Hard/Come odds are off on the come-out.
 - Host toggles: buy-in tracking, odds stats (house edge, point odds, roll history, hot/cold, dice chart), tips. Players can also switch tips on their own phone.
