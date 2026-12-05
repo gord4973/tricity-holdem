@@ -19,9 +19,21 @@ fs.mkdirSync(OUT, { recursive: true });
     return p;
   };
 
-  // ---- player join ----
+  // ---- player join: auto-show on open (Hold'em-style install popup) ----
   const ph = await open('/craps', 412, 915, true, true);
+  await ph.evaluate(() => localStorage.removeItem(CrapsInstall.KEY));
+  await ph.evaluate(() => CrapsInstall.maybeAuto());
+  await ph.waitForSelector('#a2hsModal', { timeout: 5000 });
   assert.equal(await ph.evaluate(() => CrapsInstall.standalone()), false);
+  assert.ok(/icon-craps-player-512\.png/.test(await ph.$eval('.a2hsPreview', el => el.src)), 'auto popup uses player icon');
+  await ph.screenshot({ path: OUT + '/phone-install-popup.png', fullPage: false });
+  await ph.click('#a2hsModal button[onclick="CrapsInstall.close()"]');
+  assert.equal(await ph.$('#a2hsModal'), null);
+  assert.equal(await ph.evaluate(() => CrapsInstall.dismissed()), true, 'dismiss is remembered');
+  await ph.reload({ waitUntil: 'domcontentloaded' });
+  await ph.waitForFunction('window.CrapsInstall');
+  await ph.evaluate(() => new Promise(r => setTimeout(r, 900)));
+  assert.equal(await ph.$('#a2hsModal'), null, 'no auto popup after dismiss');
   assert.equal(await ph.$eval('.a2hsBtn', el => !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none'), true, 'player join button visible');
   await ph.click('.a2hsBtn');
   await ph.waitForSelector('#a2hsModal');
@@ -80,9 +92,21 @@ fs.mkdirSync(OUT, { recursive: true });
   console.log('standalone hide', hidden);
   assert.ok(hidden.stand && hidden.js && hidden.display === 'none', 'button hidden in standalone');
 
-  // ---- host login (no PIN typed) ----
+  // ---- host login auto-show (no PIN typed) ----
   const host = await open('/host/craps', 1180, 820, false, true);
   assert.equal(await host.evaluate(() => location.pathname), '/host/craps');
+  await host.evaluate(() => localStorage.removeItem(CrapsInstall.KEY));
+  await host.evaluate(() => CrapsInstall.maybeAuto());
+  await host.waitForSelector('#a2hsModal', { timeout: 5000 });
+  assert.ok(/icon-craps-host-512\.png/.test(await host.$eval('.a2hsPreview', el => el.src)), 'auto popup uses host icon');
+  await host.screenshot({ path: OUT + '/host-install-popup.png' });
+  // leaving the start screen closes an auto popup without remembering, so it can show next visit
+  await host.evaluate(() => { show('tbl'); });
+  assert.equal(await host.$('#a2hsModal'), null, 'auto popup hides on the live table');
+  await host.evaluate(() => { show('login'); });
+  await host.waitForSelector('#a2hsModal', { timeout: 5000 });
+  await host.click('#a2hsModal button[onclick="CrapsInstall.close()"]');
+  assert.equal(await host.evaluate(() => CrapsInstall.dismissed()), true, 'host dismiss remembered');
   assert.equal(await host.$eval('#login .a2hsBtn', el => !el.classList.contains('hidden')), true, 'host login button visible');
   await host.click('#login .a2hsBtn');
   await host.waitForSelector('#a2hsModal');

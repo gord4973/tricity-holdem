@@ -2,7 +2,7 @@
 const V = document.querySelector('meta[name=craps-v]').content;
 const s = io('/craps'); let st = null, PIN = localStorage.getItem('crapsHostPin'), offset = 0, scene = null, sceneP = null, animSeq = 0, shownSeq = null, lobbyVoice = localStorage.getItem('crapsVoiceSel') || 'm1', lastPoint;
 const pwv = () => sessionStorage.getItem('holdemPw') || $('pw').value;
-function show(id) { ['login', 'lobby', 'tbl', 'over'].forEach(x => $(x).classList.toggle('hidden', x !== id)); }
+function show(id) { ['login', 'lobby', 'tbl', 'over'].forEach(x => $(x).classList.toggle('hidden', x !== id)); if (window.CrapsInstall) CrapsInstall.onScreen(id); }
 if (PIN) { $('resumeBox').classList.remove('hidden'); $('rpin').textContent = '#' + PIN; }
 function create() { s.emit('host:create', { pw: $('pw').value, min: $('mn').value, odds: $('od').value, startChips: $('sc').value, betSec: $('bt').value, winSec: $('wt').value, stats: $('ston').checked, tips: $('tipon').checked, voice: lobbyVoice, buyIn: { on: $('bion').checked, amount: $('biamt').value, email: $('biemail').value } }, r => {
   if (r.error) return $('lerr').textContent = r.error; sessionStorage.setItem('holdemPw', $('pw').value); PIN = r.pin; localStorage.setItem('crapsHostPin', PIN); }); }

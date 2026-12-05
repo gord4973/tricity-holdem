@@ -173,20 +173,29 @@ window.CrapsInstall = (() => {
   const href = location.origin + (isHost ? '/host/craps' : '/craps');
   const title = isHost ? 'Craps Host' : 'Craps';
   let deferred = null;
+  const KEY = 'craps-a2hs-dismissed-' + (isHost ? 'host' : 'player');
+  let autoTimer = 0, openedAuto = false;
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; const b = document.getElementById('a2hsGo'); if (b) { b.hidden = false; b.textContent = '📲 Add to Home Screen'; } });
-  addEventListener('appinstalled', () => { deferred = null; close(); });
+  addEventListener('appinstalled', () => { deferred = null; remember(); close(false); });
   const standalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
   const iOS = () => /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const chromeIOS = () => iOS() && /CriOS/.test(navigator.userAgent);
   function sync() { document.querySelectorAll('.a2hsBtn').forEach(el => el.classList.toggle('hidden', standalone())); }
+  function dismissed() { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } }
+  function remember() { try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {} }
+  function onStartScreen() {
+    if (isHost) { const login = document.getElementById('login'), tbl = document.getElementById('tbl'); return !!(login && !login.classList.contains('hidden') && (!tbl || tbl.classList.contains('hidden'))); }
+    const join = document.getElementById('joinS'), game = document.getElementById('game');
+    return !!(join && !join.classList.contains('hidden') && (!game || game.classList.contains('hidden')));
+  }
   function steps() {
     if (iOS()) return chromeIOS()
       ? `<ol><li>Tap the <b>⋮</b> menu in the top right.</li><li>Tap <b>Share</b> ⬆︎.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`
       : `<ol><li>Tap the <b>Share</b> button ⬆︎ at the top or bottom of the screen.</li><li>Scroll and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol>`;
     return `<ol><li>Tap the <b>⋮</b> menu in Chrome.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>`;
   }
-  function close() { const m = document.getElementById('a2hsModal'); if (m) m.remove(); }
-  async function install() { if (!deferred) return; const ev = deferred; deferred = null; ev.prompt(); try { await ev.userChoice; } catch (e) {} close(); }
+  function close(persist) { const m = document.getElementById('a2hsModal'); if (m) m.remove(); openedAuto = false; if (persist !== false) remember(); }
+  async function install() { if (!deferred) return; const ev = deferred; deferred = null; ev.prompt(); try { await ev.userChoice; } catch (e) {} remember(); close(false); }
   function copyLink() {
     const note = document.getElementById('a2hsNote');
     const done = () => { if (note) note.textContent = 'Link copied'; if (window.toast) toast('Link copied', 'ok'); };
@@ -196,8 +205,12 @@ window.CrapsInstall = (() => {
   async function downloadIcon() {
     try { const r = await fetch(icon); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = file; document.body.appendChild(a); a.click(); a.remove(); }
     catch (e) { window.open(icon, '_blank'); } }
-  function open() {
-    if (standalone()) return; close();
+  function open(opts) {
+    if (standalone()) return;
+    const auto = !!(opts && opts.auto);
+    if (auto && (dismissed() || !onStartScreen())) return;
+    close(false);
+    openedAuto = auto;
     const m = document.createElement('div'); m.id = 'a2hsModal'; m.className = 'modal'; m.onclick = e => { if (e.target === m) close(); };
     m.innerHTML = `<div class="card a2hsCard" style="width:min(420px,94vw);text-align:center">
       <div style="font-size:22px;font-weight:700">📲 Add ${esc(title)} to your Home Screen</div>
@@ -215,6 +228,22 @@ window.CrapsInstall = (() => {
     </div>`;
     document.body.appendChild(m);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync); else sync();
-  return { open, close, install, copyLink, downloadIcon, standalone, sync };
+  function maybeAuto() {
+    if (standalone() || dismissed() || !onStartScreen()) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => {
+      if (standalone() || dismissed() || !onStartScreen() || document.getElementById('a2hsModal')) return;
+      open({ auto: true });
+    }, 600);
+  }
+  function onScreen(id) {
+    const start = isHost ? id === 'login' : id === 'joinS';
+    if (!start) {
+      clearTimeout(autoTimer);
+      if (openedAuto && document.getElementById('a2hsModal')) close(false);
+    } else maybeAuto();
+  }
+  const boot = () => { sync(); maybeAuto(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  return { open, close, install, copyLink, downloadIcon, standalone, sync, maybeAuto, onScreen, dismissed, remember, KEY };
 })();

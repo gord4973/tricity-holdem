@@ -5,7 +5,7 @@ let st = null, me = null, offset = 0, seat = JSON.parse(localStorage.getItem('cr
 const urlPin = (location.pathname.match(/\/craps\/j\/(\d+)/) || [])[1];
 let tipsOn = localStorage.getItem('crapsTips'); // null = follow the host's setting
 const tipsEnabled = () => tipsOn == null ? !!(st && st.settings.tips) : tipsOn === '1';
-function sec(id) { ['joinS', 'waitS', 'game', 'overS'].forEach(x => $(x).classList.toggle('hidden', x !== id)); }
+function sec(id) { ['joinS', 'waitS', 'game', 'overS'].forEach(x => $(x).classList.toggle('hidden', x !== id)); if (window.CrapsInstall) CrapsInstall.onScreen(id); }
 $('jpin').value = urlPin || (seat && seat.pin) || ''; $('jname').value = (seat && seat.name) || localStorage.getItem('crapsName') || '';
 function join(retry) { const pin = $('jpin').value.trim(), name = $('jname').value.trim(); if (!pin) return $('jerr').textContent = 'Enter the game PIN'; if (!name && !(seat && seat.pin === pin)) return $('jerr').textContent = 'Enter a nickname';
   s.emit('join', { pin, name, token: seat && seat.pin === pin ? seat.token : undefined }, r => { if (r.error) { if (r.code === 'expired') { seat = null; localStorage.removeItem('crapsSeat'); if (!retry) return join(true); } return $('jerr').textContent = r.error; }
