@@ -1,0 +1,42 @@
+// Tricity Craps sound: CC0 recordings (/craps/sfx, credits in sfx/CREDITS.md) + live-synthesized dice bounces.
+// Same loader rules as Mitsubishi Madness: WebKit prefers m4a, Blink/Gecko prefer mp3; 5 s decode timeout then the other
+// format; Android decodes one clip at a time. window.CrapsAudio.play(name, opts) / .hit(kind, v) / .muted / .toggle()
+(function () {
+  let ctx = null, master = null, muted = localStorage.getItem('crapsMute') === '1', noiseBuf = null, amb = null;
+  const V = (document.querySelector('meta[name=craps-v]') || {}).content || '1';
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
+  const isWebKit = /Apple Computer/.test(navigator.vendor) || /iP(ad|hone|od)/.test(navigator.userAgent), prefer = isWebKit ? ['m4a', 'mp3'] : ['mp3', 'm4a'], DEC_N = /Android/i.test(navigator.userAgent) ? 1 : 2;
+  const CORE = ['shake', 'roll', 'land', 'chips', 'cheer', 'aww'], ALL = [...CORE, 'shake2', 'dice', 'chips2', 'chipStack', 'groan', 'ooh', 'applause', 'crowd', 'chaching', 'coins', 'coin', 'ambience'];
+  const diag = { engine: isWebKit ? 'webkit' : 'blink', loaded: 0, failed: [], plays: 0 };
+  function init() { if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return true; } const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+    ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : .9; const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4; master.connect(comp); comp.connect(ctx.destination);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; preload(); return true; }
+  let silentEl = null; function mediaUnlock() { if (silentEl) return; try { silentEl = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA='); silentEl.playsInline = true; silentEl.volume = .01; const p = silentEl.play(); p && p.catch(() => {}); } catch (e) {} }
+  const unlock = () => { init(); mediaUnlock(); if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); try { const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0); } catch (e) {} } };
+  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) unlock(); });
+  const buf = {}, loading = {}; let decActive = 0; const decWait = [];
+  const decLock = () => new Promise(r => { if (decActive < DEC_N) { decActive++; r(); } else decWait.push(() => { decActive++; r(); }); }), decUnlock = () => { decActive--; if (decWait.length) decWait.shift()(); };
+  function decode(ab) { return new Promise((res, rej) => { let done = false; const tm = setTimeout(() => { if (!done) { done = true; rej(new Error('decode timeout')); } }, 5000);
+    const ok = b => { if (done) return; done = true; clearTimeout(tm); b && b.length ? res(b) : rej(new Error('empty')); }, bad = e => { if (done) return; done = true; clearTimeout(tm); rej(e); };
+    try { const p = ctx.decodeAudioData(ab.slice(0), ok, bad); if (p && p.then) p.then(ok, bad); } catch (e) { bad(e); } }); }
+  function load(n) { if (buf[n]) return Promise.resolve(buf[n]); if (loading[n]) return loading[n];
+    return loading[n] = (async () => { for (const ext of prefer) { try { const r = await fetch(`/craps/sfx/${n}.${ext}?v=${V}`); if (!r.ok) continue; const ab = await r.arrayBuffer(); await decLock(); try { buf[n] = await decode(ab); } finally { decUnlock(); } diag.loaded++; return buf[n]; } catch (e) {} }
+      diag.failed.push(n); delete loading[n]; return null; })(); }
+  let preloaded = false; async function preload() { if (preloaded) return; preloaded = true; for (const n of CORE) await load(n); const rest = ALL.filter(n => !CORE.includes(n)); const go = async () => { for (const n of rest) await load(n); }; (window.requestIdleCallback || (f => setTimeout(f, 300)))(go); }
+  function clip(n, { vol = 1, rate = 1, when = 0, loop = false } = {}) { if (!ctx || muted) return null; const b = buf[n]; if (!b) { load(n); return null; }
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = rate; s.loop = loop; g.gain.value = vol; s.connect(g); g.connect(master); s.start(ctx.currentTime + when); diag.plays++; return { s, g }; }
+  // synthesized dice bounce: felt = soft thump, back wall = sharp rubbery clack, die-on-die = bright click
+  function hit(kind, v = 4) { if (!ctx || muted) return; const t = ctx.currentTime, k = Math.min(1, v / 14), s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf;
+    const P = kind === 'back' || kind === 'side' || kind === 'near' ? [1900, 3, .55, .07] : kind === 'die' ? [4200, 6, .4, .035] : [650, 1.4, .7, .06]; f.type = 'bandpass'; f.frequency.value = P[0] * (.9 + Math.random() * .2); f.Q.value = P[1];
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(.001, P[2] * k), t + .003); g.gain.exponentialRampToValueAtTime(.0001, t + P[3]); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * .5); s.stop(t + P[3] + .02);
+    if (kind !== 'die') { const o = ctx.createOscillator(), og = ctx.createGain(); o.frequency.setValueAtTime(kind === 'felt' ? 140 : 320, t); o.frequency.exponentialRampToValueAtTime(60, t + .05); og.gain.setValueAtTime(.0001, t); og.gain.exponentialRampToValueAtTime(.25 * k, t + .003); og.gain.exponentialRampToValueAtTime(.0001, t + .06); o.connect(og); og.connect(master); o.start(t); o.stop(t + .08); } }
+  function tone(f0, f1, dur, vol = .08, type = 'triangle', when = 0) { if (!ctx || muted) return; const t = ctx.currentTime + when, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05); }
+  const synth = { click() { tone(1800, 900, .04, .05, 'square'); }, chip() { tone(2600 + Math.random() * 600, 0, .05, .05, 'square'); tone(3900, 0, .04, .03, 'square', .03); },
+    point() { [0, .09, .18].forEach((d, i) => tone([523, 659, 784][i], 0, .25, .08, 'triangle', d)); }, fanfare() { [[523, 0], [659, .1], [784, .2], [1047, .32]].forEach(([f, d]) => tone(f, 0, .35, .09, 'sawtooth', d)); },
+    sevenOut() { tone(392, 196, .7, .1, 'sawtooth'); tone(294, 147, .8, .08, 'square', .1); }, whoosh() { if (!ctx || muted) return; const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(2600, t + .35); f.Q.value = 1.2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .1); g.gain.exponentialRampToValueAtTime(.0001, t + .4); s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + .45); } };
+  const FALLBACK = { shake: () => { for (let i = 0; i < 8; i++) setTimeout(() => hit('die', 6), i * 70); }, chips: () => synth.chip(), chips2: () => synth.chip(), chipStack: () => { for (let i = 0; i < 5; i++) setTimeout(synth.chip, i * 60); }, cheer: () => synth.fanfare(), aww: () => synth.sevenOut(), groan: () => synth.sevenOut(), land: () => hit('felt', 8), roll: () => {} };
+  function play(n, o) { init(); if (synth[n]) return synth[n](); const r = clip(n, o); if (!r && FALLBACK[n]) FALLBACK[n](); return r; }
+  function ambience(on) { init(); if (!ctx) return; if (on && !amb && !muted) { amb = clip('ambience', { vol: .16, loop: true }); if (!amb) setTimeout(() => ambience(true), 1500); } else if (!on && amb) { try { amb.s.stop(); } catch (e) {} amb = null; } }
+  window.CrapsAudio = { play, hit, ambience, unlock, diag, get muted() { return muted; }, toggle() { muted = !muted; localStorage.setItem('crapsMute', muted ? '1' : '0'); init(); if (master) master.gain.value = muted ? 0 : .9; if (muted && amb) ambience(false); return muted; } };
+})();
