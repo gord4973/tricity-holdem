@@ -66,10 +66,13 @@ body.paying #throwPad{display:none}
 </style></head><body>
 <section id=joinS><div class=card><div class=logo style="font-size:46px">🎲 Tricity <b>Craps</b><small>PLAY MONEY · UP TO 20 PLAYERS</small></div>
 <div style="margin-top:16px"><label>Game PIN</label><input id=jpin inputmode=numeric maxlength=4 autocomplete=off><label>Your nickname</label><input id=jname maxlength=16 autocomplete=nickname></div>
-<button class=gold style="width:100%;font-size:22px" onclick=join()>Join the table</button><div id=jerr style="color:#ff8a8a;margin-top:10px"></div></div></section>
+<button class=gold style="width:100%;font-size:22px" onclick=join()>Join the table</button>
+<button class="dark a2hsBtn" style="width:100%;margin-top:10px" onclick="CrapsInstall.open()">📲 Add to Home Screen</button>
+<div id=jerr style="color:#ff8a8a;margin-top:10px"></div></div></section>
 
 <section id=waitS class=hidden><div class=logo style="font-size:40px">🎲 You're in!</div><p style="font-size:18px">Waiting for the host to open the table…</p><div id=plistW></div><div id=biW></div><div id=tipW style="max-width:460px;text-align:left"></div>
-<button class=dark style="margin-top:12px" onclick="$('rules').classList.remove('hidden')">📜 How to play craps</button></section>
+<button class=dark style="margin-top:12px" onclick="$('rules').classList.remove('hidden')">📜 How to play craps</button>
+<button class="dark a2hsBtn" style="margin-top:10px" onclick="CrapsInstall.open()">📲 Add to Home Screen</button></section>
 
 <section id=game class=hidden>
 <div id=hdr><div class=me><div class=nm id=myName></div><div class=ch id=myChips></div></div><button id=biPill class="gold hidden" onclick=openBuyin()>💵</button><button id=tipBtn onclick=toggleTips() title="Tips">💡</button><button id=statBtn class=hidden onclick=openStats()>📊</button><button id=sndBtn onclick=toggleSound()>🔊</button><button onclick=openMenu()>☰</button></div>

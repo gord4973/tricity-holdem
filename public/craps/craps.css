@@ -96,3 +96,11 @@ table.edge{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}t
 @keyframes slamin{0%{transform:scale(3) rotate(-6deg);opacity:0}45%{transform:scale(.92) rotate(1deg);opacity:1}70%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}
 @keyframes bnrout{to{transform:scale(.9) translateY(-30px);opacity:0}}
 #payingBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 8px);transform:translateX(-50%);z-index:69;display:none;align-items:center;gap:10px;background:#000c;border:1px solid #ffd23c88;border-radius:999px;padding:6px 8px 6px 16px;font:600 15px Oswald,sans-serif;color:#ffe9a8;letter-spacing:.04em;box-shadow:0 6px 18px #000a}#payingBar.on{display:flex}#payingBar button{padding:8px 14px;font-size:15px;border-radius:999px}
+
+/* Add to Home Screen */
+@media (display-mode:standalone),(display-mode:fullscreen){.a2hsBtn{display:none!important}}
+#a2hsModal{z-index:92;display:flex;align-items:center;justify-content:center;padding:16px}
+.a2hsPreview{width:128px;height:128px;border-radius:28px;box-shadow:0 8px 24px #0008;background:#0004}
+.a2hsSteps{text-align:left;margin:12px 0 0;padding:10px 12px;border-radius:12px;background:#0005;font:15px/1.45 system-ui,-apple-system,sans-serif}
+.a2hsSteps ol{margin:0;padding-left:22px}
+.a2hsCard a{color:#ffe6a8}

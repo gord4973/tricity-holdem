@@ -163,3 +163,58 @@ function dvRollStart(seq) { if (window.CrapsAudio && Math.random() < .75) CrapsA
 function dvTick(x, now) { if (!window.CrapsAudio || !x || x.stage !== 'betting' || x.paused || now < x.throwReadyAt - 100) return; const key = (x.lastRoll ? x.lastRoll.seq : 0) + ':' + x.shooterId; if (key === DV.openKey) return;
   const first = !DV.openKey; DV.openKey = key; if (first && x.lastRoll) { DV.lastShooter = x.shooterId; return; }
   if (!x.point) { CrapsAudio.voice.say(DV.lastShooter && DV.lastShooter !== x.shooterId ? 'newShooter' : 'comingOut', { maxWait: 2500 }); } else if (Math.random() < .5) CrapsAudio.voice.say('placeBets', { maxWait: 2500 }); DV.lastShooter = x.shooterId; }
+
+// ---- Add to Home Screen (player + host). Hides in standalone. Android uses beforeinstallprompt; iOS gets Share steps.
+window.CrapsInstall = (() => {
+  const V = (document.querySelector('meta[name=craps-v]') || {}).content || '1';
+  const isHost = /^\/host\/craps\/?$/.test(location.pathname);
+  const icon = (isHost ? '/icon-craps-host-512.png' : '/icon-craps-player-512.png') + '?v=' + V;
+  const file = isHost ? 'craps-host-icon.png' : 'craps-player-icon.png';
+  const href = location.origin + (isHost ? '/host/craps' : '/craps');
+  const title = isHost ? 'Craps Host' : 'Craps';
+  let deferred = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; const b = document.getElementById('a2hsGo'); if (b) { b.hidden = false; b.textContent = '📲 Add to Home Screen'; } });
+  addEventListener('appinstalled', () => { deferred = null; close(); });
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+  const iOS = () => /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const chromeIOS = () => iOS() && /CriOS/.test(navigator.userAgent);
+  function sync() { document.querySelectorAll('.a2hsBtn').forEach(el => el.classList.toggle('hidden', standalone())); }
+  function steps() {
+    if (iOS()) return chromeIOS()
+      ? `<ol><li>Tap the <b>⋮</b> menu in the top right.</li><li>Tap <b>Share</b> ⬆︎.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`
+      : `<ol><li>Tap the <b>Share</b> button ⬆︎ at the top or bottom of the screen.</li><li>Scroll and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol>`;
+    return `<ol><li>Tap the <b>⋮</b> menu in Chrome.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>`;
+  }
+  function close() { const m = document.getElementById('a2hsModal'); if (m) m.remove(); }
+  async function install() { if (!deferred) return; const ev = deferred; deferred = null; ev.prompt(); try { await ev.userChoice; } catch (e) {} close(); }
+  function copyLink() {
+    const note = document.getElementById('a2hsNote');
+    const done = () => { if (note) note.textContent = 'Link copied'; if (window.toast) toast('Link copied', 'ok'); };
+    const fallback = () => { try { const t = document.createElement('textarea'); t.value = href; t.setAttribute('readonly',''); t.style.cssText='position:fixed;left:-9999px'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); done(); } catch (e) { if (note) note.textContent = href; } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(href).then(done).catch(fallback);
+    else fallback(); }
+  async function downloadIcon() {
+    try { const r = await fetch(icon); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = file; document.body.appendChild(a); a.click(); a.remove(); }
+    catch (e) { window.open(icon, '_blank'); } }
+  function open() {
+    if (standalone()) return; close();
+    const m = document.createElement('div'); m.id = 'a2hsModal'; m.className = 'modal'; m.onclick = e => { if (e.target === m) close(); };
+    m.innerHTML = `<div class="card a2hsCard" style="width:min(420px,94vw);text-align:center">
+      <div style="font-size:22px;font-weight:700">📲 Add ${esc(title)} to your Home Screen</div>
+      <p style="opacity:.8;margin:8px 0 12px">Opens straight into the ${isHost ? 'host table' : 'player join screen'}.</p>
+      <img class=a2hsPreview src="${esc(icon)}" alt="${esc(title)} icon" width=128 height=128>
+      <button id=a2hsGo class=gold style="width:100%;margin-top:14px;font-size:18px" ${deferred ? '' : 'hidden'} onclick="CrapsInstall.install()">📲 Add to Home Screen</button>
+      <div class=a2hsSteps>${steps()}${iOS() ? '<p style="opacity:.8;font-size:14px">Or tap and hold the icon above, then <b>Save Image</b>, and use <b>Download icon</b> below.</p>' : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class=dark style="flex:1" onclick="CrapsInstall.downloadIcon()">⬇️ Download icon</button>
+        <button id=a2hsCopy class=dark style="flex:1" onclick="CrapsInstall.copyLink()">📋 Copy link</button>
+      </div>
+      <div id=a2hsNote style="min-height:1.2em;margin-top:8px;color:#7dffa6;font-size:14px"></div>
+      <p style="margin:8px 0 0;font-size:13px;opacity:.75"><a href="/craps/icons" target=_blank style="color:#ffe6a8">More help and both icons</a></p>
+      <button class=dark style="width:100%;margin-top:8px" onclick="CrapsInstall.close()">Close</button>
+    </div>`;
+    document.body.appendChild(m);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync); else sync();
+  return { open, close, install, copyLink, downloadIcon, standalone, sync };
+})();
