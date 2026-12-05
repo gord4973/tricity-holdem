@@ -59,12 +59,13 @@ const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e
 function renderChips(p) { const row = $('chipsRow'); if (!row.children.length) { row.innerHTML = CHIPS.map(d => `<span class="chip ${d.c}" data-v=${d.v}><b>${d.l}</b></span>`).join(''); row.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { chip = +c.dataset.v; localStorage.setItem('crapsChip', chip); CrapsAudio.play('chip'); renderChips(st && st.players.find(q => q.id === me.id)); })); }
   row.querySelectorAll('.chip').forEach(c => { const v = +c.dataset.v; c.classList.toggle('sel', v === chip); c.classList.toggle('dis', !!p && v > p.chips); }); }
 // ---- throwing (shooter) ----
-let drag = null; const pad = $('throwPad');
-pad.addEventListener('pointerdown', e => { if (!canThrow()) return; drag = { x: e.clientX, y: e.clientY, t: performance.now(), pts: [] }; pad.classList.add('hold'); pad.setPointerCapture(e.pointerId); CrapsAudio.play('shake', { vol: .9 }); vib(15); });
-pad.addEventListener('pointermove', e => { if (!drag) return; drag.pts.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (drag.pts.length > 8) drag.pts.shift(); });
-pad.addEventListener('pointerup', e => { if (!drag) return; const d = drag; drag = null; pad.classList.remove('hold'); const dy = d.y - e.clientY, dx = e.clientX - d.x, last = d.pts[0] || d, dt = Math.max(16, performance.now() - last.t), sp = (last.y - e.clientY) / dt;
+let drag = null; const pad = $('throwPad'), diceHit = pad.querySelector('.dz');
+// swipe (or a tap) must start on one of the two dice; the rest of the felt stays open for bets
+diceHit.addEventListener('pointerdown', e => { if (!canThrow()) return; e.preventDefault(); e.stopPropagation(); drag = { x: e.clientX, y: e.clientY, t: performance.now(), pts: [] }; pad.classList.add('hold'); diceHit.setPointerCapture(e.pointerId); CrapsAudio.play('shake', { vol: .9 }); vib(15); });
+diceHit.addEventListener('pointermove', e => { if (!drag) return; drag.pts.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (drag.pts.length > 8) drag.pts.shift(); });
+diceHit.addEventListener('pointerup', e => { if (!drag) return; const d = drag; drag = null; pad.classList.remove('hold'); const dy = d.y - e.clientY, dx = e.clientX - d.x, last = d.pts[0] || d, dt = Math.max(16, performance.now() - last.t), sp = (last.y - e.clientY) / dt;
   if (dy > 40 || Math.abs(dy) < 12 && Math.abs(dx) < 12) throwNow(dy > 40 ? Math.max(.25, Math.min(1, sp / 2.2)) : .6, Math.max(-1, Math.min(1, dx / 160))); });
-pad.addEventListener('pointercancel', () => { drag = null; pad.classList.remove('hold'); });
+diceHit.addEventListener('pointercancel', () => { drag = null; pad.classList.remove('hold'); });
 function canThrow() { return st && me && me.shooter && st.stage === 'betting' && !st.paused && Date.now() - offset >= st.throwReadyAt - 100; }
 function throwNow(power, angle) { if (!canThrow()) return toast('Hold on - the dealer is paying'); act('throw', { power, angle }, r => { if (r.ok) vib([20, 30, 20]); }); }
 // ---- roll view (3D) ----
