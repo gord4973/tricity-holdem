@@ -12,7 +12,7 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness)\/[\w.-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps)\/[\w.-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json());
 app.get(['/', '/play', '/j/:pin'], html('play.html'));
 app.get('/host', html('host.html'));
@@ -23,6 +23,10 @@ app.get('/blackjack/host', html('bj-host.html'));
 app.get(['/gorilla', '/gorilla/'], html('gorilla/index.html'));
 // MITSUBISHI MADNESS play-money slot machine (static, single player)
 app.get(['/madness', '/madness/'], html('madness/index.html'));
+// Tricity Craps (same server, own socket namespace /craps)
+app.get(['/craps', '/craps/', '/craps/j/:pin'], html('craps/index.html'));
+app.get(['/craps/host', '/craps/host/'], html('craps/host.html'));
+app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)
 app.post('/madness/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; madLog.push(e); madLogN++; if (madLog.length > 100) madLog.shift(); r.status(204).end(); });
 app.get('/madness/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: madLogN, entries: madLog }); });
@@ -32,7 +36,7 @@ app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeader
 const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /gorilla (memory only, last 100)
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });
 app.get('/gorilla/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: gorillaLogN, entries: gorillaLog }); });
-app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) } }));
+app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), craps: CRAPS.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) } }));
 app.post('/api/login', (q, r) => r.json({ ok: pwOk(q.body && q.body.pw) }));
 app.get('/api/qr', async (q, r) => r.type('svg').send(await QR.toString(String(q.query.u || ''), { type: 'svg', margin: 1 })));
 
@@ -329,4 +333,5 @@ io.on('connection', s => {
   });
 });
 const BJ = require('./bj/server')({ io, pwOk });
+const CRAPS = require('./craps/server')({ io, pwOk });
 srv.listen(process.env.PORT || 3460, () => console.log('holdem on', process.env.PORT || 3460));
