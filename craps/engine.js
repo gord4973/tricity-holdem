@@ -60,8 +60,9 @@ class Table {
     p.chips -= amt; p.bets[spot] = cur + amt; p.touched = true; return amt;
   }
   removable(spot) { if (spot === 'pass' || spot === 'dp') return !this.point; if (/^[cd]\d+$/.test(spot)) return false; return true; }
-  removeBet(id, spot) { const p = this.get(id); if (!p) throw new Error('Not at the table'); if (this.stage !== 'betting') throw new Error('Wait for the dice to stop');
+  removeBet(id, spot, amt) { const p = this.get(id); if (!p) throw new Error('Not at the table'); if (this.stage !== 'betting') throw new Error('Wait for the dice to stop');
     const a = p.bets[spot]; if (!a) throw new Error('No bet there'); if (!this.removable(spot)) throw new Error(`${LABEL(spot)} can't come down once a point is set`);
+    amt = Math.round(+amt); if (amt > 0 && amt < a) { const left = a - amt; if (left < this.spotMin(spot) && !/^(po|dpo|co|do)/.test(spot)) amt = a; else { p.bets[spot] = left; p.chips += amt; return amt; } }
     if (spot === 'pass') this._down(p, 'po'); if (spot === 'dp') this._down(p, 'dpo'); p.chips += a; delete p.bets[spot]; return a; }
   _down(p, s) { if (p.bets[s]) { p.chips += p.bets[s]; delete p.bets[s]; } }
   clearBets(id) { const p = this.get(id); let n = 0; for (const s of Object.keys(p.bets)) if (p.bets[s] && this.removable(s)) { this.removeBet(id, s); n++; } return n; }

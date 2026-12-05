@@ -41,9 +41,9 @@ export class CrapsScene {
   constructor(el, o = {}) {
     this.el = el; this.mode = o.mode || 'host'; this.onEvent = o.onEvent || (() => {}); this.lowPower = !!o.lowPower;
     const R = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    R.setPixelRatio(Math.min(devicePixelRatio || 1, this.mode === 'phone' ? 2 : 1.75)); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
+    R.setPixelRatio(Math.min(devicePixelRatio || 1, this.mode === 'phone' ? 2 : 1.75)); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .9;
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; el.appendChild(R.domElement); R.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
-    const S = this.scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(R); S.environment = pm.fromScene(new RoomEnvironment(), .04).texture; S.environmentIntensity = .55;
+    const S = this.scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(R); S.environment = pm.fromScene(new RoomEnvironment(), .04).texture; S.environmentIntensity = .3;
     this.cam = new THREE.PerspectiveCamera(38, 1, .1, 200); this.camHome = { pos: new THREE.Vector3(0, 15, 15.5), look: new THREE.Vector3(0, 0, .2) };
     this.camCur = { pos: this.camHome.pos.clone(), look: this.camHome.look.clone() };
     this._lights(); this._table(o.layoutCanvas); this._dice(); this._puck(); this._chipsInit();
@@ -51,9 +51,9 @@ export class CrapsScene {
     this.resize(); this._ro = new ResizeObserver(() => this.resize()); this._ro.observe(el);
     const loop = t => { this._raf = requestAnimationFrame(loop); this._frame(t / 1000); }; this._raf = requestAnimationFrame(loop);
   }
-  _lights() { const S = this.scene; S.add(new THREE.HemisphereLight(0xfff2dd, 0x10220f, .55));
-    const sp = this.key = new THREE.SpotLight(0xfff1dc, 900, 60, Math.PI / 4.2, .55, 1.6); sp.position.set(1.5, 22, 4); sp.target.position.set(0, 0, 0); sp.castShadow = true; sp.shadow.mapSize.set(this.mode === 'phone' ? 1024 : 2048, this.mode === 'phone' ? 1024 : 2048); sp.shadow.bias = -.0004; sp.shadow.radius = 4; sp.shadow.camera.near = 8; sp.shadow.camera.far = 40; S.add(sp, sp.target);
-    const f1 = new THREE.PointLight(0xffd9a0, 120, 40, 1.8); f1.position.set(-10, 9, 8); const f2 = new THREE.PointLight(0xa0c8ff, 70, 40, 1.8); f2.position.set(11, 8, -4); S.add(f1, f2); }
+  _lights() { const S = this.scene; S.add(new THREE.HemisphereLight(0xfff2dd, 0x10220f, .28));
+    const sp = this.key = new THREE.SpotLight(0xfff1dc, 520, 60, Math.PI / 4.6, .7, 1.6); sp.position.set(1.5, 22, 4); sp.target.position.set(0, 0, 0); sp.castShadow = true; sp.shadow.mapSize.set(this.mode === 'phone' ? 1024 : 2048, this.mode === 'phone' ? 1024 : 2048); sp.shadow.bias = -.0004; sp.shadow.radius = 4; sp.shadow.camera.near = 8; sp.shadow.camera.far = 40; S.add(sp, sp.target);
+    const f1 = new THREE.PointLight(0xffd9a0, 60, 40, 1.8); f1.position.set(-10, 9, 8); const f2 = new THREE.PointLight(0xa0c8ff, 35, 40, 1.8); f2.position.set(11, 8, -4); S.add(f1, f2); }
   _table(layoutCanvas) {
     const S = this.scene, W = IN.x1 - IN.x0, D = IN.z1 - IN.z0;
     // felt with the printed layout
@@ -120,9 +120,11 @@ export class CrapsScene {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(a.w / 100, a.h / 100), new THREE.MeshBasicMaterial({ color: kind === 'win' ? 0x5dff8a : 0xff3b3b, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
       m.rotation.x = -Math.PI / 2; m.position.set(c.x, .02, c.z); this.hlGroup.add(m); this.fx.push({ dur: 2.2, f: k => { m.material.opacity = Math.sin(Math.min(1, k * 3) * Math.PI / 2) * (1 - k) * .55 * (kind === 'win' ? 1 : .8); }, done: () => { this.hlGroup.remove(m); m.geometry.dispose(); m.material.dispose(); } }); } }
   worldToScreen(x, y, z) { const v = new THREE.Vector3(x, y, z).project(this.cam), r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }
-  resize() { const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1; this.renderer.setSize(w, h, false); this.cam.aspect = w / h;
+  setInset(px) { px = Math.round(px || 0); if (px === (this.inset || 0)) return; this.inset = px; this.resize(); }
+  resize() { const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1, ins = Math.min(this.inset || 0, w * .4); this.renderer.setSize(w, h, false); this.cam.aspect = (w + ins) / h;
+    if (ins) this.cam.setViewOffset(w + ins, h, ins, 0, w, h); else this.cam.clearViewOffset();
     // fit the whole table: wider screens use the default framing, tall ones pull the camera back
-    const a = w / h, fitDist = a >= 1.55 ? 1 : 1.55 / a * (this.mode === 'phone' ? .62 : .82); this.camHome.pos.set(0, 15 * fitDist + (this.mode === 'phone' ? 0 : 0), 15.5 * fitDist * (a < 1 ? .72 : 1)); this.camHome.look.set(0, 0, a < 1 ? -.4 : .2);
+    const a = (w + ins) / h, fitDist = a >= 1.55 ? 1 : 1.55 / a * (this.mode === 'phone' ? .62 : .82); this.camHome.pos.set(0, 15 * fitDist + (this.mode === 'phone' ? 0 : 0), 15.5 * fitDist * (a < 1 ? .72 : 1)); this.camHome.look.set(0, 0, a < 1 ? -.4 : .2);
     this.cam.fov = a < 1 ? 46 : 38; this.cam.updateProjectionMatrix(); if (!this.play) { this.camCur.pos.copy(this.camHome.pos); this.camCur.look.copy(this.camHome.look); } this.dirty = true; }
   showDice(d, at) { // put dice at rest (no animation) showing d
     for (let i = 0; i < 2; i++) { const m = this.dice[i]; m.visible = true; this._assign(m, 2, d[i]); m.quaternion.setFromEuler(new THREE.Euler(0, (at || 0) + i * .8, 0)); m.position.set(-1.2 + i * 1.1 + (at || 0) % 1, DIE / 2, -3.6 + i * .5); } this.dirty = true; }
@@ -170,7 +172,7 @@ export class CrapsScene {
         if (!P.slowOn && st >= P.fastLen) { P.slowOn = true; this.onEvent('slowmo', {}); } }
       // camera: follow the dice, push in during the slow-motion finish
       const c = new THREE.Vector3(); this.dice.forEach(m => c.add(m.position)); c.multiplyScalar(.5); const ph = st < 0 ? 0 : st >= P.fastLen ? 1 + Math.min(1, (st - P.fastLen) / P.slow) : st / Math.max(.01, P.fastLen);
-      const phone = this.mode === 'phone', follow = { pos: new THREE.Vector3(c.x * .5, phone ? 9 : 8.5, c.z + (phone ? 9 : 9.5)), look: new THREE.Vector3(c.x * .8, 0, c.z - 1) }, close = { pos: new THREE.Vector3(c.x + .4, 3.1, c.z + 3.6), look: new THREE.Vector3(c.x, .2, c.z) };
+      const phone = this.mode === 'phone', follow = { pos: new THREE.Vector3(c.x * .5, phone ? 9 : 8.5, c.z + (phone ? 9 : 9.5)), look: new THREE.Vector3(c.x * .8, 0, c.z - 1) }, close = { pos: new THREE.Vector3(c.x * .9 + .3, phone ? 3.6 : 4.4, c.z + (phone ? 4.2 : 5.2)), look: new THREE.Vector3(c.x, .2, c.z - .2) };
       if (ph < 1) target = { pos: this.camHome.pos.clone().lerp(follow.pos, ease(Math.min(1, ph * 1.6))), look: this.camHome.look.clone().lerp(follow.look, ease(Math.min(1, ph * 1.6))) };
       else { const k = ease(Math.min(1, ph - 1)); target = { pos: follow.pos.clone().lerp(close.pos, k), look: follow.look.clone().lerp(close.look, k) }; fovT = 34; }
       if (st >= P.sim.end && !P.revealed) { P.revealed = true; P.tEnd = now; this.onEvent('settle', { d: P.d }); }

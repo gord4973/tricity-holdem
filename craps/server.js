@@ -146,7 +146,7 @@ module.exports = function attach({ io, pwOk }) {
     const P = (ev, fn) => s.on(ev, (o = {}, cb) => { const R = rooms[s.data.pin], id = s.data.pid; if (!R || !R.seats[id] || R.seats[id].sid !== s.id) return err(cb, 'Not in a game', 'rebind'); if (R.paused && ev !== 'sitout' && ev !== 'buyin:sent' && ev !== 'leave') return err(cb, 'Paused by the host');
       try { const x = fn(R, id, o || {}); ok(cb, x || {}); } catch (e) { err(cb, e.message); } after(R); });
     P('bet', (R, id, o) => ({ placed: R.table.placeBet(id, String(o.spot), +o.amount) }));
-    P('bet:remove', (R, id, o) => ({ back: R.table.removeBet(id, String(o.spot)) }));
+    P('bet:remove', (R, id, o) => ({ back: R.table.removeBet(id, String(o.spot), o.amount) }));
     P('bet:clear', (R, id) => ({ n: R.table.clearBets(id) }));
     P('bet:rebet', (R, id) => ({ placed: R.table.rebet(id) }));
     P('ready', (R, id, o) => { R.seats[id].ready = o.on !== false; });

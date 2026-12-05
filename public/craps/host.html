@@ -12,7 +12,8 @@ body{overflow:hidden}section{position:fixed;inset:0}
 #qr{background:#fff;padding:10px;border-radius:14px;width:min(26vh,40vw);height:min(26vh,40vw)}
 #plist{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:1100px;margin:1vh 0}#plist>span{background:#ffffff1c;padding:7px 12px;border-radius:30px;font-weight:600;font-size:clamp(14px,2vh,20px)}#plist>span.off{opacity:.5}#plist button{font-size:.75em;padding:3px 9px;margin-left:6px;box-shadow:none}
 .botbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:1vh 0}
-#stage{position:absolute;inset:0}
+#stage{position:absolute;inset:0}#stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 55%,transparent 55%,#000a 100%)}
+.tools .lb{display:inline}@media (max-width:1500px){.tools .lb{display:none}.tools button{padding:7px 9px;font-size:15px}}
 #hud{position:absolute;inset:0;pointer-events:none}#hud>*{pointer-events:auto}
 .top{position:absolute;left:10px;right:10px;top:max(8px,env(safe-area-inset-top));display:flex;align-items:center;gap:10px;flex-wrap:wrap;pointer-events:none}.top>*{pointer-events:auto}
 .pill{background:#000b;border:1px solid #ffffff2a;border-radius:14px;padding:5px 12px;line-height:1.1;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}.pill small{display:block;font-size:11px;color:#ffffffa0;letter-spacing:.14em}.pill b{font-size:22px}
@@ -23,11 +24,11 @@ body{overflow:hidden}section{position:fixed;inset:0}
 .plate .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plate .ch{color:#7dffa6;font-weight:700}.plate .nt{font-size:.82em;color:#fffa}.plate .nt.up{color:#7dffa6}.plate .nt.dn{color:#ff8a8a}
 .plate.shooter{border-color:#ffd23c;box-shadow:0 0 0 2px #ffd23c,0 0 22px #ffd23c88}.plate .tag{position:absolute;right:5px;top:-10px;font-size:.72em;font-weight:700;border-radius:8px;padding:1px 6px;background:#ffd23c;color:#2a1800}.plate .tag.away{background:#666;color:#fff}.plate .tag.rdy{background:#2fbf62;color:#fff}
 .plate.broke{opacity:.6}.float{position:absolute;left:50%;top:-6px;transform:translateX(-50%);font-weight:700;font-size:1.25em;color:#7dffa6;text-shadow:0 2px 4px #000;animation:fl 2.6s ease-out both;white-space:nowrap;pointer-events:none}.float.neg{color:#ff7b7b}@keyframes fl{0%{transform:translate(-50%,10px);opacity:0}15%{opacity:1}100%{transform:translate(-50%,-48px);opacity:0}}
-#side{position:absolute;right:10px;top:76px;width:min(300px,30vw);max-height:calc(100% - 190px);overflow:auto}
-#hostTip{position:absolute;left:10px;top:76px;width:min(360px,34vw)}
-#ticker{position:absolute;left:12px;bottom:8px;font-size:13px;color:#fffc;text-shadow:0 1px 2px #000;max-width:40vw;pointer-events:none}
+#side{position:absolute;right:10px;top:70px;width:min(270px,28vw);max-height:calc(100% - 190px);overflow:auto}
+#hostTip{position:absolute;left:10px;top:118px;width:min(360px,34vw)}
+#ticker{position:absolute;left:12px;bottom:calc(var(--rowh,90px) + 4px);font-size:13px;color:#fffc;text-shadow:0 1px 2px #000;max-width:40vw;pointer-events:none}
 .flychip{position:fixed;z-index:70;pointer-events:none;transition:transform .9s cubic-bezier(.3,.7,.3,1),opacity .3s}
-#joinMini{position:absolute;left:10px;bottom:34px;background:#000b;border-radius:12px;padding:6px;display:flex;gap:8px;align-items:center;font-size:13px}#joinMini img{width:64px;height:64px;background:#fff;border-radius:6px;padding:3px}
+#joinMini{position:absolute;right:10px;bottom:calc(var(--rowh,90px) + 26px);background:#000b;border-radius:12px;padding:6px;display:flex;gap:8px;align-items:center;font-size:13px}#joinMini img{width:64px;height:64px;background:#fff;border-radius:6px;padding:3px}
 .lset{color:#ffffffcc;text-align:center;font-size:15px}
 .stand{width:min(720px,92vw);margin:10px auto}.stand>div{display:flex;justify-content:space-between;gap:12px;padding:7px 14px;border-radius:10px;background:#ffffff14;margin:4px 0;font-size:clamp(15px,2.3vh,22px)}.stand .top1{background:#ffd23c33}
 .potline{background:#1d8f45;border-radius:12px;padding:10px 16px;margin:8px;font-size:18px;display:inline-block}
@@ -53,7 +54,7 @@ body{overflow:hidden}section{position:fixed;inset:0}
 <section id=tbl class=hidden><div id=stage></div><div id=hud>
 <div class=top><div class=logo style="font-size:26px">🎲 <b>Craps</b></div>
 <div class="pill pt"><small>POINT</small><span id=pointTxt></span></div><div class=pill><small>SHOOTER</small><b id=shooterTxt style="font-size:18px"></b></div><div class=pill><small id=clkl>THROW</small><b id=clk>–</b></div><div class=pill><small>JOIN PIN</small><b id=pin2></b></div><div class=pill id=potPill><small>BUY-IN POT</small><b id=pot2></b></div>
-<div class=tools><button id=pauseBtn class=gold onclick="cmd('host:pause')">⏸ Pause</button><button class=green onclick="cmd('host:throw')">🎲 Throw</button><button class=dark onclick="cmd('host:passDice')">⏭ Next shooter</button><button class=dark onclick=openBots()>🤖 Players</button><button id=biBtn class=dark onclick=openBuyins()>💵 Buy-ins</button><button id=statsBtn class=dark onclick="cmd('host:stats')">📊 Stats</button><button id=tipsBtn class=dark onclick="cmd('host:tips')">💡 Tips</button><button id=sndBtn class=dark onclick=toggleSound()>🔊</button><button id=voiceBtn class=dark onclick=toggleVoice()>🗣</button><button class=dark onclick="$('rules').classList.remove('hidden')">📜</button><button class=red onclick="$('endModal').classList.remove('hidden')">⏹ End</button></div></div>
+<div class=tools><button id=pauseBtn class=gold onclick="cmd('host:pause')">⏸<span class=lb> Pause</span></button><button class=green onclick="cmd('host:throw')">🎲<span class=lb> Throw</span></button><button class=dark onclick="cmd('host:passDice')">⏭<span class=lb> Next shooter</span></button><button class=dark onclick=openBots()>🤖<span class=lb> Players</span></button><button id=biBtn class=dark onclick=openBuyins()>💵<span class=lb> Buy-ins</span></button><button id=statsBtn class=dark onclick="cmd('host:stats')">📊 Stats</button><button id=tipsBtn class=dark onclick="cmd('host:tips')">💡 Tips</button><button id=sndBtn class=dark onclick=toggleSound()>🔊</button><button id=voiceBtn class=dark onclick=toggleVoice()>🗣</button><button class=dark onclick="$('rules').classList.remove('hidden')">📜</button><button class=red onclick="$('endModal').classList.remove('hidden')">⏹<span class=lb> End</span></button></div></div>
 <div id=plates></div><div id=side></div><div id=hostTip></div><div id=joinMini><img id=qr2 alt=""><div>Join at <b id=url2></b><br>PIN <b id=pin3 style="font-size:18px;color:#ffd23c"></b></div></div><div id=ticker></div></div></section>
 
 <section id=over class=hidden><div class=logo style="font-size:clamp(30px,5vw,60px)">🏆 <span id=wname></span></div><div id=bipot></div><div class=stand id=stand></div>

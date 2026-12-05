@@ -61,7 +61,7 @@ function playerRows(x, withBuy) { return x.players.map(p => `<div style="display
   ${withBuy && !p.bot ? `<span class="pay ${p.paid >= p.buyins ? 'ok' : p.sent ? 'pending' : 'none'}">${p.paid}/${p.buyins} paid${p.sent && p.paid < p.buyins ? ' · sent' : ''}</span>${p.paid < p.buyins ? `<button class=green onclick="cmd('host:confirm',{id:'${p.id}',on:true})">Confirm</button>` : `<button class=dark onclick="cmd('host:confirm',{id:'${p.id}',on:false})">Undo</button>`}` : ''}
   <button class=red onclick="if(confirm('Remove ${esc(p.name).replace(/'/g, '')}?'))cmd('host:kick',{id:'${p.id}'})">✕</button></div>`).join(''); }
 function render() { const x = st; if (!x) return; $('rulesBody').innerHTML = rulesHTML(x);
-  for (const [b, on, l] of [['statsBtn', x.settings.stats, '📊 Stats'], ['tipsBtn', x.settings.tips, '💡 Tips']]) { $(b).textContent = l + (on ? ' ON' : ' off'); $(b).className = on ? 'green' : 'dark'; }
+  for (const [b, on, l] of [['statsBtn', x.settings.stats, '📊 Stats'], ['tipsBtn', x.settings.tips, '💡 Tips']]) { $(b).innerHTML = l.slice(0, 2) + `<span class=lb>${l.slice(2)}</span>` + (on ? ' ON' : ' off'); $(b).className = on ? 'green' : 'dark'; }
   $('sndBtn').textContent = CrapsAudio.muted ? '🔇' : '🔊'; $('voiceBtn').textContent = voiceOn ? '🗣 on' : '🗣 off';
   $('botList').innerHTML = playerRows(x, false); const bi = x.buyIn;
   $('biBody').innerHTML = bi.on ? `<p>Buy-in <b>${money(bi.cents)}</b> per buy-in · e-Transfer to <b>${esc(bi.email)}</b> · ${bi.confirmed}/${bi.buyins} confirmed · Pot <b>${money(bi.pot)}</b></p>${playerRows({ players: x.players.filter(p => !p.bot) }, true)}` : '<p>Buy-in tracking is off.</p>';
@@ -79,8 +79,8 @@ function render() { const x = st; if (!x) return; $('rulesBody').innerHTML = rul
   $('potPill').classList.toggle('hidden', !bi.on); $('pot2').textContent = bi.on ? money(bi.pot) : '';
   $('pointTxt').innerHTML = x.point ? `<span class="puckmini on">ON</span><b>${x.point}</b>` : `<span class="puckmini off">OFF</span><b style="font-size:16px">COME-OUT</b>`;
   const sh = x.players.find(p => p.id === x.shooterId); $('shooterTxt').innerHTML = sh ? `${esc(sh.name)}${x.shooterRolls ? ` <small style="display:inline;color:#fffa">· ${x.shooterRolls} rolls</small>` : ''}` : '-';
-  $('pauseBtn').textContent = x.paused ? '▶ Resume' : '⏸ Pause'; $('pauseBtn').className = x.paused ? 'green' : 'gold'; $('biBtn').classList.toggle('green', bi.on);
-  $('side').innerHTML = x.settings.stats ? statsHTML(x) : ''; const tip = hostTip(x); $('hostTip').innerHTML = tip ? `<div class=tip>${tip}</div>` : ''; $('ticker').innerHTML = x.log.slice(-3).map(esc).join('<br>');
+  $('pauseBtn').innerHTML = x.paused ? '▶<span class=lb> Resume</span>' : '⏸<span class=lb> Pause</span>'; $('pauseBtn').className = x.paused ? 'green' : 'gold'; $('biBtn').classList.toggle('green', bi.on);
+  $('side').innerHTML = x.settings.stats ? statsHTML(x, innerHeight < 700) : ''; if (scene) scene.setInset(x.settings.stats && innerWidth > innerHeight ? $('side').offsetWidth + 10 : 0); const tip = hostTip(x); $('hostTip').innerHTML = tip ? `<div class=tip>${tip}</div>` : ''; $('ticker').innerHTML = x.log.slice(-3).map(esc).join('<br>');
   renderPlates(x); tick();
   if (scene) { // dice + puck + chips
     if (x.stage === 'rolling' && x.rolling && animSeq !== x.rolling.seq) { animSeq = x.rolling.seq; const el = Math.max(0, (Date.now() - offset - x.rolling.at) / 1000); scene.roll(x.rolling.d, { seed: x.rolling.seed, power: x.rolling.power, angle: x.rolling.angle, budget: x.rolling.ms / 1000 - .7, elapsed: el }); }
