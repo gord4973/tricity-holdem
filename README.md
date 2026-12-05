@@ -39,3 +39,14 @@ The app only tracks buy-ins. It never moves or checks money.
 - Host: tap any player's seat, then **Let <name> rejoin**. This shows a one-time QR code and link (valid 15 min) and allows a name rejoin for 15 min.
 - An away player keeps their seat and chips. Their turns are auto-checked or folded after the turn timer, or after 30 s when the timer is off. After 2 missed turns in a row it's 5 s.
 - Test: `node test/recover.js <url>` (fast local server: `BOT_MS=300 AWAY_MS=4000 AWAY_FAST_MS=1000`).
+
+## Tricity Craps (`/craps`)
+Multiplayer play-money craps on the same server (socket namespace `/craps`, same host PIN).
+- Player phones: `/craps` or `/craps/j/<PIN>` · Host (TV/iPad): `/craps/host` · Home-screen icons: `/craps/icons`
+- Up to 20 seats (people + computer players: Beginner, Regular, Pro, High Roller). People can join mid-game.
+- Bets: Pass/Don't Pass, Come/Don't Come, odds (2x, 3-4-5x, 5x, 10x), Place 4-10, Field (2 pays double, 12 triple), Hardways, Any 7, Any Craps, 2, 3, 11, 12, Horn. Place/Hard/Come odds are off on the come-out.
+- Host toggles: buy-in tracking, odds stats (house edge, point odds, roll history, hot/cold, dice chart), tips. Players can also switch tips on their own phone.
+- The server picks the dice (crypto RNG); every screen replays the same physical throw (three.js + cannon-es), relabelled to land on the server's numbers.
+- Code: `craps/engine.js` (rules + payouts), `craps/bots.js`, `craps/server.js`, `public/craps/*`. Sounds: `public/craps/sfx/CREDITS.md` (CC0 + synthesized).
+- Tests: `node --test test/craps-engine.test.js` (payouts + house-edge simulation, `CRAPS_SIM_ROLLS`), `node test/craps-e2e.js <url>` (needs `TEST_HOOKS=1`), `node test/craps-load.js <url>` (20 seats; run the server with `CRAPS_ROLL_MS=600 CRAPS_REVEAL_MS=150 CRAPS_BOT_MS=50 TEST_HOOKS=1`), `node test/craps-landscape.js <url>`.
+- Icons: `node tools/make-craps-icons.js`.
