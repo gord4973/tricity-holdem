@@ -1,0 +1,26 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#4a0610">
+<link rel=manifest href=/manifest-casino.json?v=__V__>
+<link rel=icon type=image/png sizes=64x64 href=/favicon-casino-player.png?v=__V__>
+<link rel=icon type=image/png sizes=192x192 href=/icon-casino-player-192.png?v=__V__>
+<link rel=apple-touch-icon sizes=180x180 href=/apple-touch-icon-casino-player.png?v=__V__>
+<meta property=og:title content="Casino Player · Tricity Casino"><meta property=og:image content=/icon-casino-player-512.png?v=__V__>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-status-bar-style content=black-translucent><meta name=apple-mobile-web-app-title content="Casino">
+<meta name=casino-v content="__V__"><title>Casino Player · Tricity Casino</title>
+<link rel=preload as=font type=font/woff2 href=/craps/fonts/playfair-900.woff2 crossorigin>
+<link rel=stylesheet href=/casino/casino.css></head>
+<body class=floor data-page=play>
+<div id=floorBg style="--floor:url(/casino/art/floor.jpg?v=__V__)"></div><canvas id=sparkle></canvas>
+<div class=wrap>
+<div class=topbar><a class=pill href=/casino>🏛 Entrance</a><span class=sp></span><a class=pill href=/host/casino>👑 Host floor</a><button class="pill icon muteBtn" type=button aria-label="Sound">🔊</button><button class="pill a2hsBtn" type=button>📲 App</button></div>
+<div class=floorTitle><div class=neon>GAME FLOOR<small>PLAYER ENTRANCE · PLAY MONEY ONLY</small></div></div>
+<div class=lights></div>
+<div class=panel id=joinPanel>
+  <div style="flex:1;min-width:220px"><h2>🔢 Join a table</h2><p>Enter the 4-digit PIN on the host's screen. We'll find the right game for you.</p></div>
+  <div class=pinRow><input id=pin inputmode=numeric autocomplete=off maxlength=4 placeholder="PIN" aria-label="Table PIN"><button id=pinGo class=gold type=button>Join ▸</button></div>
+  <div id=pinOut aria-live=polite></div>
+</div>
+<div class=grid id=grid></div>
+<footer>PLAY MONEY ONLY · NO REAL MONEY · FOR FUN</footer>
+</div>
+<script src=/casino/casino.js></script>
+</body></html>
