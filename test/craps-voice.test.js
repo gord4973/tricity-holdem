@@ -8,7 +8,7 @@ test('every game event maps to a voice line', () => {
   for (const n of [2, 3, 4, 5, 6, 8, 9, 10, 11, 12]) need.push('n' + n); for (const n of [4, 6, 8, 10]) need.push('h' + n, 'point' + n); need.push('point5', 'point9');
   for (const k of need) assert.ok(M.lines[k] >= 1, 'missing line ' + k);
   // the call picker in common.js must only produce keys that exist
-  const src = fs.readFileSync(path.join(__dirname, '../public/craps/common.js'), 'utf8'), c = { window: { CrapsAudio: null } }; vm.runInNewContext(src + '\nthis.dvNumberKey = dvNumberKey; this.dvOutcome = dvOutcome; this.dvExtra = dvExtra;', c);
+  const src = fs.readFileSync(path.join(__dirname, '../public/craps/common.js'), 'utf8'), c = { window: { CrapsAudio: null }, navigator: { userAgent: 'node', platform: 'node', maxTouchPoints: 0 }, location: { pathname: '/craps', origin: 'http://x' }, localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }), addEventListener() {}, setTimeout, clearTimeout, document: { readyState: 'complete', querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} } }; vm.runInNewContext(src + '\nthis.dvNumberKey = dvNumberKey; this.dvOutcome = dvOutcome; this.dvExtra = dvExtra;', c);
   for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) for (const co of [true, false]) { const k = c.dvNumberKey([a, b], co); if (k) assert.ok(M.lines[k], k); }
 });
 test('every line has m4a + mp3 for every voice (plus a preview sample)', () => {

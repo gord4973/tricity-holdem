@@ -5,7 +5,7 @@
 @property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;min-height:100%;background:#080304;color:#fff;font-family:Oswald,"Arial Narrow",system-ui,sans-serif;letter-spacing:.02em;overscroll-behavior:none}
-a{color:#ffe6a8}.hidden{display:none!important}
+a{color:#ffe6a8}.hidden,[hidden]{display:none!important}
 button,.btn{font-family:Oswald,sans-serif;font-weight:700;letter-spacing:.05em;border:0;border-radius:12px;padding:11px 16px;font-size:17px;color:#fff;background:linear-gradient(#3a3f47,#23272d);box-shadow:0 3px 0 #0008,inset 0 1px 0 #ffffff22;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 button:active,.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #0008}
 .gold{background:linear-gradient(#ffe27a,#f0b429 55%,#c58a12);color:#2a1600;text-shadow:0 1px 0 #fff6}.red{background:linear-gradient(#ff4a5a,#c8102e 60%,#8d0a1f)}.dark{background:linear-gradient(#2c3139,#191c21)}.ghost{background:#0008;box-shadow:inset 0 0 0 1px #ffd75a66;color:#ffe6a8}
@@ -27,7 +27,7 @@ input{font-family:Oswald,sans-serif;font-size:17px;padding:10px 12px;border-radi
 body.entrance{position:fixed;inset:0;overflow:hidden}
 #stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);transform-origin:var(--ox,50%) var(--oy,50%);transition:transform .75s cubic-bezier(.6,0,.4,1),filter .75s}
 #stage img.bg{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
-#stage .tall{display:none}
+#stage img.tall{display:none}
 .door{position:absolute;display:block;text-decoration:none;color:#fff;border-radius:46% 46% 4px 4px/24% 24% 4px 4px;outline:none}
 .door .glow{position:absolute;inset:0;border-radius:inherit;background:radial-gradient(ellipse at 50% 55%,#ffe7a0aa,#ffb34733 45%,transparent 72%);mix-blend-mode:screen;animation:breathe 3.2s ease-in-out infinite}
 .door.player .glow{background:radial-gradient(ellipse at 50% 55%,#ffd0d6aa,#ff3b5c3a 45%,transparent 72%);animation-delay:-1.6s}
@@ -41,14 +41,14 @@ body.entrance{position:fixed;inset:0;overflow:hidden}
 @keyframes chase{to{--a:360deg}}
 /* door rects in % of the wide (16:9) and tall (9:16) art */
 .door.host{left:34.6%;top:33%;width:13.4%;height:34.5%}.door.player{left:52.7%;top:33%;width:13.4%;height:34.5%}
-@media (max-aspect-ratio:9/10){#stage .wide{display:none}#stage .tall{display:block}
+@media (max-aspect-ratio:9/10){#stage img.wide{display:none}#stage img.tall{display:block}
   .door.host{left:26%;top:39.5%;width:21%;height:28%}.door.player{left:53.6%;top:39.5%;width:21%;height:28%}.plaque{font-size:clamp(13px,3.6vw,30px);width:max(112%,118px)}}
 #sign{position:fixed;left:0;right:0;top:0;padding:max(14px,env(safe-area-inset-top)) 12px 26px;text-align:center;z-index:5;pointer-events:none;background:linear-gradient(#000d,#0008 55%,transparent)}
 #sign .neon{font-size:clamp(34px,6.4vw,78px)}
 #entBar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;padding:24px 10px max(12px,env(safe-area-inset-bottom));z-index:6;background:linear-gradient(transparent,#000c 60%)}
 #entBar .note{width:100%;text-align:center;font-size:13px;letter-spacing:.24em;color:#ffd9dec0}
 body.entering #stage{transform:translate(-50%,-50%) scale(2.6);filter:brightness(1.8) blur(2px)}
-#fade{position:fixed;inset:0;background:radial-gradient(circle at var(--fx,50%) var(--fy,50%),#fff6d0,#ffb300 30%,#000 70%);opacity:0;pointer-events:none;z-index:50;transition:opacity .7s .1s}
+#fade{position:fixed;inset:0;background:radial-gradient(circle at var(--fx,50%) var(--fy,50%),#fff6d0,#ffb300 30%,#000 70%);opacity:0;pointer-events:none;z-index:50;transition:opacity .5s .3s}
 body.entering #fade{opacity:1}
 body.entering #sign,body.entering #entBar{opacity:0;transition:opacity .3s}
 
@@ -88,3 +88,4 @@ body.floor{background:#0a0405}
 .station .acts{display:flex;gap:8px;padding:12px 16px 16px}.station .acts .btn{flex:1;font-size:18px}
 footer{text-align:center;margin-top:22px;color:#ffffff88;font-size:13px;letter-spacing:.22em}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.station{opacity:1;transform:none}}
+@media (max-height:520px) and (min-aspect-ratio:9/10){#sign{padding-top:max(6px,env(safe-area-inset-top));padding-bottom:14px}#sign .neon{font-size:30px}#sign .neon small{font-size:10px}#entBar{padding-top:10px}#entBar .note{display:none}}
