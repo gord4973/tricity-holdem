@@ -11,25 +11,25 @@
   "theme_color": "#3a2600",
   "icons": [
     {
-      "src": "/icon-casino-host-192.png?v=1",
+      "src": "/icon-casino-host-192.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon-casino-host-512.png?v=1",
+      "src": "/icon-casino-host-512.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon-casino-host-192-maskable.png?v=1",
+      "src": "/icon-casino-host-192-maskable.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icon-casino-host-512-maskable.png?v=1",
+      "src": "/icon-casino-host-512-maskable.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
