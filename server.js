@@ -12,16 +12,17 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps)\/[\w.-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino)\/[\w.-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json());
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
-app.get('/', (q, r) => r.redirect(302, '/play'));
+app.get('/', (q, r) => r.redirect(302, '/casino'));
 app.get('/j/:pin', (q, r) => { const qs = q.originalUrl.includes('?') ? q.originalUrl.slice(q.originalUrl.indexOf('?')) : ''; r.redirect(302, '/play/j/' + encodeURIComponent(q.params.pin) + qs); });
 app.get(['/host/holdem', '/host/holdem/'], html('host.html'));
 app.get(['/host', '/host/'], (q, r) => r.redirect(302, '/host/holdem'));
 // Free Bet Blackjack table (same server, own socket namespace /bj)
 app.get(['/blackjack', '/blackjack/j/:pin'], html('bj-play.html'));
-app.get('/blackjack/host', html('bj-host.html'));
+app.get(['/host/blackjack', '/host/blackjack/'], html('bj-host.html'));
+app.get(['/blackjack/host', '/blackjack/host/'], (q, r) => r.redirect(302, '/host/blackjack'));
 // GORILLA play-money slot machine (static, single player)
 app.get(['/gorilla', '/gorilla/'], html('gorilla/index.html'));
 // MITSUBISHI MADNESS play-money slot machine (static, single player)
@@ -39,13 +40,34 @@ app.get('/manifest-madness.json', sendManifest('manifest-madness.json'));
 app.get('/manifest-gorilla.json', sendManifest('manifest-gorilla.json'));
 app.get('/manifest-bj.json', sendManifest('manifest-bj.json'));
 app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
+// TRICITY CASINO lobby: entrance + host / player game floors. Player app scope /casino, host app scope /host/casino (no overlap with any game app).
+app.get(['/casino', '/casino/'], html('casino/index.html'));
+app.get(['/casino/play', '/casino/play/', '/casino/j/:pin'], html('casino/play.html'));
+app.get(['/host/casino', '/host/casino/'], html('casino/host.html'));
+app.get(['/casino/host', '/casino/host/'], (q, r) => r.redirect(302, '/host/casino'));
+app.get('/manifest-casino.json', sendManifest('manifest-casino.json'));
+app.get('/manifest-casino-host.json', sendManifest('manifest-casino-host.json'));
+const pinHits = new Map(); // light per-IP limit so table PINs can't be swept
+app.get('/api/casino/pin/:pin', (q, r) => {
+  r.set('Cache-Control', 'no-store');
+  const ip = String(q.headers['x-forwarded-for'] || q.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), h = pinHits.get(ip) || { n: 0, t: now };
+  if (now - h.t > 60000) { h.n = 0; h.t = now; } h.n++; pinHits.set(ip, h); if (pinHits.size > 5000) pinHits.clear();
+  if (h.n > 40) return r.status(429).json({ ok: 0, error: 'Too many tries - wait a minute' });
+  const pin = String(q.params.pin || '').trim(); if (!/^\d{4}$/.test(pin)) return r.json({ ok: 0, error: 'Table PINs are 4 digits', games: [] });
+  const games = [];
+  if (CRAPS.has(pin)) games.push({ game: 'craps', name: 'Craps', url: '/craps/j/' + pin });
+  if (rooms[pin]) games.push({ game: 'holdem', name: "Texas Hold'em", url: '/play/j/' + pin });
+  if (BJ.has(pin)) games.push({ game: 'blackjack', name: 'Free Bet Blackjack', url: '/blackjack/j/' + pin });
+  r.json({ ok: 1, games });
+});
+app.get('/api/casino/live', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ craps: CRAPS.health().rooms, holdem: Object.keys(rooms).length, blackjack: BJ.health().rooms }); });
 app.get(['/craps/icons', '/craps/install'], html('craps/icons.html'));
 app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)
 app.post('/madness/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; madLog.push(e); madLogN++; if (madLog.length > 100) madLog.shift(); r.status(204).end(); });
 app.get('/madness/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: madLogN, entries: madLog }); });
 app.use('/gorilla/vendor/three', express.static(path.join(__dirname, 'node_modules/three/build'), { maxAge: '7d' }));
-app.get(['/bj', '/bj/'], (q, r) => r.redirect('/blackjack')); app.get('/bj/host', (q, r) => r.redirect('/blackjack/host')); app.get('/bj/j/:pin', (q, r) => r.redirect('/blackjack/j/' + encodeURIComponent(q.params.pin)));
+app.get(['/bj', '/bj/'], (q, r) => r.redirect('/blackjack')); app.get('/bj/host', (q, r) => r.redirect('/host/blackjack')); app.get('/bj/j/:pin', (q, r) => r.redirect('/blackjack/j/' + encodeURIComponent(q.params.pin)));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (r, f) => { r.set('Cache-Control', f.endsWith('.html') ? 'no-store' : /[\\/]gorilla[\\/]media[\\/]v[345][\\/]/.test(f) ? 'public, max-age=2592000, immutable' : /[\\/]madness[\\/](art|fonts)[\\/]/.test(f) ? 'public, max-age=604800' : 'no-cache'); if (/manifest[^/]*\.json$/.test(f)) r.type('application/manifest+json'); if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/'); } }));
 const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /gorilla (memory only, last 100)
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });

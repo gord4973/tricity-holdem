@@ -165,5 +165,5 @@ module.exports = function attach({ io, pwOk }) {
     P('leave', (R, id) => { const t = R.table, p = t.get(id); if (t.stage === 'rolling') throw new Error('Wait for the dice to stop'); delete R.seats[id]; t.removePlayer(id); t.addLog(`${p.name} left the table`); s.data.pin = null; });
     s.on('disconnect', () => { const R = rooms[s.data.pin]; if (R) { const st = R.seats[s.data.pid]; if (st && st.sid === s.id) { st.sid = null; after(R); } } const H2 = rooms[s.data.hostPin]; if (H2 && H2.hostSid === s.id) H2.hostSid = null; });
   });
-  return { health: () => ({ rooms: Object.keys(rooms).length, errors: Object.values(rooms).reduce((a, R) => a + (R.errors || 0), 0), botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0) }) };
+  return { has: pin => Object.prototype.hasOwnProperty.call(rooms, String(pin)), health: () => ({ rooms: Object.keys(rooms).length, errors: Object.values(rooms).reduce((a, R) => a + (R.errors || 0), 0), botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0) }) };
 };

@@ -214,5 +214,5 @@ module.exports = function attach({ io, pwOk }) {
     s.on('rtc:hello', () => { const [R, id] = seatOf(); if (!R) return; for (const k in R.seats) if (k !== id && R.seats[k].sid && R.seats[k].mic) nsp.to(R.seats[k].sid).emit('rtc:reset', { id }); });
     s.on('disconnect', () => { const R = rooms[s.data.pin]; if (R) { const st = R.seats[s.data.pid]; if (st && st.sid === s.id) { st.sid = null; st.mic = false; st.speaking = false; voiceUpdate(R, s.data.pid); after(R); } } const H2 = rooms[s.data.hostPin]; if (H2 && H2.hostSid === s.id) H2.hostSid = null; });
   });
-  return { health: () => ({ rooms: Object.keys(rooms).length, watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0) }) };
+  return { has: pin => Object.prototype.hasOwnProperty.call(rooms, String(pin)), health: () => ({ rooms: Object.keys(rooms).length, watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0) }) };
 };
