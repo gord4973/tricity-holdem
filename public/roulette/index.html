@@ -18,10 +18,10 @@
 <button class="dark a2hsBtn" style="margin-top:10px" onclick="RouletteInstall.open()">📲 Add to Home Screen</button></section>
 
 <section id=game class=hidden>
-<div id=rhdr><div class=me><div class=nm id=myName></div><div class=ch id=myChips></div></div><button id=tipBtn onclick=toggleTips() title="Tips">💡</button><button id=statBtn class=hidden onclick=openStats() title="Stats">📊</button><button id=sndBtn onclick=toggleSound()>🔊</button><button onclick=openMenu()>☰</button></div>
+<div id=rhdr><div class=me><div class=nm id=myName></div><div class=ch id=myChips></div></div><button id=tipBtn onclick=toggleTips() title="Tips">💡</button><button id=statBtn class=hidden onclick=toggleStats() title="Stats">📊</button><button id=sndBtn onclick=toggleSound()>🔊</button><button onclick=openMenu()>☰</button></div>
 <div id=rstatus><span class=stg id=stg>PLACE YOUR BETS</span><span id=tleft style="color:#fffc"></span><div class=hist id=histP></div><div id=tbar style="width:0"></div></div>
 <div id=tipBox onclick="this.classList.remove('on')"></div>
-<div id=boardWrap></div>
+<div id=playArea><div id=boardWrap></div><div id=statsPanel aria-live=polite></div></div>
 <div id=tray><div id=chipsRow></div><div id=acts><button id=undoBtn class=dark onclick=undo()>↶ Undo</button><button id=clrBtn class=dark onclick=clearBets()>✖ Clear</button><button id=rebetBtn class=dark onclick=rebet(false)>↻ Repeat</button><button id=dblBtn class=dark onclick=rebet(true)>×2</button><button id=rtBtn class=dark onclick=openTrack()>🏁 Track</button><button id=readyBtn class=green onclick=ready()>✓ Done</button></div></div>
 </section>
 <section id=overS class=hidden style="min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;text-align:center"><div class=logo style="font-size:36px">🏁 Game over</div><div id=overMe style="font-size:22px;margin:8px"></div><div id=overStand style="width:min(460px,94vw)"></div><p style="color:#fffa">Thanks for playing Tricity Roulette!</p></section>

@@ -203,6 +203,39 @@ function rulesHTML(wheel) { const us = wheel === 'us', rows = [['Straight up (1 
   <p>Inside bets (numbers, splits, streets, corners, lines) need the table minimum in total; each outside bet needs the minimum by itself. ${us ? 'This is a double-zero wheel (0 and 00): house edge 5.26%.' : 'This is a single-zero wheel: house edge 2.7%.'} Zero loses the even-money bets${us ? '' : ' (unless the host turned on La Partage - then you get half back)'}.</p>
   <p><b>Racetrack:</b> tap a number on the oval to bet it with its neighbours on the wheel.${us ? '' : ' Voisins du Zéro (9 chips), Tiers (6), Orphelins (5) and Jeu Zéro (4) cover whole sections of the wheel.'}</p><p style="opacity:.75">Play money only - just for fun.</p>`; }
 
+
+// ---- round 2: craps-style payout animation (flying chips, bankroll count-up, +$ pop, glow) shared by phone and host ----
+const RFx = {
+  timers: [],
+  later(fn, ms) { const t = setTimeout(fn, ms); this.timers.push(t); return t; },
+  clearAll() { this.timers.forEach(clearTimeout); this.timers = []; document.querySelectorAll('.fxchip,.fxpop,.fxburst,.fxdealer').forEach(e => e.remove()); },
+  center(el) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
+  chip(html, x0, y0, x1, y1, ms, delay = 0, o = {}) {
+    const c = document.createElement('div'); c.className = 'fxchip' + (o.cls ? ' ' + o.cls : ''); c.innerHTML = html; c.style.left = x0 - 16 + 'px'; c.style.top = y0 - 16 + 'px'; c.style.opacity = '0'; document.body.appendChild(c);
+    const mx = (x0 + x1) / 2 + (Math.random() - .5) * 40, my = Math.min(y0, y1) - 40 - Math.random() * 40, rot = Math.random() * 540 - 270;
+    const run = () => { c.style.opacity = '1'; const a = c.animate([
+      { transform: 'translate(0,0) scale(.7) rotate(0deg)', opacity: .9 },
+      { transform: 'translate(' + (mx - x0) + 'px,' + (my - y0) + 'px) scale(1.15) rotate(' + (rot / 2) + 'deg)', opacity: 1, offset: .5 },
+      { transform: 'translate(' + (x1 - x0) + 'px,' + (y1 - y0) + 'px) scale(' + (o.endScale || .55) + ') rotate(' + rot + 'deg)', opacity: .95 }], { duration: ms, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'forwards' });
+      a.onfinish = () => { c.style.transition = 'opacity .2s'; c.style.opacity = '0'; setTimeout(() => c.remove(), 220); o.onLand && o.onLand(); }; };
+    if (delay) this.later(run, delay); else run();
+    return c;
+  },
+  stream(a, b, amount, o = {}) { const chips = breakChips(Math.max(100, amount)).slice(0, o.max || 7), n = Math.max(3, chips.length), dur = o.ms || 750; let landed = 0;
+    for (let i = 0; i < n; i++) this.chip(chipHTML(chips[i % chips.length] || CHIPS[0]), a.x + (i % 3 - 1) * 6, a.y - i * 3, b.x + (Math.random() - .5) * 16, b.y + (Math.random() - .5) * 10, dur, (o.delay || 0) + i * 70, { cls: o.cls, onLand: () => { if (landed++ === 0) { if (o.sound !== false) RouletteAudio.play('chips', { vol: .5, rate: .9 + Math.random() * .2 }); o.onFirstLand && o.onFirstLand(); } } });
+    return (o.delay || 0) + (n - 1) * 70 + dur; },
+  burst(x, y, text, big) { const d = document.createElement('div'); d.className = 'fxburst' + (big ? ' big' : ''); d.style.left = x + 'px'; d.style.top = y + 'px';
+    d.innerHTML = '<span class=fl></span><span class=ring></span><span class=ring></span>' + (text ? '<span class=amt>' + text + '</span>' : ''); document.body.appendChild(d); this.later(() => d.remove(), 4200); return d; },
+  pop(el, text, cls = '') { if (!el) return; const p = this.center(el), d = document.createElement('div'); d.className = 'fxpop ' + cls; d.textContent = text; d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; document.body.appendChild(d); this.later(() => d.remove(), 2600); return d; },
+  glow(el, cls = 'fxglow') { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); this.later(() => el.classList.remove(cls), 2200); },
+  dealerTag(x, y) { const d = document.createElement('div'); d.className = 'fxdealer'; d.textContent = 'DEALER'; d.style.left = x + 'px'; d.style.top = y + 'px'; document.body.appendChild(d); this.later(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 400); }, 2600); },
+  count(el, from, to, ms, done) { if (!el) return; const t0 = performance.now(); let last = 0; el.classList.add('counting');
+    const set = v => { if (el.firstChild && el.firstChild.nodeType === 3) el.firstChild.nodeValue = money(Math.round(v)); else el.textContent = money(Math.round(v)); };
+    const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); set(from + (to - from) * e);
+      if (t - last > 110 && k < 1) { last = t; RouletteAudio.play('click', { vol: .2 }); }
+      if (k < 1) requestAnimationFrame(step); else { el.classList.remove('counting'); done && done(); } }; requestAnimationFrame(step); },
+};
+
 // ---- Add to Home Screen (player + host). Hides in standalone. Android uses beforeinstallprompt; iOS gets Share steps.
 window.RouletteInstall = (() => {
   const V = (document.querySelector('meta[name=roulette-v]') || {}).content || '1';
