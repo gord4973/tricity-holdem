@@ -11,6 +11,7 @@ function toast(msg, kind) { let t = $('toast'); if (!t) { t = document.createEle
 // ---------- games on the floor ----------
 const GAMES = [
   { id: 'craps', name: 'Craps', tag: 'Roll real 3D dice. Pass line, odds, place bets and hardways, with tips for beginners.', players: '1–20 players · bots', host: '/host/craps', join: '/craps' },
+  { id: 'roulette', name: 'Roulette', tag: 'Watch the ball drop on the big screen. Straight-ups to red or black, racetrack, hot and cold numbers.', players: '1–20 players · bots', host: '/host/roulette', join: '/roulette' },
   { id: 'holdem', name: "Texas Hold'em", tag: 'Tournament poker with rising blinds. The table on the big screen, your cards on your phone.', players: '2–20 players · bots', host: '/host/holdem', join: '/play' },
   { id: 'blackjack', name: 'Free Bet Blackjack', tag: 'Free doubles and free splits. Blackjack pays 3 to 2, dealer 22 pushes.', players: '1–7 seats · bots', host: '/host/blackjack', join: '/blackjack' },
   { id: 'madness', name: 'Mitsubishi Madness', tag: 'Five-reel video slot with bonus wheels, boosts and jackpots.', players: '1 player · slot', play: '/madness' },

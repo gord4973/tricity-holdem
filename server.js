@@ -12,7 +12,7 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino)\/[\w.-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino)\/[\w.-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json());
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
 app.get('/', (q, r) => r.redirect(302, '/casino'));
@@ -31,9 +31,15 @@ app.get(['/madness', '/madness/'], html('madness/index.html'));
 app.get(['/craps', '/craps/', '/craps/j/:pin'], html('craps/index.html'));
 app.get(['/host/craps', '/host/craps/'], html('craps/host.html'));
 app.get(['/craps/host', '/craps/host/'], (q, r) => r.redirect(302, '/host/craps'));
+// Tricity Roulette (same server, own socket namespace /roulette)
+app.get(['/roulette', '/roulette/', '/roulette/j/:pin'], html('roulette/index.html'));
+app.get(['/host/roulette', '/host/roulette/'], html('roulette/host.html'));
+app.get(['/roulette/host', '/roulette/host/'], (q, r) => r.redirect(302, '/host/roulette'));
 const sendManifest = f => (q, r) => { r.set('Cache-Control', 'no-store'); r.type('application/manifest+json'); r.send(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/\?v=\w+/g, '?v=' + VER)); };
 app.get('/manifest-craps-host.json', sendManifest('manifest-craps-host.json'));
 app.get('/manifest-craps.json', sendManifest('manifest-craps.json'));
+app.get('/manifest-roulette.json', sendManifest('manifest-roulette.json'));
+app.get('/manifest-roulette-host.json', sendManifest('manifest-roulette-host.json'));
 app.get('/manifest.json', sendManifest('manifest.json'));
 app.get('/manifest-host.json', sendManifest('manifest-host.json'));
 app.get('/manifest-madness.json', sendManifest('manifest-madness.json'));
@@ -58,9 +64,10 @@ app.get('/api/casino/pin/:pin', (q, r) => {
   if (CRAPS.has(pin)) games.push({ game: 'craps', name: 'Craps', url: '/craps/j/' + pin });
   if (rooms[pin]) games.push({ game: 'holdem', name: "Texas Hold'em", url: '/play/j/' + pin });
   if (BJ.has(pin)) games.push({ game: 'blackjack', name: 'Free Bet Blackjack', url: '/blackjack/j/' + pin });
+  if (ROULETTE.has(pin)) games.push({ game: 'roulette', name: 'Roulette', url: '/roulette/j/' + pin });
   r.json({ ok: 1, games });
 });
-app.get('/api/casino/live', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ craps: CRAPS.health().rooms, holdem: Object.keys(rooms).length, blackjack: BJ.health().rooms }); });
+app.get('/api/casino/live', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ craps: CRAPS.health().rooms, holdem: Object.keys(rooms).length, blackjack: BJ.health().rooms, roulette: ROULETTE.health().rooms }); });
 app.get(['/craps/icons', '/craps/install'], html('craps/icons.html'));
 app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)
@@ -72,7 +79,7 @@ app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeader
 const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /gorilla (memory only, last 100)
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });
 app.get('/gorilla/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: gorillaLogN, entries: gorillaLog }); });
-app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), craps: CRAPS.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) } }));
+app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), craps: CRAPS.health(), roulette: ROULETTE.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) } }));
 app.post('/api/login', (q, r) => r.json({ ok: pwOk(q.body && q.body.pw) }));
 app.get('/api/qr', async (q, r) => r.type('svg').send(await QR.toString(String(q.query.u || ''), { type: 'svg', margin: 1 })));
 
@@ -370,4 +377,5 @@ io.on('connection', s => {
 });
 const BJ = require('./bj/server')({ io, pwOk });
 const CRAPS = require('./craps/server')({ io, pwOk });
+const ROULETTE = require('./roulette/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
 srv.listen(process.env.PORT || 3460, () => console.log('holdem on', process.env.PORT || 3460));
