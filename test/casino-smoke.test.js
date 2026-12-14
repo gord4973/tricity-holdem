@@ -43,7 +43,7 @@ test('casino manifests: names, ids, start urls, scopes that do not swallow other
   for (const m of [P, H]) for (const i of m.icons) { assert.match(i.src, /\?v=abc1234567$/); const r = await get(i.src); assert.equal(r.status, 200, i.src); assert.equal(r.headers.get('content-type'), 'image/png'); }
 });
 test('icons, favicons and art are served', async () => {
-  for (const p of ['/icon-casino-player-512.png', '/icon-casino-host-512.png', '/apple-touch-icon-casino-player.png', '/apple-touch-icon-casino-host.png', '/favicon-casino-player.png', '/favicon-casino-host.png', '/casino/art/entrance-wide.jpg', '/casino/art/entrance-tall.jpg', '/casino/art/floor.jpg', ...['craps', 'holdem', 'blackjack', 'madness', 'gorilla'].map(g => '/casino/art/' + g + '.jpg')]) {
+  for (const p of ['/icon-casino-player-512.png', '/icon-casino-host-512.png', '/apple-touch-icon-casino-player.png', '/apple-touch-icon-casino-host.png', '/favicon-casino-player.png', '/favicon-casino-host.png', '/casino/art/entrance-wide.jpg', '/casino/art/entrance-tall.jpg', '/casino/art/floor.jpg', ...['craps', 'holdem', 'blackjack', 'madness', 'gorilla', 'showdown'].map(g => '/casino/art/' + g + '.jpg')]) {
     const r = await get(p); assert.equal(r.status, 200, p); }
 });
 test('PIN join routes to the right game', async () => {
@@ -58,4 +58,10 @@ test('PIN join routes to the right game', async () => {
     const bad = await (await get('/api/casino/pin/12a')).json(); assert.equal(bad.ok, 0);
     const live = await (await get('/api/casino/live')).json(); assert.ok(live.craps >= 1 && live.holdem >= 1 && live.blackjack >= 1);
   } finally { cs.close(); hs.close(); bs.close(); }
+});
+
+test('Sales Floor Showdown station on both casino floors, labelled as a training game', async () => {
+  const js = await (await get('/casino/casino.js')).text();
+  assert.ok(js.includes("show: 'https://sales-floor-showdown.onrender.com'") && js.includes("tv: 'https://sales-floor-showdown.onrender.com/tv'"), 'showdown links');
+  assert.ok(js.includes("'TRAINING GAME'") && js.includes('TV board'), 'label and TV button');
 });

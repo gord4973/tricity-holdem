@@ -89,3 +89,8 @@ body.floor{background:#0a0405}
 footer{text-align:center;margin-top:22px;color:#ffffff88;font-size:13px;letter-spacing:.22em}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.station{opacity:1;transform:none}}
 @media (max-height:520px) and (min-aspect-ratio:9/10){#sign{padding-top:max(6px,env(safe-area-inset-top));padding-bottom:14px}#sign .neon{font-size:30px}#sign .neon small{font-size:10px}#entBar{padding-top:10px}#entBar .note{display:none}}
+
+/* Sales Floor Showdown: training game-show station, cyan/pink neon frame instead of the table gold */
+.station.show::before{background:conic-gradient(from var(--a),#0e7490,#67e8f9 10%,#0e7490 20%,#7a1f3d 50%,#be185d 80%,#fb7185 90%,#be185d)}
+.station.show .badge{color:#a5f3fc;border-color:#67e8f966}
+.station.show .acts .btn{font-size:17px;padding-left:8px;padding-right:8px}
