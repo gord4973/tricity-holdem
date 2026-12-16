@@ -32,6 +32,30 @@ function renderFloor() {
   }).join('');
   g.addEventListener('click', e => { const b = e.target.closest('[data-join]'); if (!b) return; const inp = $('pin'); want = b.dataset.join; inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); const gm = GAMES.find(x => x.id === want); $('pinOut').innerHTML = 'Enter the 4-digit PIN from the ' + esc(gm.name) + ' host screen. <a href="' + gm.join + '">Open the ' + esc(gm.name) + ' join screen</a>'; });
 }
+
+// ---------- player-floor extras: Mitsubishi vehicle selection tools + sales quizzes and challenges ----------
+// Add a tile later by adding one line to the right list below. Player floor only (not the host floor).
+const VEHICLE_TOOLS = [
+  { id: 'finder', name: 'Find Your Perfect Mitsubishi', tag: 'Answer a few quick questions and find the best new Mitsubishi for your family, then narrow it to the right trim.', meta: 'Customer tool · about 2 minutes', href: '/finder', icon: '🔎', img: '/finder/img/outlander.png', cta: 'Start the finder ▸' },
+  { id: 'trim', name: 'Mitsubishi Trim Level Selection Tool', tag: '“Choose your Model, get help with your trim.” Pick a model, answer a few questions and get a recommended trim.', meta: 'Customer tool · all 2026/2027 models', href: '/trim', icon: '🚙', img: '/finder/img/outlander-phev.png', cta: 'Choose a model ▸' },
+];
+const SALES_QUIZZES = [
+  { id: 'mitsubishi-2027', name: 'Mitsubishi 2027 Lineup Challenge', tag: '30 questions on the 2027 Mitsubishi lineup.', href: '/quiz/mitsubishi-2027', icon: '🏁' },
+  { id: 'outlander-2026-training', name: '2026 Outlander Sales Guide Quiz', tag: '30 questions from the 2026 Outlander sales guide.', href: '/quiz/outlander-2026-training', icon: '📘' },
+  { id: 'outlander-phev-training', name: '2026 Outlander PHEV Sales Guide Quiz', tag: '30 questions from the 2026 Outlander PHEV sales guide.', href: '/quiz/outlander-phev-training', icon: '🔌' },
+  { id: 'eclipse-sportback-2027-training', name: '2027 Eclipse Sportback Sales Guide Quiz', tag: '30 questions from the 2027 Eclipse Sportback sales guide.', href: '/quiz/eclipse-sportback-2027-training', icon: '⚡' },
+  { id: 'zelda-ultimate-fan', name: 'Legend of Zelda Ultimate Fan Quiz', tag: '30 questions for true Zelda fans.', href: '/quiz/zelda-ultimate-fan', icon: '🗡️' },
+];
+function renderExtraSections() {
+  const box = $('extraSections'); if (!box || PAGE !== 'play') return;
+  const tool = t => '<a class="xtile tool" data-tile="' + t.id + '" href="' + esc(t.href) + '"><div class=ximg>' + (t.img ? '<img src="' + t.img + '?v=' + V + '" alt="" loading=lazy>' : '') + '<span class=xicon>' + t.icon + '</span></div>' +
+    '<div class=xbody><h3>' + esc(t.name) + '</h3><p>' + esc(t.tag) + '</p><div class=pl>' + esc(t.meta) + '</div><span class="btn red">' + esc(t.cta) + '</span></div></a>';
+  const quiz = t => '<a class="xtile quiz" data-tile="' + t.id + '" href="' + esc(t.href) + '"><span class=xicon>' + t.icon + '</span><div class=xbody><h3>' + esc(t.name) + '</h3><p>' + esc(t.tag) + '</p><div class=pl>Solo practice · no host needed</div></div><span class=go>▸</span></a>';
+  box.innerHTML = '<section class="xsec tools" id=vehicleTools aria-labelledby=vtTitle><div class=xhead><h2 id=vtTitle>🚘 Mitsubishi Vehicle Selection Tools</h2><p>Help customers find the right Mitsubishi and the right trim.</p></div><div class=xgrid two>' + VEHICLE_TOOLS.map(tool).join('') + '</div></section>' +
+    '<section class="xsec quizzes" id=quizzes aria-labelledby=sqTitle><div class=xhead><h2 id=sqTitle>🧠 Sales Quizzes and Challenges</h2><p>Practise on your own. No host or PIN needed.</p></div><div class=xgrid>' + SALES_QUIZZES.map(quiz).join('') + '</div></section>';
+  if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el && box.contains(el)) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300); }
+}
+renderExtraSections();
 let want = null;
 async function live() {
   try { const r = await fetch('/api/casino/live', { cache: 'no-store' }); const j = await r.json();

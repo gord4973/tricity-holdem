@@ -94,3 +94,26 @@ footer{text-align:center;margin-top:22px;color:#ffffff88;font-size:13px;letter-s
 .station.show::before{background:conic-gradient(from var(--a),#0e7490,#67e8f9 10%,#0e7490 20%,#7a1f3d 50%,#be185d 80%,#fb7185 90%,#be185d)}
 .station.show .badge{color:#a5f3fc;border-color:#67e8f966}
 .station.show .acts .btn{font-size:17px;padding-left:8px;padding-right:8px}
+/* ---- player floor: Mitsubishi Vehicle Selection Tools + Sales Quizzes and Challenges ---- */
+.xsec{margin:34px 0 6px;scroll-margin-top:12px}
+.xhead{text-align:center;margin-bottom:14px}
+.xhead h2{margin:0;font:900 clamp(24px,4.6vw,38px)/1.1 "Playfair Display",Georgia,serif;color:#fff3c4;text-shadow:0 0 14px #ffb30066,0 3px 0 #000a;letter-spacing:.02em}
+.xhead p{margin:6px 0 0;color:#ffffffc0;font:15px system-ui,-apple-system,sans-serif}
+.xsec::before{content:"";display:block;height:3px;margin:0 auto 18px;width:min(520px,80%);border-radius:3px;background:linear-gradient(90deg,transparent,#e60012,#ffe27a,#e60012,transparent)}
+.xgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:14px}
+.xgrid.two{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
+.xtile{display:flex;text-decoration:none;color:#fff;border-radius:20px;background:linear-gradient(170deg,#24080d,#0e0305);border:2px solid #c9a24a;box-shadow:0 0 0 3px #0006,0 10px 24px #0008;overflow:hidden;transition:transform .2s}
+.xtile:hover{transform:translateY(-3px)}
+.xtile.tool{flex-direction:column;border-color:#e60012;box-shadow:0 0 0 3px #0006,0 0 22px #e6001255,0 10px 24px #0008}
+.xtile.tool .ximg{position:relative;height:150px;background:radial-gradient(circle at 50% 60%,#ffffff22,#0000 70%),linear-gradient(#1c1c22,#0b0b0e);display:flex;align-items:center;justify-content:center}
+.xtile.tool .ximg img{max-width:86%;max-height:130px;object-fit:contain;filter:drop-shadow(0 8px 10px #000a)}
+.xtile .xicon{font-size:30px;line-height:1}
+.xtile.tool .xicon{position:absolute;left:12px;top:10px;background:#0008;border-radius:50%;padding:6px}
+.xtile .xbody{padding:14px 16px 16px;flex:1;display:flex;flex-direction:column}
+.xtile h3{margin:0;font:900 clamp(20px,3vw,26px)/1.1 "Playfair Display",Georgia,serif;color:#fff3c4}
+.xtile p{margin:6px 0 8px;color:#ffffffc8;font:15px/1.4 system-ui,-apple-system,sans-serif}
+.xtile .pl{font:600 13px Oswald,sans-serif;letter-spacing:.08em;color:#ffe6a8;margin-bottom:10px}
+.xtile .btn{align-self:flex-start;margin-top:auto;text-align:center}
+.xtile.quiz{align-items:center;gap:12px;padding:12px 14px}
+.xtile.quiz .xbody{padding:0}.xtile.quiz .pl{margin:0}.xtile.quiz .go{font-size:28px;color:#ffe27a}
+.xtile.quiz{border-color:#3b82f6aa}

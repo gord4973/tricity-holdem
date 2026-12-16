@@ -1,0 +1,337 @@
+{
+ "id": "outlander-2026-training",
+ "updated": 0,
+ "title": "2026 Outlander Sales Guide Quiz",
+ "questions": [
+  {
+   "text": "How many seats does every 2026 Outlander have?",
+   "answers": [
+    "5",
+    "7",
+    "6",
+    "8"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which AWC system is standard on every Outlander trim?",
+   "answers": [
+    "S-AWC",
+    "AWC Lite",
+    "4WD Lock",
+    "Twin Clutch AWD"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "What type of powertrain does the 2026 Outlander use?",
+   "answers": [
+    "2.4L plug-in hybrid",
+    "2.5L naturally aspirated",
+    "Full battery electric",
+    "1.5L turbo 48V mild hybrid"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "How many trims does the 2026 Outlander lineup have?",
+   "answers": [
+    "4",
+    "5",
+    "7",
+    "6"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What is the entry trim of the Outlander?",
+   "answers": [
+    "SE",
+    "ES",
+    "LE",
+    "GX"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "What is the top Outlander trim?",
+   "answers": [
+    "GT NOIR",
+    "GT PREMIUM",
+    "GT",
+    "SEL"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Starting MSRP of the Outlander ES S-AWC?",
+   "answers": [
+    "$34,998",
+    "$39,098",
+    "$37,898",
+    "$36,398"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Outlander horsepower?",
+   "answers": [
+    "181 hp",
+    "248 hp",
+    "174 hp",
+    "152 hp"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Outlander torque?",
+   "answers": [
+    "181 lb-ft",
+    "206 lb-ft",
+    "245 lb-ft",
+    "332 lb-ft"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Outlander towing capacity?",
+   "answers": [
+    "907 kg (2,000 lb)",
+    "680 kg (1,500 lb)",
+    "1,134 kg (2,500 lb)",
+    "1,588 kg (3,500 lb)"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Comprehensive warranty on the 2026 Outlander?",
+   "answers": [
+    "3 yr / 60,000 km",
+    "4 yr / 80,000 km",
+    "10 yr / 160,000 km",
+    "5 yr / 100,000 km"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Powertrain limited warranty on the Outlander?",
+   "answers": [
+    "5 yr / 100,000 km",
+    "7 yr / 120,000 km",
+    "10 yr / 160,000 km",
+    "10 yr / 200,000 km"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Which transmission does the Outlander use?",
+   "answers": [
+    "8-speed automatic",
+    "CVT with paddle shifters",
+    "6-speed manual",
+    "Dual-clutch 7-speed"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Combined fuel economy of the Outlander?",
+   "answers": [
+    "8.7 L/100 km",
+    "7.8 L/100 km",
+    "9.4 L/100 km",
+    "8.6 L/100 km"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which is NOT an Outlander drive mode?",
+   "answers": [
+    "Tarmac",
+    "Gravel",
+    "Mud",
+    "Sport+"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Touchscreen size on the ES?",
+   "answers": [
+    "8-in",
+    "9-in",
+    "12.3-in",
+    "10.8-in"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "How many SRS airbags are standard on the ES?",
+   "answers": [
+    "6",
+    "11",
+    "8",
+    "10"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which sound system is standard on the ES?",
+   "answers": [
+    "Yamaha Premium, 8 speakers",
+    "Yamaha Ultimate, 12 speakers",
+    "Bose, 9 speakers",
+    "Rockford Fosgate, 9 speakers"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which feature does the SE add over the ES?",
+   "answers": [
+    "Head-Up Display",
+    "Leather seats",
+    "Embedded navigation",
+    "Power panoramic sunroof"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "How much more is the SE than the ES?",
+   "answers": [
+    "+$2,500",
+    "+$3,100",
+    "+$2,700",
+    "+$1,350"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Which trim first adds Adaptive Cruise Control?",
+   "answers": [
+    "ES",
+    "LE",
+    "SE",
+    "GT"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which trim first adds the Multi View Camera System?",
+   "answers": [
+    "LE",
+    "SE",
+    "SEL",
+    "GT"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which trim first adds 20-in two-tone wheels and leather?",
+   "answers": [
+    "LE",
+    "GT",
+    "SE",
+    "SEL"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Cargo space behind row 2?",
+   "answers": [
+    "308 L",
+    "1,822 L",
+    "866 L",
+    "1,062 L"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Max cargo space with seats folded?",
+   "answers": [
+    "1,620 L",
+    "1,822 L",
+    "866 L",
+    "2,040 L"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Head-Up Display size on the GT?",
+   "answers": [
+    "10.8-in",
+    "9.0-in",
+    "12.3-in",
+    "8.0-in"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which is added on the GT over the SEL?",
+   "answers": [
+    "Semi-aniline leather",
+    "Heated steering wheel",
+    "Wireless charger",
+    "ACC with Stop & Go"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What does the GT PREMIUM add over the GT?",
+   "answers": [
+    "Massage seats",
+    "Head-Up Display",
+    "Semi-aniline leather + digital mirror",
+    "Black 20-in wheels"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Starting MSRP of the GT NOIR?",
+   "answers": [
+    "$48,398",
+    "$49,748",
+    "$47,398",
+    "$50,998"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Price spread from ES to GT NOIR?",
+   "answers": [
+    "$13,350",
+    "$11,000",
+    "$16,050",
+    "$12,600"
+   ],
+   "correct": 0,
+   "image": ""
+  }
+ ]
+}

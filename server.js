@@ -12,7 +12,7 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino)\/[\w.-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz)\/[\w.-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json());
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
 app.get('/', (q, r) => r.redirect(302, '/casino'));
@@ -47,6 +47,12 @@ app.get('/manifest-gorilla.json', sendManifest('manifest-gorilla.json'));
 app.get('/manifest-bj.json', sendManifest('manifest-bj.json'));
 app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
 // TRICITY CASINO lobby: entrance + host / player game floors. Player app scope /casino, host app scope /host/casino (no overlap with any game app).
+// Mitsubishi vehicle selection tools, ported from tricityquiz (same files, same behaviour). tricityquiz keeps serving its own copies.
+const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"')); };
+app.get(['/finder', '/finder/'], toolHtml('finder/index.html'));
+app.get(['/finder/trim', '/finder/trim/', '/trim', '/trim/'], toolHtml('finder/trim.html'));
+app.get(['/quiz', '/quiz/'], (q, r) => r.redirect(302, '/casino/play#quizzes'));
+app.get('/quiz/:id', (q, r, next) => { if (/.(css|js)$/.test(q.params.id)) return next(); if (!/^[\w-]+$/.test(q.params.id) || !fs.existsSync(path.join(__dirname, 'public/quiz/games', q.params.id + '.json'))) return r.status(404).type('text').send('Quiz not found'); html('quiz/index.html')(q, r); });
 app.get(['/casino', '/casino/'], html('casino/index.html'));
 app.get(['/casino/play', '/casino/play/', '/casino/j/:pin'], html('casino/play.html'));
 app.get(['/host/casino', '/host/casino/'], html('casino/host.html'));

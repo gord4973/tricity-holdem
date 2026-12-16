@@ -1,0 +1,33 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#4a0610">
+<title>Sales Quiz · Tricity Casino</title><link rel=icon type=image/png sizes=64x64 href=/favicon-casino-player.png>
+<link rel=stylesheet href=/quiz/quiz.css></head>
+<body>
+<header class=top><a class=back href="/casino/play#quizzes">‹ Casino Player</a><span class=sp></span><span class=brand>TRICITY <b>CASINO</b></span></header>
+<main>
+<section id=start class=card>
+  <div class=kicker>SALES QUIZZES AND CHALLENGES · SOLO PRACTICE</div>
+  <h1 id=title>Loading…</h1>
+  <p id=info class=muted></p>
+  <label class=chk><input type=checkbox id=timed checked> ⏱ 20-second timer per question (points drop as time runs out, like the live quiz)</label>
+  <button class="btn gold" id=startBtn disabled>Start quiz ▸</button>
+</section>
+<section id=play class="card hidden">
+  <div class=st><span id=qn></span><span id=timer>⏱ <b>20</b>s</span><span>💎 <b id=score>0</b></span></div>
+  <div class=bar><i id=barFill></i></div>
+  <h2 id=qtext></h2><img id=qimg class=hidden alt="">
+  <div class=ans id=ans></div>
+  <div id=fb class="fb hidden"></div>
+  <button class="btn gold hidden" id=nextBtn>Next ▸</button>
+</section>
+<section id=done class="card hidden center">
+  <div class=kicker>QUIZ COMPLETE</div>
+  <h1 id=finalTitle></h1>
+  <div class=big id=finalScore></div>
+  <p id=finalMsg class=muted></p>
+  <div class=row><button class="btn gold" id=againBtn>↻ Try again</button><a class="btn ghost" href="/casino/play#quizzes">‹ Back to Casino Player</a></div>
+  <div id=review class=review></div>
+</section>
+</main>
+<footer>PLAY MONEY ONLY · NO REAL MONEY · FOR FUN</footer>
+<script src=/quiz/quiz.js></script>
+</body></html>
