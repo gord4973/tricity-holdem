@@ -12,7 +12,7 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz)\/[\w.-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training)\/[\w.-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json());
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
 app.get('/', (q, r) => r.redirect(302, '/casino'));
@@ -59,6 +59,8 @@ app.get(['/host/quiz', '/host/quiz/', '/host/teamquiz'], html('quiz/host.html'))
 app.get(['/quiz/join', '/quiz/join/', '/quiz/j/:pin', '/teamquiz'], html('quiz/play.html'));
 app.get(['/quiz', '/quiz/'], (q, r) => r.redirect(302, '/casino/play#quizzes'));
 app.get('/quiz/:id', (q, r, next) => { if (/.(css|js)$/.test(q.params.id)) return next(); if (!/^[\w-]+$/.test(q.params.id) || !fs.existsSync(path.join(__dirname, 'public/quiz/games', q.params.id + '.json'))) return r.status(404).type('text').send('Quiz not found'); html('quiz/index.html')(q, r); });
+// Team Training: all trim sales guides, player and host versions (same page, back link follows the path).
+app.get(['/casino/training', '/casino/training/', '/host/training', '/host/training/'], html('training/index.html'));
 app.get(['/casino', '/casino/'], html('casino/index.html'));
 app.get(['/casino/play', '/casino/play/', '/casino/j/:pin'], html('casino/play.html'));
 app.get(['/host/casino', '/host/casino/'], html('casino/host.html'));
@@ -88,7 +90,7 @@ app.post('/madness/log', express.json({ limit: '4kb', type: () => true }), (q, r
 app.get('/madness/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: madLogN, entries: madLog }); });
 app.use('/gorilla/vendor/three', express.static(path.join(__dirname, 'node_modules/three/build'), { maxAge: '7d' }));
 app.get(['/bj', '/bj/'], (q, r) => r.redirect('/blackjack')); app.get('/bj/host', (q, r) => r.redirect('/host/blackjack')); app.get('/bj/j/:pin', (q, r) => r.redirect('/blackjack/j/' + encodeURIComponent(q.params.pin)));
-app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (r, f) => { r.set('Cache-Control', f.endsWith('.html') ? 'no-store' : /[\\/]gorilla[\\/]media[\\/]v[345][\\/]/.test(f) ? 'public, max-age=2592000, immutable' : /[\\/]madness[\\/](art|fonts)[\\/]/.test(f) ? 'public, max-age=604800' : 'no-cache'); if (/manifest[^/]*\.json$/.test(f)) r.type('application/manifest+json'); if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/'); } }));
+app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (r, f) => { r.set('Cache-Control', f.endsWith('.html') ? 'no-store' : /[\\/]gorilla[\\/]media[\\/]v[345][\\/]/.test(f) ? 'public, max-age=2592000, immutable' : /[\\/]madness[\\/](art|fonts)[\\/]/.test(f) ? 'public, max-age=604800' : 'no-cache'); if (/manifest[^/]*\.json$/.test(f)) r.type('application/manifest+json'); if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/'); if (/[\\/]training[\\/][^\\/]+\.pdf$/.test(f)) { r.type('application/pdf'); r.set('Content-Disposition', 'inline'); } } }));
 const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /gorilla (memory only, last 100)
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });
 app.get('/gorilla/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: gorillaLogN, entries: gorillaLog }); });

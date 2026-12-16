@@ -17,6 +17,7 @@ const GAMES = [
   { id: 'madness', name: 'Mitsubishi Madness', tag: 'Five-reel video slot with bonus wheels, boosts and jackpots.', players: '1 player · slot', play: '/madness' },
   { id: 'gorilla', name: 'GORILLA', tag: 'Jungle video slot with free spins and a jackpot wheel.', players: '1 player · slot', play: '/gorilla' },
   { id: 'teamquiz', name: 'Team Quiz', tag: 'Live quiz night on the big screen. Everyone answers on their phone, fastest right answers win, leaderboard after every question.', players: 'Up to 150 players · phones', host: '/host/quiz', join: '/quiz/join', badge: 'TEAM GAME', hostLabel: 'Host a quiz', unit: ['quiz live', 'quizzes live'] },
+  { id: 'teamtraining', name: 'Team Training', tag: 'All of our Mitsubishi trim sales guides in one place: 2026 and 2027 Outlander, RVR, Eclipse Cross, Outlander PHEV and Eclipse Sportback.', players: 'Sales team · guides', training: { play: '/casino/training', host: '/host/training' }, badge: 'TRAINING' },
   { id: 'showdown', name: 'Sales Floor Showdown', tag: 'Team sales game show. Lightning and Walk-In rounds, Objection Arena and team scores.', players: 'Sales team · teams', show: 'https://sales-floor-showdown.onrender.com', tv: 'https://sales-floor-showdown.onrender.com/tv' },
 ];
 function renderFloor() {
@@ -24,6 +25,7 @@ function renderFloor() {
   g.innerHTML = GAMES.map((x, i) => {
     const slot = !!x.play; let acts;
     if (slot) acts = '<a class="btn red" href="' + x.play + '">🎰 Play now</a>';
+    else if (x.training) acts = '<a class="btn gold" href="' + (PAGE === 'host' ? x.training.host : x.training.play) + '">📚 Open guides</a>';
     else if (x.show) acts = '<a class="btn gold" href="' + x.show + '" data-ext="' + x.id + '">🏆 ' + (PAGE === 'host' ? 'Open the game' : 'Play Showdown') + '</a>' + (PAGE === 'host' ? '<a class="btn ghost" href="' + x.tv + '" data-ext="tv">📺 TV board</a>' : '');
     else if (PAGE === 'host') acts = '<a class="btn gold" href="' + x.host + '">👑 ' + (x.hostLabel || 'Open a table') + '</a>';
     else acts = '<button class="btn gold" data-join="' + x.id + '">🔢 Join with PIN</button>';

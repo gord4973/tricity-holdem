@@ -1,0 +1,22 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Team Training · Tricity Casino</title><meta name=theme-color content="#0d3322"><link rel=stylesheet href=/casino/casino.css><link rel=stylesheet href=/training/training.css></head><body data-page=training>
+<a class=casinoBack id=back href=/casino/play>‹ Casino</a>
+<header class=thead><div class=osw>Tricity Casino · <span id=side>Player</span></div><h1>📚 Team Training</h1><p>All of our Mitsubishi trim sales guides. Tap a guide to open it.</p></header>
+<main id=guides class=tgrid aria-label="Training guides"></main>
+<footer class=tfoot>Play money only · No real money · For fun</footer>
+<script src=/training/guides.js></script>
+<script>
+(function () {
+  var host = location.pathname.indexOf('/host/') === 0, back = document.getElementById('back');
+  back.href = host ? '/host/casino' : '/casino/play'; back.textContent = host ? '‹ Host floor' : '‹ Casino Player';
+  document.getElementById('side').textContent = host ? 'Host' : 'Player';
+  var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var list = (window.TRAINING_GUIDES || []).slice().sort(function (a, b) { return a.year - b.year; });
+  document.getElementById('guides').innerHTML = list.map(function (g) {
+    var pdf = '/training/' + g.file + '.pdf';
+    return '<article class=gtile data-guide="' + esc(g.file) + '"><a class=gthumb href="' + pdf + '" target=_blank rel=noopener><img src="/training/' + g.file + '-thumb.jpg" alt="' + esc(g.title) + ' cover" decoding=async><span class=gyear>' + g.year + '</span></a>' +
+      '<div class=gmeta><h2>' + esc(g.title) + '</h2><p>PDF · ' + g.pages + ' pages</p></div>' +
+      '<div class=gacts><a class="btn gold" href="' + pdf + '" target=_blank rel=noopener>📖 Open guide</a><a class="btn ghost" href="' + pdf + '" download="' + esc(g.title) + '.pdf">⬇ Download</a></div></article>';
+  }).join('');
+})();
+</script>
+</body></html>
