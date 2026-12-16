@@ -1,0 +1,18 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Team Quiz · Tricity Casino</title><meta name=theme-color content="#0d3322"><link rel=manifest href=/manifest-teamquiz.json?v=__V__><meta name=tq-v content=__V__><link rel=apple-touch-icon sizes=180x180 href=/apple-touch-icon-teamquiz-player.png?v=__V__><link rel=icon type=image/png href=/favicon-teamquiz-player.png?v=__V__><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><link rel=stylesheet href=/quiz/team.css></head><body>
+<a class=casinoBack href=/casino/play>‹ Casino</a>
+<section id=joinS class=center><div class=card style="width:min(440px,94vw);text-align:center">
+<div class=osw style="color:#ffe6a8;font-size:15px">Tricity Casino</div><h1 style="font-size:clamp(34px,10vw,52px)">Team Quiz</h1>
+<p style="color:#ffe6a8cc;margin:6px 0 16px">Enter the game PIN on the big screen, pick a nickname and answer fast. Faster correct answers score more.</p>
+<input id=pin inputmode=numeric maxlength=4 placeholder="Game PIN" autocomplete=off><div style="height:10px"></div>
+<input id=nick maxlength=20 placeholder="Nickname" autocomplete=nickname><div class=err id=jerr></div>
+<button class=btn id=joinBtn style="width:100%">Join</button><button class="btn ghost a2hsBtn" style="width:100%;margin-top:10px;font-size:15px" onclick="TQInstall.open()">📲 Add Team Quiz to Home Screen</button></div></section>
+<section id=waitS class="center hidden" style="text-align:center"><div class=osw style="color:#ffe6a8" id=wTitle></div><h1 style="font-size:clamp(34px,10vw,56px)">You're in!</h1>
+<div class=pill id=wName></div><p style="color:#ffe6a8cc;max-width:340px">See your nickname on the big screen? The quiz starts when the host is ready.</p></section>
+<section id=qS class="pl hidden"><div class=pbar><span>Q <b id=qn></b></span><span id=tleft style="font:700 18px Oswald,sans-serif"></span><span><b id=myScore>0</b> pts</span></div>
+<div class=pq id=pq></div><div class=pgrid id=pgrid></div></section>
+<section id=lockS class="center hidden" style="text-align:center"><div class=big>Answer locked</div><div class=pill id=lockA></div><p style="color:#ffe6a8cc">Waiting for the others…</p></section>
+<section id=resS class="res hidden"><div class=big id=rBig></div><div class=pill id=rGain></div><div id=rAns style="max-width:420px;font-weight:600"></div><div class=pill id=rRank></div><p style="opacity:.8">Watch the big screen for the next question.</p></section>
+<section id=endS class="center hidden" style="text-align:center"><div class=osw style="color:#ffe6a8">Final results</div><h1 style="font-size:clamp(40px,12vw,64px)" id=eRank></h1><div class=pill id=eScore></div><div class=lb id=eTop style="width:min(420px,94vw);margin-top:10px"></div>
+<a class=btn href=/casino/play style="text-decoration:none;margin-top:10px">Back to the casino</a></section>
+<section id=msgS class="center hidden" style="text-align:center"><h1 id=msgT style="font-size:34px"></h1><a class=btn href=/quiz/join style="text-decoration:none">Join another quiz</a></section>
+<script src=/socket.io/socket.io.js></script><script src=/quiz/install.js></script><script src=/quiz/team-play.js></script></body></html>

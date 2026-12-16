@@ -16,6 +16,7 @@ const GAMES = [
   { id: 'blackjack', name: 'Free Bet Blackjack', tag: 'Free doubles and free splits. Blackjack pays 3 to 2, dealer 22 pushes.', players: '1–7 seats · bots', host: '/host/blackjack', join: '/blackjack' },
   { id: 'madness', name: 'Mitsubishi Madness', tag: 'Five-reel video slot with bonus wheels, boosts and jackpots.', players: '1 player · slot', play: '/madness' },
   { id: 'gorilla', name: 'GORILLA', tag: 'Jungle video slot with free spins and a jackpot wheel.', players: '1 player · slot', play: '/gorilla' },
+  { id: 'teamquiz', name: 'Team Quiz', tag: 'Live quiz night on the big screen. Everyone answers on their phone, fastest right answers win, leaderboard after every question.', players: 'Up to 150 players · phones', host: '/host/quiz', join: '/quiz/join', badge: 'TEAM GAME', hostLabel: 'Host a quiz', unit: ['quiz live', 'quizzes live'] },
   { id: 'showdown', name: 'Sales Floor Showdown', tag: 'Team sales game show. Lightning and Walk-In rounds, Objection Arena and team scores.', players: 'Sales team · teams', show: 'https://sales-floor-showdown.onrender.com', tv: 'https://sales-floor-showdown.onrender.com/tv' },
 ];
 function renderFloor() {
@@ -24,10 +25,10 @@ function renderFloor() {
     const slot = !!x.play; let acts;
     if (slot) acts = '<a class="btn red" href="' + x.play + '">🎰 Play now</a>';
     else if (x.show) acts = '<a class="btn gold" href="' + x.show + '" data-ext="' + x.id + '">🏆 ' + (PAGE === 'host' ? 'Open the game' : 'Play Showdown') + '</a>' + (PAGE === 'host' ? '<a class="btn ghost" href="' + x.tv + '" data-ext="tv">📺 TV board</a>' : '');
-    else if (PAGE === 'host') acts = '<a class="btn gold" href="' + x.host + '">👑 Open a table</a>';
+    else if (PAGE === 'host') acts = '<a class="btn gold" href="' + x.host + '">👑 ' + (x.hostLabel || 'Open a table') + '</a>';
     else acts = '<button class="btn gold" data-join="' + x.id + '">🔢 Join with PIN</button>';
     return '<article class="station' + (slot ? ' slot' : '') + (x.show ? ' show' : '') + '" data-game="' + x.id + '" style="animation-delay:' + (i * 0.08) + 's"><div class=in>' +
-      '<div class=art><img src="/casino/art/' + x.id + '.jpg?v=' + V + '" alt="' + esc(x.name) + '" loading=lazy decoding=async><span class=badge>' + (x.show ? 'TRAINING GAME' : slot ? 'SLOT' : 'TABLE') + '</span><span class="badge live hidden"></span></div>' +
+      '<div class=art><img src="/casino/art/' + x.id + '.jpg?v=' + V + '" alt="' + esc(x.name) + '" loading=lazy decoding=async><span class=badge>' + (x.badge || (x.show ? 'TRAINING GAME' : slot ? 'SLOT' : 'TABLE')) + '</span><span class="badge live hidden"></span></div>' +
       '<div class=meta><h3>' + esc(x.name) + '</h3><p>' + esc(x.tag) + '</p><div class=pl>👥 ' + esc(x.players) + '</div></div><div class=acts>' + acts + '</div></div></article>';
   }).join('');
   g.addEventListener('click', e => { const b = e.target.closest('[data-join]'); if (!b) return; const inp = $('pin'); want = b.dataset.join; inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); const gm = GAMES.find(x => x.id === want); $('pinOut').innerHTML = 'Enter the 4-digit PIN from the ' + esc(gm.name) + ' host screen. <a href="' + gm.join + '">Open the ' + esc(gm.name) + ' join screen</a>'; });
@@ -59,7 +60,7 @@ renderExtraSections();
 let want = null;
 async function live() {
   try { const r = await fetch('/api/casino/live', { cache: 'no-store' }); const j = await r.json();
-    document.querySelectorAll('.station').forEach(el => { const n = j[el.dataset.game], b = el.querySelector('.badge.live'); if (!b) return; if (n > 0) { b.textContent = n + (n === 1 ? ' table live' : ' tables live'); b.classList.remove('hidden'); } else b.classList.add('hidden'); });
+    document.querySelectorAll('.station').forEach(el => { const n = j[el.dataset.game], b = el.querySelector('.badge.live'); if (!b) return; if (n > 0) { const u = (GAMES.find(x => x.id === el.dataset.game) || {}).unit || ['table live', 'tables live']; b.textContent = n + ' ' + (n === 1 ? u[0] : u[1]); b.classList.remove('hidden'); } else b.classList.add('hidden'); });
   } catch (e) {}
 }
 

@@ -40,6 +40,8 @@ app.get('/manifest-craps-host.json', sendManifest('manifest-craps-host.json'));
 app.get('/manifest-craps.json', sendManifest('manifest-craps.json'));
 app.get('/manifest-roulette.json', sendManifest('manifest-roulette.json'));
 app.get('/manifest-roulette-host.json', sendManifest('manifest-roulette-host.json'));
+app.get('/manifest-teamquiz.json', sendManifest('manifest-teamquiz.json'));
+app.get('/manifest-teamquiz-host.json', sendManifest('manifest-teamquiz-host.json'));
 app.get('/manifest.json', sendManifest('manifest.json'));
 app.get('/manifest-host.json', sendManifest('manifest-host.json'));
 app.get('/manifest-madness.json', sendManifest('manifest-madness.json'));
@@ -51,6 +53,9 @@ app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
 const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"')); };
 app.get(['/finder', '/finder/'], toolHtml('finder/index.html'));
 app.get(['/finder/trim', '/finder/trim/', '/trim', '/trim/'], toolHtml('finder/trim.html'));
+// Team Quiz (live hosted multiplayer quiz, ported from tricityquiz). Host big screen + player phones, socket namespace /teamquiz. Must come before /quiz/:id.
+app.get(['/host/quiz', '/host/quiz/', '/host/teamquiz'], html('quiz/host.html'));
+app.get(['/quiz/join', '/quiz/join/', '/quiz/j/:pin', '/teamquiz'], html('quiz/play.html'));
 app.get(['/quiz', '/quiz/'], (q, r) => r.redirect(302, '/casino/play#quizzes'));
 app.get('/quiz/:id', (q, r, next) => { if (/.(css|js)$/.test(q.params.id)) return next(); if (!/^[\w-]+$/.test(q.params.id) || !fs.existsSync(path.join(__dirname, 'public/quiz/games', q.params.id + '.json'))) return r.status(404).type('text').send('Quiz not found'); html('quiz/index.html')(q, r); });
 app.get(['/casino', '/casino/'], html('casino/index.html'));
@@ -71,9 +76,10 @@ app.get('/api/casino/pin/:pin', (q, r) => {
   if (rooms[pin]) games.push({ game: 'holdem', name: "Texas Hold'em", url: '/play/j/' + pin });
   if (BJ.has(pin)) games.push({ game: 'blackjack', name: 'Free Bet Blackjack', url: '/blackjack/j/' + pin });
   if (ROULETTE.has(pin)) games.push({ game: 'roulette', name: 'Roulette', url: '/roulette/j/' + pin });
+  if (TEAMQUIZ.has(pin)) games.push({ game: 'teamquiz', name: 'Team Quiz', url: '/quiz/j/' + pin });
   r.json({ ok: 1, games });
 });
-app.get('/api/casino/live', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ craps: CRAPS.health().rooms, holdem: Object.keys(rooms).length, blackjack: BJ.health().rooms, roulette: ROULETTE.health().rooms }); });
+app.get('/api/casino/live', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ craps: CRAPS.health().rooms, holdem: Object.keys(rooms).length, blackjack: BJ.health().rooms, roulette: ROULETTE.health().rooms, teamquiz: TEAMQUIZ.health().rooms }); });
 app.get(['/craps/icons', '/craps/install'], html('craps/icons.html'));
 app.use('/craps/vendor/three', express.static(path.join(__dirname, 'node_modules/three'), { maxAge: '7d' }));
 const madLog = []; let madLogN = 0; // client diagnostics from /madness (memory only, last 100)
@@ -383,5 +389,6 @@ io.on('connection', s => {
 });
 const BJ = require('./bj/server')({ io, pwOk });
 const CRAPS = require('./craps/server')({ io, pwOk });
-const ROULETTE = require('./roulette/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
+const ROULETTE = require('./roulette/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || TEAMQUIZ.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
+const TEAMQUIZ = require('./quiz/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || ROULETTE.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
 srv.listen(process.env.PORT || 3460, () => console.log('holdem on', process.env.PORT || 3460));

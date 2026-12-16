@@ -1,0 +1,32 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Team Quiz · Host · Tricity Casino</title><meta name=theme-color content="#0d3322"><link rel=manifest href=/manifest-teamquiz-host.json?v=__V__><meta name=tq-v content=__V__><link rel=apple-touch-icon sizes=180x180 href=/apple-touch-icon-teamquiz-host.png?v=__V__><link rel=icon type=image/png href=/favicon-teamquiz-host.png?v=__V__><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><link rel=stylesheet href=/quiz/team.css></head><body>
+<a class=casinoBack href=/host/casino>‹ Casino</a>
+<section id=login class=center><div class="card" style="width:min(560px,94vw);text-align:center">
+<div class=osw style="color:#ffe6a8;font-size:15px">Tricity Casino · Host</div><h1 style="font-size:clamp(34px,8vw,54px)">Team Quiz</h1>
+<p style="color:#ffe6a8cc;margin:6px 0 16px">Live quiz night: everyone answers on their phone, fastest correct answers score the most. Up to 150 players.</p>
+<input id=pw type=password inputmode=numeric autocomplete=current-password placeholder="Host PIN"><div class=err id=lerr></div>
+<div id=resumeBox class=hidden style="margin-bottom:10px"><button class="btn ghost" id=resumeBtn style="width:100%">Resume quiz <span id=resumePin></span></button></div>
+<button class=btn id=unlock style="width:100%">Choose a quiz</button><button class="btn ghost a2hsBtn" style="width:100%;margin-top:10px;font-size:15px" onclick="TQInstall.open()">📲 Add host icon to Home Screen</button>
+<div id=pick class=hidden><div class=osw style="margin-top:18px;color:#ffe6a8">Pick a quiz</div><div id=quizList></div><button class=btn id=create style="width:100%;margin-top:14px" disabled>Open the lobby</button></div>
+</div></section>
+<section id=lobby class="center hidden"><div class=hbar><span id=lt>Team Quiz</span><span>Players <b id=pc>0</b>/150</span></div>
+<h1 style="font-size:clamp(28px,4.4vw,60px)" id=ltitle></h1>
+<div class=joinbox><div style="text-align:center"><div class=osw style="color:#ffe6a8">Join at</div><div class=url id=url></div><div class=osw style="margin:10px 0 2px;color:#ffe6a8">Game PIN</div><div class=bigpin id=pin></div></div><img id=qr alt="QR code"></div>
+<div id=plist><span style="opacity:.6;cursor:default">Waiting for players…</span></div>
+<div class=foot><button class="btn ghost" id=endBtn>Close quiz</button><button class=btn id=startBtn disabled>Start quiz</button></div>
+<div style="color:#ffe6a8aa;font-size:14px">Tap a name to remove it.</div></section>
+<section id=qs class="stage hidden"><div class=hbar><span>Question <b id=qn></b></span><span>PIN <b class=pinS></b></span></div>
+<div class=qtext id=qtext></div>
+<div class=mid><div class=timer><svg viewBox="0 0 100 100"><circle cx=50 cy=50 r=44 fill="#000a" stroke="#ffffff22" stroke-width=9 /><circle id=tarc cx=50 cy=50 r=44 fill=none stroke="#ffd75a" stroke-width=9 stroke-linecap=round stroke-dasharray=276.5 stroke-dashoffset=0 /></svg><b id=tnum>20</b></div>
+<img id=qimg class=qimg alt=""><div class=cnt><span id=acnt>0</span><small>answers</small><button class="btn ghost" id=skipBtn style="margin-top:12px;font-size:14px;padding:9px 14px">Skip timer</button></div></div>
+<div class=agrid id=agrid></div></section>
+<section id=rv class="stage hidden"><div class=hbar><span>Question <b id=rqn></b></span><span>PIN <b class=pinS></b></span></div>
+<div class=qtext id=rtext></div><div class=dist id=dist></div><div class=agrid id=ragrid></div>
+<div class=foot><button class=btn id=lbBtn>Leaderboard</button></div></section>
+<section id=lbs class="stage hidden"><div class=hbar><span>Leaderboard</span><span id=lbq></span></div>
+<h1 style="text-align:center;font-size:clamp(34px,5vw,70px)">Leaderboard</h1><div class=lb id=lb></div>
+<div class=foot><button class=btn id=nextBtn>Next question</button></div></section>
+<section id=fin class="stage hidden"><div class=hbar><span id=ftitle></span><span>Final results</span></div>
+<h1 style="text-align:center;font-size:clamp(36px,6vw,84px)">Champions</h1><div class=podium id=podium></div>
+<div class=lb id=rest style="margin-top:2vh"></div>
+<div class=foot><button class="btn ghost" id=newBtn>New quiz</button></div></section>
+<script src=/socket.io/socket.io.js></script><script src=/quiz/install.js></script><script src=/quiz/team-host.js></script></body></html>

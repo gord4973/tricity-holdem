@@ -31,7 +31,7 @@ test('every game route still loads, with a way back to the casino on start scree
 });
 test('casino manifests: names, ids, start urls, scopes that do not swallow other apps', async () => {
   const all = {};
-  for (const f of ['manifest-casino.json', 'manifest-casino-host.json', 'manifest.json', 'manifest-host.json', 'manifest-craps.json', 'manifest-craps-host.json', 'manifest-bj.json', 'manifest-bj-host.json', 'manifest-madness.json', 'manifest-gorilla.json', 'manifest-roulette.json', 'manifest-roulette-host.json']) {
+  for (const f of ['manifest-casino.json', 'manifest-casino-host.json', 'manifest.json', 'manifest-host.json', 'manifest-craps.json', 'manifest-craps-host.json', 'manifest-bj.json', 'manifest-bj-host.json', 'manifest-madness.json', 'manifest-gorilla.json', 'manifest-roulette.json', 'manifest-roulette-host.json', 'manifest-teamquiz.json', 'manifest-teamquiz-host.json']) {
     const r = await get('/' + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-type'), /manifest\+json/); all[f] = await r.json(); }
   const P = all['manifest-casino.json'], H = all['manifest-casino-host.json'];
   assert.equal(P.name, 'Casino Player'); assert.equal(H.name, 'Casino Host'); assert.notEqual(P.id, H.id);
@@ -43,7 +43,7 @@ test('casino manifests: names, ids, start urls, scopes that do not swallow other
   for (const m of [P, H]) for (const i of m.icons) { assert.match(i.src, /\?v=abc1234567$/); const r = await get(i.src); assert.equal(r.status, 200, i.src); assert.equal(r.headers.get('content-type'), 'image/png'); }
 });
 test('icons, favicons and art are served', async () => {
-  for (const p of ['/icon-casino-player-512.png', '/icon-casino-host-512.png', '/apple-touch-icon-casino-player.png', '/apple-touch-icon-casino-host.png', '/favicon-casino-player.png', '/favicon-casino-host.png', '/casino/art/entrance-wide.jpg', '/casino/art/entrance-tall.jpg', '/casino/art/floor.jpg', ...['craps', 'roulette', 'holdem', 'blackjack', 'madness', 'gorilla', 'showdown'].map(g => '/casino/art/' + g + '.jpg')]) {
+  for (const p of ['/icon-casino-player-512.png', '/icon-casino-host-512.png', '/apple-touch-icon-casino-player.png', '/apple-touch-icon-casino-host.png', '/favicon-casino-player.png', '/favicon-casino-host.png', '/casino/art/entrance-wide.jpg', '/casino/art/entrance-tall.jpg', '/casino/art/floor.jpg', ...['craps', 'roulette', 'holdem', 'blackjack', 'madness', 'gorilla', 'showdown', 'teamquiz'].map(g => '/casino/art/' + g + '.jpg'), '/icon-teamquiz-host-512.png', '/icon-teamquiz-player-512.png', '/apple-touch-icon-teamquiz-host.png', '/favicon-teamquiz-player.png']) {
     const r = await get(p); assert.equal(r.status, 200, p); }
 });
 test('PIN join routes to the right game', async () => {
