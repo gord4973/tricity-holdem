@@ -54,6 +54,7 @@ const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0');
 app.get(['/finder', '/finder/'], toolHtml('finder/index.html'));
 app.get(['/finder/trim', '/finder/trim/', '/trim', '/trim/'], toolHtml('finder/trim.html'));
 // Team Quiz (live hosted multiplayer quiz, ported from tricityquiz). Host big screen + player phones, socket namespace /teamquiz. Must come before /quiz/:id.
+app.get(['/host/quiz/build', '/host/quiz/build/'], html('quiz/build.html'));
 app.get(['/host/quiz', '/host/quiz/', '/host/teamquiz'], html('quiz/host.html'));
 app.get(['/quiz/join', '/quiz/join/', '/quiz/j/:pin', '/teamquiz'], html('quiz/play.html'));
 app.get(['/quiz', '/quiz/'], (q, r) => r.redirect(302, '/casino/play#quizzes'));

@@ -5,8 +5,8 @@
 <p style="color:#ffe6a8cc;margin:6px 0 16px">Live quiz night: everyone answers on their phone, fastest correct answers score the most. Up to 150 players.</p>
 <input id=pw type=password inputmode=numeric autocomplete=current-password placeholder="Host PIN"><div class=err id=lerr></div>
 <div id=resumeBox class=hidden style="margin-bottom:10px"><button class="btn ghost" id=resumeBtn style="width:100%">Resume quiz <span id=resumePin></span></button></div>
-<button class=btn id=unlock style="width:100%">Choose a quiz</button><button class="btn ghost a2hsBtn" style="width:100%;margin-top:10px;font-size:15px" onclick="TQInstall.open()">📲 Add host icon to Home Screen</button>
-<div id=pick class=hidden><div class=osw style="margin-top:18px;color:#ffe6a8">Pick a quiz</div><div id=quizList></div><button class=btn id=create style="width:100%;margin-top:14px" disabled>Open the lobby</button></div>
+<button class=btn id=unlock style="width:100%">Choose a quiz</button><a class="btn ghost buildBtn" href=/host/quiz/build style="display:block;margin-top:10px;font-size:17px;text-decoration:none">🛠️ Build a quiz</a><button class="btn ghost a2hsBtn" style="width:100%;margin-top:10px;font-size:15px" onclick="TQInstall.open()">📲 Add host icon to Home Screen</button>
+<div id=pick class=hidden><div class=osw style="margin-top:18px;color:#ffe6a8">Pick a quiz</div><div id=quizList></div><button class=btn id=create style="width:100%;margin-top:14px" disabled>Open the lobby</button><a class="btn ghost buildBtn" href=/host/quiz/build style="display:block;margin-top:10px;font-size:16px;text-decoration:none">🛠️ Build a new quiz</a></div>
 </div></section>
 <section id=lobby class="center hidden"><div class=hbar><span id=lt>Team Quiz</span><span>Players <b id=pc>0</b>/150</span></div>
 <h1 style="font-size:clamp(28px,4.4vw,60px)" id=ltitle></h1>
