@@ -1,0 +1,337 @@
+{
+ "id": "rvr-2027-training",
+ "updated": 0,
+ "title": "2027 RVR Sales Guide Quiz",
+ "questions": [
+  {
+   "text": "What type of vehicle is the 2027 RVR, and how many seats does it have?",
+   "answers": [
+    "Hatchback, 5 seats",
+    "Midsize SUV, 5 seats",
+    "Compact SUV, 7 seats",
+    "Subcompact SUV, 5 seats"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What engine do the 2027 RVR ES trims have?",
+   "answers": [
+    "1.5L, 152 hp",
+    "2.4L, 168 hp and 167 lb-ft",
+    "2.0L, 148 hp and 145 lb-ft",
+    "1.5L turbo, 174 hp"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What engine do the SE and up have?",
+   "answers": [
+    "2.4L, 168 hp and 167 lb-ft",
+    "2.0L, 148 hp and 145 lb-ft",
+    "2.5L, 181 hp",
+    "1.5L turbo, 152 hp"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which transmission comes on every 2027 RVR trim?",
+   "answers": [
+    "Dual-clutch automatic",
+    "CVT",
+    "6-speed manual",
+    "8-speed automatic"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which 2027 RVR trim is front-wheel drive?",
+   "answers": [
+    "ES AWC",
+    "SEL",
+    "ES FWD",
+    "SE"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "On how many of the six 2027 RVR trims is All-Wheel Control (AWC) standard?",
+   "answers": [
+    "All 6",
+    "5 of 6",
+    "4 of 6",
+    "3 of 6"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "What are the RVR AWC drive modes?",
+   "answers": [
+    "Eco, Normal, Tarmac, Gravel, Snow and Mud",
+    "NORMAL, SNOW and GRAVEL",
+    "Auto and Sport",
+    "2WD, 4WD AUTO and 4WD LOCK"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What is the combined fuel consumption of the ES FWD?",
+   "answers": [
+    "9.4 L/100 km",
+    "10.2 L/100 km",
+    "8.8 L/100 km",
+    "7.6 L/100 km"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What is the combined fuel consumption of the 2.4L (SE and up)?",
+   "answers": [
+    "9.4 L/100 km",
+    "8.8 L/100 km",
+    "10.5 L/100 km",
+    "8.1 L/100 km"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "How much cargo space is behind the rear seats?",
+   "answers": [
+    "872 L",
+    "614 L",
+    "362 L",
+    "663 L"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "How much cargo space is there with the rear seats folded?",
+   "answers": [
+    "1,875 L",
+    "1,572 L",
+    "1,402 L (1,382 L on NOIR and GT)",
+    "1,290 L"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What is the powertrain limited warranty on the 2027 RVR?",
+   "answers": [
+    "10 yr/160,000 km",
+    "10 yr/unlimited km",
+    "5 yr/100,000 km",
+    "7 yr/120,000 km"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "How many trims does the 2027 RVR have, and what are they?",
+   "answers": [
+    "7: ES to GT NOIR",
+    "6: ES FWD, ES AWC, SE, SEL, NOIR, GT",
+    "5: ES FWD, ES AWC, SE, NOIR, GT",
+    "4: ES, SE, NOIR, GT"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "What is the starting MSRP of the 2027 RVR ES FWD?",
+   "answers": [
+    "$27,278",
+    "$24,998",
+    "$27,998",
+    "$25,278"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What is the MSRP of the ES AWC?",
+   "answers": [
+    "$27,278",
+    "$31,998",
+    "$29,778",
+    "$25,278"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "How much more does the ES AWC cost than the ES FWD?",
+   "answers": [
+    "$2,500",
+    "$2,000",
+    "$2,220",
+    "$1,500"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "What is the MSRP of the SE AWC?",
+   "answers": [
+    "$29,778",
+    "$31,998",
+    "$33,498",
+    "$27,278"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "What is the MSRP of the GT AWC?",
+   "answers": [
+    "$35,898",
+    "$36,898",
+    "$33,498",
+    "$35,958"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What wheels come on the ES FWD?",
+   "answers": [
+    "17-in alloys",
+    "16-in alloys",
+    "18-in alloys",
+    "16-in steel wheels with wheel covers"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "How many airbags does the ES FWD have?",
+   "answers": [
+    "8",
+    "7, including the driver's knee airbag",
+    "6",
+    "11"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which display comes on the ES FWD?",
+   "answers": [
+    "Digital driver display",
+    "12.3-in Smartphone Link Display",
+    "10.8-in Head-Up Display",
+    "8-in Smartphone Link Display Audio with Android Auto and Apple CarPlay"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What does the ES AWC add over the ES FWD?",
+   "answers": [
+    "Blind Spot Warning",
+    "All-Wheel Control (AWC)",
+    "The 2.4L engine",
+    "Push-button start"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the SE add over the ES AWC?",
+   "answers": [
+    "Panoramic sunroof",
+    "The 2.4L engine, Blind Spot Warning and Rear Cross Traffic Alert",
+    "Leather-appointed seats",
+    "Forward Collision Mitigation"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which convenience features does the SE add?",
+   "answers": [
+    "FAST-Key keyless entry with push-button start, and a heated steering wheel",
+    "Hands-free power liftgate",
+    "Wireless charger",
+    "Remote engine starter"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the SEL add over the SE?",
+   "answers": [
+    "Leather-appointed seats",
+    "Remote engine starter",
+    "18-in alloy wheels, black roof rails and microsuede/synthetic leather seats",
+    "Panoramic sunroof"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Which mirrors does the SEL add?",
+   "answers": [
+    "Heated, power-folding mirrors with turn signals",
+    "Reverse auto-tilt mirrors",
+    "Auto-dimming side mirrors",
+    "Chrome mirrors"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "What does the NOIR add over the SEL?",
+   "answers": [
+    "Blacked-out styling and a panoramic fixed glass sunroof",
+    "Forward Collision Mitigation",
+    "Leather-appointed seats",
+    "Remote engine starter"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which trim is the only one with Forward Collision Mitigation and Lane Departure Warning?",
+   "answers": [
+    "NOIR",
+    "SEL",
+    "GT",
+    "SE"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the GT add?",
+   "answers": [
+    "NOIR blackout styling",
+    "Black 18-in alloys",
+    "Leather-appointed seats, a 6-way power driver's seat and a remote engine starter",
+    "The 2.0L engine"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "How much more does the NOIR cost than the SEL?",
+   "answers": [
+    "$1,000",
+    "$2,460",
+    "$2,220",
+    "$1,500"
+   ],
+   "correct": 3,
+   "image": ""
+  }
+ ]
+}

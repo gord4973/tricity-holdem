@@ -1,0 +1,337 @@
+{
+ "id": "outlander-2027-training",
+ "updated": 0,
+ "title": "2027 Outlander Sales Guide Quiz",
+ "questions": [
+  {
+   "text": "What engine and hybrid system does every 2027 Outlander have?",
+   "answers": [
+    "2.0L 4-cylinder with an 8-speed automatic",
+    "1.5L plug-in hybrid",
+    "2.4L 4-cylinder with a CVT",
+    "1.5L turbo 4-cyl with a 48V belt starter-generator (Auto Stop & Go) and CVT"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "How much horsepower and torque does the 2027 Outlander make?",
+   "answers": [
+    "181 hp and 244 lb-ft",
+    "152 hp and 184 lb-ft",
+    "174 hp and 206 lb-ft",
+    "168 hp and 167 lb-ft"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Which all-wheel drive system is standard on every 2027 Outlander trim?",
+   "answers": [
+    "S-AWC",
+    "AWC",
+    "It is front-wheel drive",
+    "4WD LOCK"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "What are the 2027 Outlander S-AWC drive modes?",
+   "answers": [
+    "Eco, Normal and Sport",
+    "Eco, Normal, Tarmac, Gravel, Snow and Mud",
+    "NORMAL, SNOW and GRAVEL",
+    "2WD, 4WD AUTO and 4WD LOCK"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "How many seats does the 2027 Outlander have?",
+   "answers": [
+    "5",
+    "8",
+    "7 (5+2)",
+    "6"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "How much can the 2027 Outlander tow?",
+   "answers": [
+    "680 kg (1,500 lb)",
+    "907 kg (2,000 lb)",
+    "1,588 kg (3,500 lb)",
+    "2,268 kg (5,000 lb)"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which towing aid is standard on every 2027 Outlander trim?",
+   "answers": [
+    "Tow/Haul mode",
+    "Trailer brake controller",
+    "Trailer sway camera",
+    "Trailer Stability Assist"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What is the 2027 Outlander's combined fuel consumption?",
+   "answers": [
+    "9.4 L/100 km",
+    "7.8 L/100 km",
+    "8.7 L/100 km",
+    "8.1 L/100 km"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "How much cargo space is behind the third row?",
+   "answers": [
+    "362 L",
+    "614 L",
+    "1,875 L",
+    "872 L"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "How much cargo space is behind the second row?",
+   "answers": [
+    "1,402 L",
+    "872 L",
+    "362 L",
+    "614 L"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "What is the maximum cargo space (ES) of the 2027 Outlander?",
+   "answers": [
+    "1,402 L",
+    "1,572 L",
+    "1,875 L",
+    "2,050 L"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What is the New Vehicle Limited Warranty on the 2027 Outlander?",
+   "answers": [
+    "5 yr/100,000 km",
+    "10 yr/160,000 km",
+    "3 yr/60,000 km",
+    "7 yr/120,000 km"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "How many trims does the 2027 Outlander have, and what are they?",
+   "answers": [
+    "5: ES, SE, SEL, GT, GT NOIR",
+    "7: ES, SE, LE, SEL, GT, GT PREMIUM, GT NOIR",
+    "6: ES, SE, LE, SEL, GT, GT NOIR",
+    "4: ES, SE, NOIR, GT"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "What is the starting MSRP of the 2027 Outlander ES?",
+   "answers": [
+    "$37,998",
+    "$35,998",
+    "$40,148",
+    "$37,398"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "What is the MSRP of the 2027 Outlander SE?",
+   "answers": [
+    "$40,148",
+    "$45,948",
+    "$43,248",
+    "$37,398"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "What is the MSRP of the 2027 Outlander GT NOIR?",
+   "answers": [
+    "$51,998",
+    "$50,998",
+    "$49,648",
+    "$48,648"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "How much more does the SE cost than the ES?",
+   "answers": [
+    "$2,750",
+    "$3,100",
+    "$3,500",
+    "$2,500"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "How many airbags does the 2027 Outlander ES have?",
+   "answers": [
+    "8",
+    "10",
+    "7",
+    "11"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Which audio system is standard on the 2027 Outlander ES?",
+   "answers": [
+    "Yamaha Ultimate sound, 12 speakers",
+    "4 speakers",
+    "6 speakers",
+    "Yamaha Premium sound, 8 speakers"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Which display comes standard on the ES?",
+   "answers": [
+    "10.8-in Head-Up Display",
+    "12.3-in Smartphone Link Display Audio with wireless Apple CarPlay and Android Auto",
+    "8-in Smartphone Link Display",
+    "12.3-in digital driver display"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the SE add over the ES?",
+   "answers": [
+    "10.8-in Head-Up Display",
+    "Adaptive Cruise Control",
+    "Embedded navigation",
+    "Power panoramic sunroof and hands-free power liftgate"
+   ],
+   "correct": 3,
+   "image": ""
+  },
+  {
+   "text": "Which comfort feature does the SE add?",
+   "answers": [
+    "Heated 2nd-row seats",
+    "Heated steering wheel and 3-zone automatic climate",
+    "Ventilated front seats",
+    "Semi-aniline leather seats"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the LE add over the SE?",
+   "answers": [
+    "20-in two-tone alloys and ventilated seats",
+    "Adaptive Cruise Control, embedded navigation and Mitsubishi Connect",
+    "Paddle shifters",
+    "10.8-in Head-Up Display"
+   ],
+   "correct": 1,
+   "image": ""
+  },
+  {
+   "text": "Which camera system does the LE add?",
+   "answers": [
+    "Multi View Camera System (MVCS) with Moving Object Detection",
+    "Digital rearview mirror",
+    "Front parking camera",
+    "Rearview camera"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the SEL add over the LE?",
+   "answers": [
+    "Yamaha Ultimate 12-speaker sound",
+    "Semi-aniline leather seats",
+    "20-in two-tone alloys, leather-appointed seats and ventilated front seats",
+    "Multi View Camera System"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "Which tech feature does the SEL add?",
+   "answers": [
+    "12.3-in digital driver display and auto-dimming mirror with HomeLink",
+    "10.8-in Head-Up Display",
+    "Embedded navigation",
+    "Wireless charger"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which of these does the GT add over the SEL?",
+   "answers": [
+    "10.8-in Head-Up Display and Yamaha Ultimate sound, 12 speakers",
+    "Power panoramic sunroof",
+    "Embedded navigation",
+    "Microsuede seats"
+   ],
+   "correct": 0,
+   "image": ""
+  },
+  {
+   "text": "Which driver-assist features does the GT add?",
+   "answers": [
+    "Blind Spot Warning and Rear Cross Traffic Alert",
+    "Forward Collision Mitigation",
+    "Lane Departure Prevention, Lane Keep Assist and Active Blind Spot Assist",
+    "Rear parking sensors"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What does the GT PREMIUM add over the GT?",
+   "answers": [
+    "10.8-in Head-Up Display",
+    "Yamaha Ultimate 12-speaker sound",
+    "Semi-aniline leather-appointed seats with brown stitch accents, and a frameless digital rearview mirror with HomeLink",
+    "Blacked-out styling"
+   ],
+   "correct": 2,
+   "image": ""
+  },
+  {
+   "text": "What styling sets the GT NOIR apart?",
+   "answers": [
+    "Two-tone white roof",
+    "Body-colour lower bumper garnish and side sills",
+    "Chrome grille",
+    "20-in black-painted alloys and a black-painted Dynamic Shield"
+   ],
+   "correct": 3,
+   "image": ""
+  }
+ ]
+}

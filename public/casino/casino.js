@@ -46,6 +46,8 @@ const SALES_QUIZZES = [
   { id: 'mitsubishi-2027', name: 'Mitsubishi 2027 Lineup Challenge', tag: '30 questions on the 2027 Mitsubishi lineup.', href: '/quiz/mitsubishi-2027', icon: '🏁' },
   { id: 'outlander-2026-training', name: '2026 Outlander Sales Guide Quiz', tag: '30 questions from the 2026 Outlander sales guide.', href: '/quiz/outlander-2026-training', icon: '📘' },
   { id: 'outlander-phev-training', name: '2026 Outlander PHEV Sales Guide Quiz', tag: '30 questions from the 2026 Outlander PHEV sales guide.', href: '/quiz/outlander-phev-training', icon: '🔌' },
+  { id: 'outlander-2027-training', name: '2027 Outlander Sales Guide Quiz', tag: '30 questions from the 2027 Outlander sales guide.', href: '/quiz/outlander-2027-training', icon: '🚙' },
+  { id: 'rvr-2027-training', name: '2027 RVR Sales Guide Quiz', tag: '30 questions from the 2027 RVR sales guide.', href: '/quiz/rvr-2027-training', icon: '🚗' },
   { id: 'eclipse-sportback-2027-training', name: '2027 Eclipse Sportback Sales Guide Quiz', tag: '30 questions from the 2027 Eclipse Sportback sales guide.', href: '/quiz/eclipse-sportback-2027-training', icon: '⚡' },
   { id: 'eclipse-cross-2026-training', name: '2026 Eclipse Cross Sales Guide Quiz', tag: '30 questions from the 2026 Eclipse Cross sales guide.', href: '/quiz/eclipse-cross-2026-training', icon: '🚙' },
   { id: 'zelda-ultimate-fan', name: 'Legend of Zelda Ultimate Fan Quiz', tag: '30 questions for true Zelda fans.', href: '/quiz/zelda-ultimate-fan', icon: '🗡️' },
