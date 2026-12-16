@@ -19,7 +19,7 @@ test('finder and trim tool are served on the casino domain, no-store, versioned,
 });
 test('solo quizzes: pages, data, 404 for unknown ids, /quiz redirects to the section', async () => {
   const ids = fs.readdirSync(path.join(__dirname, '../public/quiz/games')).map(f => f.replace(/\.json$/, ''));
-  assert.equal(ids.length, 8); assert.ok(ids.includes('eclipse-cross-2026-training') && ids.includes('outlander-2027-training') && ids.includes('rvr-2027-training'));
+  assert.equal(ids.length, 9); assert.ok(ids.includes('eclipse-cross-2026-training') && ids.includes('outlander-2027-training') && ids.includes('rvr-2027-training') && ids.includes('rvr-2026-training'));
   for (const id of ids) {
     const r = await get('/quiz/' + id); assert.equal(r.status, 200, id); assert.match(r.headers.get('cache-control'), /no-store/);
     assert.ok((await r.text()).includes('/quiz/quiz.js?v=abc1234567')); assert.equal((await get('/quiz/quiz.js')).status, 200); assert.equal((await get('/quiz/quiz.css')).status, 200);
