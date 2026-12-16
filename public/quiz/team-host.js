@@ -46,3 +46,10 @@ s.on('end', e => { clearInterval(ticker); localStorage.removeItem('teamQuizHostP
   $('podium').innerHTML = ord.filter(i => t[i]).map(i => '<div class="pod p' + (i + 1) + '"><div class=nm>' + esc(t[i].name) + '</div><div class=blk>' + (i + 1) + '<small>' + t[i].score.toLocaleString() + ' pts</small></div></div>').join('');
   $('rest').innerHTML = t.slice(3).map(p => '<div class=row><span>' + p.rank + '. ' + esc(p.name) + '</span><span>' + p.score.toLocaleString() + '</span></div>').join(''); show('fin'); });
 s.on('hostgone', () => { localStorage.removeItem('teamQuizHostPin'); });
+
+// End quiz while in progress (question, reveal, leaderboard): confirm, then finish with standings so far.
+document.querySelectorAll('.endQ').forEach(b => b.onclick = () => { $('endModal').classList.remove('hidden'); $('keepBtn').focus(); });
+$('keepBtn').onclick = () => $('endModal').classList.add('hidden');
+$('endModal').onclick = e => { if (e.target === $('endModal')) $('endModal').classList.add('hidden'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('endModal').classList.add('hidden'); });
+$('endNowBtn').onclick = () => { $('endNowBtn').disabled = true; s.emit('host:finish', {}, r => { $('endNowBtn').disabled = false; $('endModal').classList.add('hidden'); if (r && r.error) alert('Could not end the quiz: ' + r.error); }); };

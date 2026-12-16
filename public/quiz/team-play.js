@@ -22,7 +22,7 @@ function answer(c) { if (navigator.vibrate) navigator.vibrate(30); s.emit('answe
 s.on('locked', () => { $('lockA').textContent = 'Answer in'; show('lockS'); });
 s.on('result', r => { clearInterval(ticker); $('myScore').textContent = r.score.toLocaleString(); $('resS').className = 'res ' + (r.correct ? 'good' : 'bad'); $('rBig').textContent = r.correct ? 'Correct!' : 'Not this time';
   $('rGain').textContent = '+' + r.gained + ' pts · ' + r.score.toLocaleString() + ' total'; $('rAns').textContent = r.correct ? '' : 'Answer: ' + r.answer; $('rRank').textContent = 'You are #' + r.rank; show('resS'); beep(r.correct); });
-s.on('end', e => { clearInterval(ticker); sessionStorage.removeItem('teamQuizMe'); const mine = me && e.all.find(x => x.name === me.name);
+s.on('end', e => { /* keep the rejoin token so a reload still shows the final results */ clearInterval(ticker); const mine = me && e.all.find(x => x.name === me.name);
   $('eRank').textContent = mine ? (mine.rank === 1 ? '1st place!' : '#' + mine.rank + ' of ' + e.all.length) : 'Quiz over'; $('eScore').textContent = mine ? mine.score.toLocaleString() + ' pts' : '';
   $('eTop').innerHTML = e.top.map(p => '<div class=row style="font-size:20px;padding:10px 14px"><span>' + p.rank + '. ' + esc(p.name) + '</span><span>' + p.score.toLocaleString() + '</span></div>').join(''); show('endS'); });
 s.on('hostgone', () => { sessionStorage.removeItem('teamQuizMe'); if (!$('endS').classList.contains('hidden')) return; $('msgT').textContent = 'The host closed the quiz'; show('msgS'); });

@@ -37,12 +37,15 @@ module.exports = function attach({ io, pwOk, pinTaken }) {
     s.on('host:create', (o = {}, cb) => { if (!pwOk(o.pw)) return err(cb, 'Wrong host PIN'); const g = games().find(x => x.id === o.gameId); if (!g) return err(cb, 'Quiz not found');
       const pin = newPin(); const R = rooms[pin] = { pin, game: g, hostSid: s.id, players: {}, qi: -1, state: 'lobby', created: Date.now(), lastActive: Date.now() };
       s.join(pin); s.data.hostPin = pin; ok(cb, { pin, title: g.title, n: g.questions.length }); });
-    s.on('host:resume', (o = {}, cb) => { const R = rooms[o.pin]; if (!pwOk(o.pw) || !R) return err(cb, 'Game not found'); clearTimeout(R.gone); R.hostSid = s.id; s.join(R.pin); s.data.hostPin = R.pin;
+    s.on('host:resume', (o = {}, cb) => { const R = rooms[o.pin]; if (!pwOk(o.pw) || !R || R.state === 'end') return err(cb, 'Game not found'); clearTimeout(R.gone); R.hostSid = s.id; s.join(R.pin); s.data.hostPin = R.pin;
       ok(cb, { pin: R.pin, title: R.game.title, n: R.game.questions.length, state: R.state, qi: R.qi }); s.emit('players', names(R)); sync(R, s); });
     const H = fn => (o, cb) => { const R = rooms[s.data.hostPin]; if (!R || R.hostSid !== s.id) return err(typeof o === 'function' ? o : cb, 'Not the host'); fn(R); ok(typeof o === 'function' ? o : cb); };
     s.on('host:next', H(next));
     s.on('host:skip', H(endQ));
     s.on('host:end', H(R => { clearTimeout(R.timer); nsp.to(R.pin).emit('hostgone'); delete rooms[R.pin]; }));
+    // End quiz while it's in progress: stop the timer and show the final standings so far to the host and every player. The room stays for late reloads but can no longer be resumed.
+    s.on('host:finish', H(R => { if (R.state === 'end') return; clearTimeout(R.timer); R.state = 'end'; R.endedEarly = true; R.final = board(R); R.lastActive = Date.now();
+      setTimeout(() => { if (rooms[R.pin] === R) delete rooms[R.pin]; }, 30 * 60000).unref(); nsp.to(R.pin).emit('end', { top: R.final.slice(0, 5), all: R.final, endedEarly: true }); }));
     s.on('host:kick', (o = {}, cb) => { const R = rooms[s.data.hostPin]; if (!R || R.hostSid !== s.id) return err(cb, 'Not the host'); const e = Object.entries(R.players).find(([, p]) => p.name === o.name); if (!e) return err(cb, 'No such player');
       if (e[1].sid) nsp.to(e[1].sid).emit('kicked'); delete R.players[e[0]]; toHost(R, 'players', names(R)); ok(cb); });
     s.on('join', (o = {}, cb) => { const R = rooms[String(o.pin || '').trim()]; if (!R) return err(cb, 'Game not found. Check the PIN on the big screen.');

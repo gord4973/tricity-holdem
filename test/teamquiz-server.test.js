@@ -72,3 +72,47 @@ test('scoring formula', () => {
   const pts = require('../quiz/server')({ io: { of: () => ({ on() {} }) }, pwOk: () => false }).pts;
   assert.equal(pts(0), 100); assert.equal(pts(10000), 55); assert.equal(pts(20000), 10); assert.equal(pts(99999), 10);
 });
+
+async function setup(title) {
+  const h = sock(); const c = await emit(h, 'host:create', { pw: PIN, gameId: GAME.id });
+  const ps = [sock(), sock(), sock()]; const names = ['Ann', 'Bob', 'Cy'];
+  const toks = []; for (let i = 0; i < 3; i++) toks.push((await emit(ps[i], 'join', { pin: c.pin, name: names[i] })).token);
+  const q0 = once(h, 'question'); await emit(h, 'host:next'); await q0;
+  return { h, c, ps, toks };
+}
+test('end quiz mid-question: only the host can, timer stops, podium from scores so far, players get final results', async () => {
+  const { h, c, ps, toks } = await setup();
+  const right = GAME.questions[0].correct;
+  await emit(ps[0], 'answer', right); await emit(ps[1], 'answer', right);
+  const stranger = sock();
+  assert.equal((await emit(stranger, 'host:finish', {})).error, 'Not the host');
+  assert.equal((await emit(ps[2], 'host:finish', {})).error, 'Not the host');
+  const he = once(h, 'end'), pe = ps.map(p => once(p, 'end'));
+  let revealed = false; h.once('reveal', () => { revealed = true; });
+  assert.ok((await emit(h, 'host:finish', {})).ok);
+  const e = await he; assert.equal(e.endedEarly, true); assert.equal(e.all.length, 3);
+  assert.deepEqual(e.top.slice(0, 2).map(x => x.name).sort(), ['Ann', 'Bob']); assert.equal(e.top[2].name, 'Cy'); assert.equal(e.top[2].score, 0); assert.ok(e.top[0].score > 0);
+  for (const x of await Promise.all(pe)) assert.deepEqual(x.all.map(r => [r.name, r.rank]), e.all.map(r => [r.name, r.rank]));
+  await new Promise(r => setTimeout(r, 4500)); assert.equal(revealed, false, 'timer stopped, no late reveal');
+  assert.equal((await emit(ps[2], 'answer', right)).error, 'locked');
+  assert.equal((await emit(h, 'host:resume', { pw: PIN, pin: c.pin })).error, 'Game not found', 'ended quiz cannot be resumed');
+  assert.match((await emit(sock(), 'join', { pin: c.pin, name: 'Zed' })).error, /already started/);
+});
+
+test('end quiz during the leaderboard (after reveal): final standings shown, player reloading gets the end screen', async () => {
+  const { h, c, ps, toks } = await setup();
+  const right = GAME.questions[0].correct;
+  const ja = { token: toks[0] };
+  const rv = once(h, 'reveal');
+  await emit(ps[0], 'answer', right); await emit(ps[1], 'answer', (right + 1) % 4); await emit(ps[2], 'answer', right);
+  await rv; // host would now be on the reveal or leaderboard screen
+  const pe = ps.map(p => once(p, 'end'));
+  assert.ok((await emit(h, 'host:finish', {})).ok);
+  const es = await Promise.all(pe);
+  assert.equal(es[0].all.length, 3); assert.equal(es[0].top.find(x => x.name === 'Bob').score, 0);
+  assert.ok((await emit(h, 'host:finish', {})).ok, 'ending twice is harmless');
+  // a player phone that reloads after the end is shown the final results, not the question
+  const rl = sock(); const endAgain = once(rl, 'end'); const rr = await emit(rl, 'join', { pin: c.pin, token: ja.token }); assert.equal(rr.rejoined, 1);
+  assert.equal((await endAgain).all.length, 3);
+  assert.equal((await emit(h, 'host:resume', { pw: PIN, pin: c.pin })).error, 'Game not found');
+});
