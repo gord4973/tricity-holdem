@@ -21,6 +21,7 @@
     <a class=pill href=/stage target=_blank>Stage</a>
     <a class=pill href=/host/dj>DJ</a>
     <button class="pill icon muteBtn" type=button>🔊</button>
+    <label class=pill style="gap:8px"><input id=scoringToggle type=checkbox style="width:auto"> Scoring</label>
   </div>
   <div id=btBanner class="banner hidden">Bluetooth or high-latency input detected. For iPad Pro, a wired mic through a USB-C audio interface stays in time with the track.</div>
   <div class=kgrid>
@@ -36,6 +37,19 @@
         <button type=button data-preset=mute>Mute All</button>
       </div>
       <div id=roster></div>
+      <div id=scorePane class=hidden>
+        <h3 style="margin-top:12px">LEADERBOARD</h3>
+        <div id=liveScore class=banner>Live pitch —</div>
+        <div class=stars id=hostStars>
+          <button type=button data-star=1>1</button><button type=button data-star=2>2</button><button type=button data-star=3>3</button><button type=button data-star=4>4</button><button type=button data-star=5>5</button>
+        </div>
+        <div class=fader><span>Pitch</span><input id=pitchScore type=range min=0 max=100 value=80><b id=pitchV>80</b></div>
+        <button type=button class=gold id=awardBtn style="width:100%">Award score</button>
+        <div id=lastAward style="margin-top:8px;font:15px system-ui"></div>
+        <div class=lb id=hostBoard></div>
+        <button type=button id=endNight style="width:100%;margin-top:8px">End night · standings</button>
+        <div id=finalStand class="hidden"></div>
+      </div>
     </section>
     <section class=pane>
       <div id=nowTitle style="font:900 28px 'Playfair Display',serif;color:#fff3c4">Pick a song</div>

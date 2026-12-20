@@ -28,6 +28,16 @@
       <div id=songs></div>
       <div id=mine style="margin-top:8px;opacity:.85"></div>
     </div>
+    <div class="card hidden" id=scoreCard style="margin-top:12px">
+      <h3 style="margin-top:0">Club leaderboard</h3>
+      <div id=myScore style="font:700 18px Oswald,sans-serif;color:#ffe6a8"></div>
+      <div id=guestAward style="margin:8px 0;font:15px system-ui"></div>
+      <div class=stars id=guestStars>
+        <button type=button data-star=1>1 ★</button><button type=button data-star=2>2 ★</button><button type=button data-star=3>3 ★</button><button type=button data-star=4>4 ★</button><button type=button data-star=5>5 ★</button>
+      </div>
+      <div class=lb id=guestBoard></div>
+      <div id=guestFinal class=hidden></div>
+    </div>
   </div>
 </div>
 <script src=/socket.io/socket.io.js></script>

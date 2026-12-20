@@ -4,6 +4,7 @@ const crypto = require('crypto'), fs = require('fs'), path = require('path');
 const { openStore } = require('./persist');
 const Demo = require('./demo');
 const Library = require('./library');
+const Score = require('./score');
 
 const MAX_GUESTS = 100;
 
@@ -20,10 +21,14 @@ module.exports = function attach({ app, io, pwOk }) {
     playing: false, playhead: 0, playheadAt: 0,
     song: null, // library item currently loaded
     mixer: { instrumental: 0.9, guide: 0.7, backing: 0.45, guideLatched: true, rescue: false, key: 0, tempo: 0 },
-    settings: { mode: 'easy', songLimit: 2, autoApprove: true, filler: true, lyricsOffset: 0 },
+    settings: { mode: 'easy', songLimit: 2, autoApprove: true, filler: true, lyricsOffset: 0, scoring: false },
     ticker: 'Welcome to TriCity Club · Karaokee',
     nextUp: '',
     singPreset: 'lyrics',
+    perf: null, // open scoring window for the current singer
+    lastAward: null,
+    ended: false,
+    final: null,
   };
 
   const ready = (async () => {
@@ -36,8 +41,8 @@ module.exports = function attach({ app, io, pwOk }) {
 
   function snapshot() {
     const guests = {};
-    for (const [id, g] of Object.entries(state.guests)) guests[id] = { id: g.id, name: g.name, token: g.token, singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel };
-    return { pin: state.pin, created: state.created, guests, queue: state.queue, rotation: state.rotation, now: state.now, song: state.song, mixer: state.mixer, settings: state.settings, ticker: state.ticker, nextUp: state.nextUp, singPreset: state.singPreset };
+    for (const [id, g] of Object.entries(state.guests)) guests[id] = { id: g.id, name: g.name, token: g.token, singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0 };
+    return { pin: state.pin, created: state.created, guests, queue: state.queue, rotation: state.rotation, now: state.now, song: state.song, mixer: state.mixer, settings: state.settings, ticker: state.ticker, nextUp: state.nextUp, singPreset: state.singPreset, perf: state.perf, lastAward: state.lastAward, ended: state.ended, final: state.final };
   }
   function restore(s) {
     state.pin = s.pin; state.created = s.created || Date.now();
@@ -47,6 +52,7 @@ module.exports = function attach({ app, io, pwOk }) {
     state.song = s.song || null; state.mixer = { ...state.mixer, ...(s.mixer || {}) };
     state.settings = { ...state.settings, ...(s.settings || {}) };
     state.ticker = s.ticker || state.ticker; state.nextUp = s.nextUp || ''; state.singPreset = s.singPreset || 'lyrics';
+    state.perf = s.perf || null; state.lastAward = s.lastAward || null; state.ended = !!s.ended; state.final = s.final || null;
     state.playing = false; state.playhead = 0;
   }
   function persist() {
@@ -54,7 +60,8 @@ module.exports = function attach({ app, io, pwOk }) {
     saveTimer = setTimeout(() => { if (store) store.save(snapshot()).catch(e => console.error('club save', e.message)); }, 200);
   }
   function newPin() { let p; do p = String(crypto.randomInt(1000, 9999)); while (p === state.pin); return p; }
-  function publicGuest(g) { return { id: g.id, name: g.name, connected: !!(g.sid && nsp.sockets.get(g.sid)), singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel }; }
+  function publicGuest(g) { return { id: g.id, name: g.name, connected: !!(g.sid && nsp.sockets.get(g.sid)), singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0 }; }
+  function leaderboard() { return Score.board(state.guests); }
   function view() {
     const guests = Object.values(state.guests).map(publicGuest);
     return {
@@ -65,7 +72,15 @@ module.exports = function attach({ app, io, pwOk }) {
       ticker: state.ticker, nextUp: state.nextUp || nextName(), singPreset: state.singPreset,
       webrtc: !!(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN),
       youtube: !!process.env.YOUTUBE_API_KEY, replicate: !!process.env.REPLICATE_API_TOKEN,
-    };
+      scoring: !!state.settings.scoring, leaderboard: state.settings.scoring ? leaderboard() : [],
+      top: state.settings.scoring ? leaderboard().slice(0, 5) : [],
+      perf: state.settings.scoring ? publicPerf() : null, lastAward: state.settings.scoring ? state.lastAward : null,
+      ended: !!state.ended, final: state.ended ? (state.final || leaderboard()) : null,
+    }; }
+  function publicPerf() {
+    if (!state.perf) return null;
+    const votes = Object.values(state.perf.votes || {});
+    return { open: !!state.perf.open, singerId: state.perf.singerId, name: state.perf.name, song: state.perf.song, pitch: state.perf.pitch, livePitch: state.perf.livePitch, votes: votes.length, hostStars: state.perf.hostStars || null };
   }
   function nextName() {
     const up = state.queue.find(q => q.status === 'approved' || q.status === 'queued');
@@ -143,8 +158,15 @@ module.exports = function attach({ app, io, pwOk }) {
       state.queue = next;
     });
     H('host:queue:remove', o => { state.queue = state.queue.filter(q => q.id !== o.id); });
-    H('host:next', () => { advance(); });
-    H('host:skip', () => { if (state.now) state.now.status = 'skipped'; advance(); });
+    H('host:next', () => { if (state.settings.scoring && state.now && state.perf && state.perf.open) awardCurrent(); advance(); });
+    H('host:skip', () => { if (state.now) state.now.status = 'skipped'; state.perf = null; advance(); });
+    H('host:score:open', () => { openScoring(); });
+    H('host:pitch', o => { if (!state.settings.scoring) throw new Error('Scoring is off'); openScoring(); state.perf.pitch = Math.max(0, Math.min(100, Math.round(+o.score || 0))); });
+    H('host:live', o => { if (!state.settings.scoring || !state.perf) return; state.perf.livePitch = Math.max(0, Math.min(100, Math.round(+o.score || 0))); });
+    H('host:vote', o => { vote('host', o.stars); });
+    H('host:award', () => { awardCurrent(); });
+    H('host:finish', () => { if (state.settings.scoring && state.perf && state.perf.open) awardCurrent(); state.ended = true; state.playing = false; state.final = leaderboard(); });
+    H('host:newNight', () => { state.ended = false; state.final = null; state.lastAward = null; state.perf = null; for (const g of Object.values(state.guests)) g.score = 0; });
     H('host:guest:singalong', o => {
       const g = state.guests[o.id]; if (!g) throw new Error('Guest not found');
       g.singalong = !!o.on;
@@ -198,7 +220,7 @@ module.exports = function attach({ app, io, pwOk }) {
       if (Object.keys(state.guests).length >= MAX_GUESTS) return err(cb, 'This room is full (100 guests)');
       if (Object.values(state.guests).some(g => g.name.toLowerCase() === name.toLowerCase())) return err(cb, 'That nickname is taken — try another, or reopen the page you joined with');
       const id = 'g' + crypto.randomBytes(4).toString('hex');
-      state.guests[id] = { id, name, token: tok(), sid: s.id, singalong: false, level: 0, admitted: true, keyShift: 0, guideLevel: 0.7 };
+      state.guests[id] = { id, name, token: tok(), sid: s.id, singalong: false, level: 0, admitted: true, keyShift: 0, guideLevel: 0.7, score: 0, joined: Date.now() };
       s.data.guestId = id;
       if (!state.rotation.includes(id)) state.rotation.push(id);
       ok(cb, { token: state.guests[id].token, id, name, state: view() });
@@ -215,13 +237,45 @@ module.exports = function attach({ app, io, pwOk }) {
       } catch (e) { err(cb, e.message); }
     });
     s.on('guest:level', (o = {}) => { const g = guestOf(s); if (g) { g.level = clamp01(o.level); nsp.emit('levels', { id: g.id, level: g.level }); } });
-    s.on('stage:watch', (o = {}, cb) => { s.join('stage'); ok(cb, { state: view() }); });
+    s.on('guest:vote', (o = {}, cb) => {
+      const g = guestOf(s); if (!g) return err(cb, 'Join the room first');
+      try { vote(g.id, o.stars); ok(cb); broadcast(); } catch (e) { err(cb, e.message); }
+    });
+    s.on('stage:watch', (o = {}, cb) => { s.join('stage'); const v = view(); s.emit('state', v); ok(cb, { state: v }); });
     s.on('disconnect', () => {
       if (state.hostSid === s.id) state.hostSid = null;
       const g = guestOf(s); if (g) { g.sid = null; g.level = 0; broadcast(); }
     });
   });
 
+  function openScoring() {
+    if (!state.settings.scoring) throw new Error('Scoring is off');
+    if (!state.now || !state.now.guestId) throw new Error('No singer on stage');
+    if (state.perf && state.perf.open && state.perf.queueId === state.now.id) return;
+    state.perf = { open: true, queueId: state.now.id, singerId: state.now.guestId, name: state.now.name, song: state.now.song && state.now.song.title, pitch: null, livePitch: null, votes: {}, hostStars: null };
+    state.ended = false;
+  }
+  function vote(voterId, stars) {
+    if (!state.settings.scoring) throw new Error('Scoring is off');
+    if (!state.perf || !state.perf.open) openScoring();
+    const n = Math.round(+stars);
+    if (!(n >= 1 && n <= 5)) throw new Error('Vote 1 to 5 stars');
+    if (voterId !== 'host' && voterId === state.perf.singerId) throw new Error('Singers do not vote on their own song');
+    state.perf.votes[voterId] = n;
+    if (voterId === 'host') state.perf.hostStars = n;
+  }
+  function awardCurrent() {
+    if (!state.settings.scoring) throw new Error('Scoring is off');
+    if (!state.perf || !state.perf.open) throw new Error('No performance is open for scoring');
+    const g = state.guests[state.perf.singerId];
+    if (!g) throw new Error('Singer not found');
+    const votes = Object.values(state.perf.votes || {});
+    const gained = Score.performancePoints({ pitch: state.perf.pitch, votes });
+    g.score = (g.score || 0) + gained;
+    const row = leaderboard().find(r => r.id === g.id) || { rank: leaderboard().length, score: g.score };
+    state.lastAward = { id: g.id, name: g.name, song: state.perf.song, gained, score: g.score, rank: row.rank, pitch: state.perf.pitch, votes: votes.length, badge: row.badge };
+    state.perf.open = false;
+  }
   function addRequest(g, song, approve) {
     if (!song || !song.title) throw new Error('Pick a song');
     const item = { id: 'q' + crypto.randomBytes(3).toString('hex'), guestId: g.guestId || g.id || null, name: g.name, song: sanitizeSong(song), status: approve ? 'approved' : 'pending', at: Date.now() };
@@ -278,6 +332,7 @@ module.exports = function attach({ app, io, pwOk }) {
     if (o.autoApprove != null) s.autoApprove = !!o.autoApprove;
     if (o.filler != null) s.filler = !!o.filler;
     if (o.lyricsOffset != null) s.lyricsOffset = Math.max(-2000, Math.min(2000, Math.round(+o.lyricsOffset || 0)));
+    if (o.scoring != null) s.scoring = !!o.scoring;
     return s;
   }
 

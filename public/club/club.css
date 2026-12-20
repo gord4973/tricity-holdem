@@ -135,3 +135,12 @@ body.dj{background:#09080f}
 .pads button{min-height:42px;padding:6px}
 @media (max-width:900px){.decks{grid-template-columns:1fr}}
 .eqrow{display:grid;grid-template-columns:36px 1fr;gap:6px;align-items:center;margin:4px 0}
+.lb .row{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:12px;background:linear-gradient(90deg,#000b,#0007);border:1px solid #ffd75a66;font:700 16px Oswald,sans-serif;margin:6px 0}
+.lb .row:nth-child(1){border-color:#ffd75a;background:linear-gradient(90deg,#6b5310cc,#000a)}
+.lb .row.me{outline:2px solid #3de0ff}
+.podium{display:flex;align-items:flex-end;justify-content:center;gap:10px;margin-top:10px}
+.pod{flex:1;text-align:center}.pod .blk{margin-top:6px;border-radius:12px 12px 0 0;background:linear-gradient(#ffe27a,#c58a12);color:#2a1600;font-weight:700;padding:10px 4px}
+.pod.p1 .blk{min-height:84px}.pod.p2 .blk{min-height:64px}.pod.p3 .blk{min-height:48px}
+.stars{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#stageBoard{position:absolute;right:18px;top:70px;width:min(340px,34vw);z-index:4}
+#stageScore{position:absolute;left:18px;top:70px;z-index:4;font:700 22px Oswald,sans-serif;color:#ffe6a8}

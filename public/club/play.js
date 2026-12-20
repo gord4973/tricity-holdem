@@ -38,6 +38,20 @@ function render() {
   $('rtc').textContent = st.webrtc ? 'Cloudflare Realtime is configured. In-room guests stay on lyrics unless the host opens singalong.' : 'In-room synced lyrics + local audio. Live cloud audio badge: fallback until CLOUDFLARE_APP_ID and CLOUDFLARE_APP_TOKEN are set.';
   const mine = (st.queue || []).filter(q => q.guestId === me && !['done', 'rejected', 'skipped'].includes(q.status));
   $('mine').textContent = mine.length ? ('Your requests: ' + mine.map(q => q.song.title + ' (' + q.status + ')').join(', ')) : 'No songs requested yet.';
+  const scoring = !!st.scoring;
+  $('scoreCard').classList.toggle('hidden', !scoring);
+  if (scoring) {
+    const row = (st.leaderboard || []).find(p => p.id === me);
+    $('myScore').textContent = row ? ((row.badge || '') + ' You are #' + row.rank + ' · ' + Number(row.score).toLocaleString() + ' pts') : 'Scoring is on';
+    $('guestBoard').innerHTML = (st.leaderboard || []).map(p => '<div class="row' + (p.id === me ? ' me' : '') + '"><span>' + (p.badge || '') + ' ' + p.rank + '. ' + esc(p.name) + '</span><span>' + Number(p.score || 0).toLocaleString() + '</span></div>').join('') || '<div class=row>No scores yet</div>';
+    const singing = st.now && st.now.guestId === me;
+    $('guestStars').classList.toggle('hidden', singing || !(st.perf && st.perf.open) || !!st.ended);
+    if (st.lastAward) $('guestAward').textContent = st.lastAward.name + ' earned +' + st.lastAward.gained + ' pts · now #' + st.lastAward.rank;
+    if (st.ended && st.final) {
+      $('guestFinal').classList.remove('hidden');
+      $('guestFinal').innerHTML = '<h3>Final standings</h3>' + st.final.map(p => '<div class="row' + (p.id === me ? ' me' : '') + '"><span>' + (p.badge || '') + ' ' + p.rank + '. ' + esc(p.name) + '</span><span>' + Number(p.score || 0).toLocaleString() + ' pts</span></div>').join('');
+    } else $('guestFinal').classList.add('hidden');
+  }
   paint();
 }
 function paint() {
@@ -55,6 +69,11 @@ $('joinGo').onclick = join;
 $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\D/g, '').slice(0, 4); });
 $('lat').oninput = () => { offset = +$('lat').value; $('latV').textContent = offset; };
 $('listen').onchange = () => { $('rtc').textContent = $('listen').checked ? 'Remote listen is on. Keep the phone away from the host speakers.' : 'Speaker muted for in-room lyrics.'; };
+$('guestStars').onclick = async e => {
+  const b = e.target.closest('[data-star]'); if (!b) return;
+  const r = await emit('guest:vote', { stars: +b.dataset.star });
+  $('guestAward').textContent = r.error || ('Vote sent: ' + b.dataset.star + ' stars');
+};
 $('songs').onclick = async e => {
   const b = e.target.closest('[data-song]'); if (!b) return;
   const song = catalog.find(s => s.id === b.dataset.song); if (!song) return;

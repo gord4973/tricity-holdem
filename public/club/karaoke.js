@@ -58,6 +58,7 @@ function render() {
     '</div>'
   ).join('') || '<div style="opacity:.6">Waiting for guests</div>';
   if (st.song) $('nowTitle').textContent = (st.now ? st.now.name + ' · ' : '') + st.song.title;
+  renderScore();
   const stems = !st.song || st.song.stems !== false;
   $('stemBadge').textContent = stems ? 'STEMS · KEY CONTROL' : 'NO STEM / KEY CONTROL';
   $('noStem').classList.toggle('hidden', stems);
@@ -65,6 +66,24 @@ function render() {
   paintLyrics();
 }
 
+function boardHtml(rows, me) {
+  return (rows || []).map(p => '<div class="row' + (p.id === me ? ' me' : '') + '"><span>' + (p.badge || '') + ' ' + p.rank + '. ' + esc(p.name) + '</span><span>' + Number(p.score || 0).toLocaleString() + '</span></div>').join('') || '<div class=row>No scores yet</div>';
+}
+function renderScore() {
+  const on = !!(st && st.scoring);
+  $('scorePane').classList.toggle('hidden', !on);
+  $('scoringToggle').checked = on;
+  if (!on) return;
+  $('hostBoard').innerHTML = boardHtml(st.leaderboard);
+  const live = st.perf && st.perf.livePitch != null ? st.perf.livePitch : null;
+  $('liveScore').textContent = live == null ? 'Live pitch —' : ('Live pitch ' + live);
+  if (st.lastAward) $('lastAward').textContent = st.lastAward.name + ' +' + st.lastAward.gained + ' pts · ' + Number(st.lastAward.score).toLocaleString() + ' total · #' + st.lastAward.rank;
+  if (st.ended && st.final) {
+    const t = st.final, ord = [1, 0, 2];
+    $('finalStand').classList.remove('hidden');
+    $('finalStand').innerHTML = '<div class=podium>' + ord.filter(i => t[i]).map(i => '<div class="pod p' + (i + 1) + '"><div class=nm>' + esc(t[i].name) + '</div><div class=blk>' + (i + 1) + '<small>' + Number(t[i].score).toLocaleString() + ' pts</small></div></div>').join('') + '</div>' + boardHtml(t.slice(3));
+  } else $('finalStand').classList.add('hidden');
+}
 function paintLyrics() {
   const t = engine.playhead() + ((st && st.settings && st.settings.lyricsOffset) || 0) / 1000;
   const L = lineAt(lrc, t);
@@ -219,6 +238,11 @@ async function importFiles(fileList) {
 $('loginGo').onclick = login;
 $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
 if (pw) { $('pw').value = pw; }
+$('scoringToggle').onchange = () => emit('host:settings', { scoring: $('scoringToggle').checked });
+$('pitchScore').oninput = () => { $('pitchV').textContent = $('pitchScore').value; };
+$('hostStars').onclick = e => { const b = e.target.closest('[data-star]'); if (b) emit('host:vote', { stars: +b.dataset.star }); };
+$('awardBtn').onclick = async () => { await emit('host:pitch', { score: +$('pitchScore').value }); const r = await emit('host:award', {}); if (r.error) toast(r.error); };
+$('endNight').onclick = () => emit('host:finish', {});
 $('easyBtn').onclick = () => setMode('easy');
 $('proBtn').onclick = () => setMode('pro');
 $('playBtn').onclick = play;
@@ -299,6 +323,7 @@ sock.on('connect', () => { if (pw && sessionStorage.getItem('clubPw') && $('app'
 setInterval(() => {
   paintLyrics();
   if ($('micMeter')) $('micMeter').style.width = Math.round(engine.micLevel() * 100) + '%';
+  if (st && st.scoring && st.playing && engine.micLevel() > 0.02 && Date.now() - (renderScore.liveAt || 0) > 800) { renderScore.liveAt = Date.now(); emit('host:live', { score: Math.round(Math.min(100, engine.micLevel() * 140)) }); }
   if (engine.playing && engine.duration && engine.playhead() >= engine.duration - 0.05) { pause(); if (mode === 'easy') nextSinger(); }
 }, 120);
 

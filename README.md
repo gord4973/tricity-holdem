@@ -56,5 +56,6 @@ Luxury nightclub host and guest platform. Casino and Hold'em routes are unchange
 - Entrance: `/club` (or `/` in club mode). Host door `/host/club`, guest door `/club/play`.
 - Host lobby (host PIN): Karaokee `/host/karaoke` and host-only DJ Mixer `/host/dj`.
 - Guests: `/club/play` or `/k/<PIN>`. Stage lyrics: `/stage`.
-- Optional env: `HOST_PIN`, `DATABASE_URL`, `CLOUDFLARE_APP_ID`, `CLOUDFLARE_APP_TOKEN`, `REPLICATE_API_TOKEN`, `YOUTUBE_API_KEY`.
-- Session, queue, and singer key memory persist to Postgres when `DATABASE_URL` is set, otherwise `data/club-state.json`.
+- Optional env: `HOST_PIN`, `CLOUDFLARE_APP_ID`, `CLOUDFLARE_APP_TOKEN`, `REPLICATE_API_TOKEN`, `YOUTUBE_API_KEY`. `DATABASE_URL` is optional and not required on the free plan.
+- The `tricity-club` Render service uses `plan: free`. Session, queue, scores, and singer key memory persist to `data/club-state.json`, or to memory if the disk is not writable. Postgres is used only when `DATABASE_URL` is already set.
+- Karaokee scoring is off until the host turns on **Scoring**. Points use the same 10–100 band and leaderboard order as Tricity Casino Team Quiz. Pitch score and 1–5 star crowd votes combine into one award after each song. The host studio, stage display, and guest phones show the live top 5, and **End night** shows the podium and full standings.
