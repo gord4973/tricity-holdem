@@ -1,0 +1,19 @@
+Karaokee real studio test songs (4)
+===================================
+Each folder has:
+  instrumental.mp3  full band without the lead vocal (backing vocals, where present, kept low)
+  vocals.mp3        isolated real lead vocal, same length and sample-aligned with instrumental.mp3
+  lyrics.lrc        line-synced lyrics in the LRC format Karaokee reads (public/club/lrc.js)
+
+Source: Cambridge-MT "Mixing Secrets" Free Multitrack Download Library (cambridge-mt.com).
+License: free for educational / non-commercial use only; commercial use needs the copyright holders' permission.
+
+Wiring into gord4973/tricity-holdem (Karaokee):
+  - Copy each folder to public/club/songs/<id>/ so express.static serves
+    /club/songs/<id>/instrumental.mp3, /club/songs/<id>/vocals.mp3, /club/songs/<id>/lyrics.lrc
+  - Add to the catalog built in club/server.js (currently catalog = Demo.ensureDemo()):
+    { id, title, artist, key, bpm, duration, duet:false, stems:true, source:'studio',
+      instrumental:'/club/songs/<id>/instrumental.mp3', guide:'/club/songs/<id>/vocals.mp3', lrc:'/club/songs/<id>/lyrics.lrc' }
+  - The player already loads instrumental + guide together (karaoke.js loadSong -> engine.loadStems)
+    and decodeAudioData handles MP3, so no new playback engine is needed.
+  - /club/demo/:song/:file only serves the generated demo WAVs, so do not put these under data/ (gitignored).

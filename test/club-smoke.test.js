@@ -64,8 +64,38 @@ test('casino root and club routes', async () => {
   assert.equal((await get('/club/art/club-entrance-wide.jpg')).status, 200);
   assert.equal((await get('/club/art/club-entrance-tall.jpg')).status, 200);
   const cat = await (await get('/api/club/catalog')).json();
-  assert.ok(cat.songs.length >= 3);
+  assert.ok(cat.songs.length >= 509, 'catalog should include studio, Top 500, and demo songs');
+  assert.equal(cat.songs[0].id, 'south-of-the-water');
+  assert.equal(cat.songs[0].source, 'studio');
+  assert.equal(cat.songs[0].stems, true);
+  assert.equal(cat.songs[3].id, 'over-the-top');
+  assert.equal(cat.songs.filter(s => s.source === 'drive-catalog').length, 500);
+  assert.equal(cat.songs.filter(s => s.source === 'demo').length, 5);
   assert.equal((await get(cat.songs[0].guide)).status, 200);
+  for (const id of ['south-of-the-water', 'milk-cow-blues', 'im-alright', 'over-the-top']) {
+    for (const file of ['instrumental.mp3', 'vocals.mp3', 'lyrics.lrc']) {
+      const r = await get('/club/songs/' + id + '/' + file);
+      assert.equal(r.status, 200, '/club/songs/' + id + '/' + file);
+    }
+    const lrc = await (await get('/club/songs/' + id + '/lyrics.lrc')).text();
+    assert.match(lrc, /\[\d{2}:\d{2}\.\d{2}\]/);
+  }
+  const journey = await (await get('/api/club/catalog?q=journey&genre=Classic%20Rock')).json();
+  assert.ok(journey.songs.length >= 1);
+  assert.ok(journey.songs.every(s => /journey/i.test(s.artist + s.title) && s.genre === 'Classic Rock'));
+  const top = cat.songs.find(s => s.id === 'na-001-dont-stop-believin');
+  assert.equal(top.artist, 'Journey');
+  assert.equal(top.youtubeQuery.includes('karaoke'), true);
+  const yt = await (await get('/api/club/youtube-search?q=' + encodeURIComponent(top.youtubeQuery))).json();
+  assert.equal(yt.ok, 1, yt.error);
+  assert.ok(yt.best && /^[\w-]{11}$/.test(yt.best), 'youtube-search should resolve a video id');
+  assert.ok((yt.results || []).length >= 1);
+  const driveDenied = await get('/api/club/drive-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(driveDenied.status, 401);
+  const drive = await (await get('/api/club/drive-sync', { method: 'POST', headers: { 'x-host-pin': PIN, 'Content-Type': 'application/json' }, body: '{}' })).json();
+  assert.equal(drive.ok, 1);
+  assert.equal(drive.folderId, '1bDYLrU2vQ7sBy1zT284Uu1xCdUb_fak9');
+  if (drive.private) assert.match(drive.note, /Anyone with the link can view/);
   const rtc = await (await get('/api/club/rtc/status')).json();
   assert.equal(rtc.fallback, true);
 });
@@ -162,6 +192,8 @@ test('guest song requests stay pending until the host approves or declines', asy
     const pendingReq = await new Promise(res => guest.emit('guest:request', { song: auth.catalog[0] }, res));
     assert.equal(pendingReq.ok, 1, pendingReq.error);
     assert.equal(pendingReq.item.status, 'pending');
+    assert.equal(pendingReq.item.song.artist, auth.catalog[0].artist);
+    assert.equal(pendingReq.item.song.source, 'studio');
     const afterRequest = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'pending-check' }, () => {}); });
     assert.ok(afterRequest.queue.some(q => q.id === pendingReq.item.id && q.status === 'pending'));
     assert.ok(!afterRequest.queue.some(q => q.id === pendingReq.item.id && (q.status === 'approved' || q.status === 'queued' || q.status === 'playing')));
@@ -173,8 +205,16 @@ test('guest song requests stay pending until the host approves or declines', asy
     assert.equal(hostAdd.ok, 1, hostAdd.error);
     const afterHostAdd = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'host-add' }, () => {}); });
     assert.ok(afterHostAdd.queue.some(q => q.name === 'Host' && q.status === 'approved'));
-    const declined = await new Promise(res => guest.emit('guest:request', { song: auth.catalog[2] || auth.catalog[0] }, res));
+    const topSong = auth.catalog.find(s => s.source === 'drive-catalog');
+    const declined = await new Promise(res => guest.emit('guest:request', { song: topSong }, res));
+    assert.equal(declined.ok, 1, declined.error);
     assert.equal(declined.item.status, 'pending');
+    assert.equal(declined.item.song.artist, topSong.artist);
+    assert.equal(declined.item.song.genre, topSong.genre);
+    assert.equal(declined.item.song.decade, topSong.decade);
+    assert.equal(declined.item.song.youtubeQuery, topSong.youtubeQuery);
+    assert.equal(declined.item.song.crowdPleaser, !!topSong.crowdPleaser);
+    assert.equal(declined.item.song.source, 'drive-catalog');
     const reject = await new Promise(res => host.emit('host:queue:reject', { id: declined.item.id }, res));
     assert.equal(reject.ok, 1, reject.error);
     const afterReject = await new Promise(res => { guest.once('state', res); host.emit('host:ticker', { text: 'reject-check' }, () => {}); });

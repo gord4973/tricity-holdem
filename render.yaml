@@ -29,3 +29,7 @@ services:
         sync: false
       - key: YOUTUBE_API_KEY
         sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        value: 1bDYLrU2vQ7sBy1zT284Uu1xCdUb_fak9
+      - key: GOOGLE_DRIVE_API_KEY
+        sync: false

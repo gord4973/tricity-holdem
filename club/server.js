@@ -5,13 +5,15 @@ const { openStore } = require('./persist');
 const Demo = require('./demo');
 const Library = require('./library');
 const Score = require('./score');
+const Catalog = require('./catalog');
+const Drive = require('./drive');
 
 const MAX_GUESTS = 100;
 
 module.exports = function attach({ app, io, pwOk }) {
   const nsp = io.of('/club');
   const tok = () => crypto.randomBytes(16).toString('hex');
-  let store = null, catalog = [], saveTimer = null;
+  let store = null, catalog = [], driveSongs = [], libraryMeta = null, saveTimer = null;
   const state = {
     pin: null, hostSid: null, created: 0,
     guests: {}, // id -> { id, name, token, sid, singalong, level, admitted, keyShift, guideLevel, micStatus }
@@ -32,11 +34,12 @@ module.exports = function attach({ app, io, pwOk }) {
   };
 
   const ready = (async () => {
-    catalog = Demo.ensureDemo();
+    libraryMeta = Catalog.loadDriveLibrary();
+    catalog = [...Catalog.studioSongs(), ...libraryMeta.songs, ...Demo.ensureDemo()];
     store = await openStore();
     const saved = await store.load();
     if (saved && saved.pin) restore(saved);
-    console.log('club store', store.kind, 'demo songs', catalog.length);
+    console.log('club store', store.kind, 'catalog songs', catalog.length);
   })().catch(e => console.error('club boot failed', e));
 
   function snapshot() {
@@ -105,15 +108,17 @@ module.exports = function attach({ app, io, pwOk }) {
     const err = (cb, e, code) => typeof cb === 'function' && cb(code ? { error: e, code } : { error: e });
     s.emit('hello', { webrtc: !!(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN) });
 
-    s.on('host:auth', (o = {}, cb) => {
+    s.on('host:auth', async (o = {}, cb) => {
       if (!pwOk(String(o.pw || ''))) return err(cb, 'Wrong host PIN');
+      await ready;
       ensureSession();
       state.hostSid = s.id; s.data.host = true;
       ok(cb, { pin: state.pin, state: view(), catalog });
       broadcast();
     });
-    s.on('host:resume', (o = {}, cb) => {
+    s.on('host:resume', async (o = {}, cb) => {
       if (!pwOk(String(o.pw || ''))) return err(cb, 'Wrong host PIN');
+      await ready;
       ensureSession();
       state.hostSid = s.id; s.data.host = true;
       ok(cb, { pin: state.pin, state: view(), catalog });
@@ -132,9 +137,9 @@ module.exports = function attach({ app, io, pwOk }) {
       if (o.tempo != null) m.tempo = Math.max(-25, Math.min(25, Math.round(+o.tempo || 0)));
     });
     H('host:load', o => {
-      const song = o.song || catalog.find(c => c.id === o.id);
+      const song = o.song || findSong(o.id);
       if (!song) throw new Error('Song not found');
-      state.song = song; state.playhead = 0; state.playing = false; state.playheadAt = Date.now();
+      state.song = sanitizeSong(song); state.playhead = 0; state.playing = false; state.playheadAt = Date.now();
       if (state.now && state.now.guestId && state.guests[state.now.guestId]) {
         const g = state.guests[state.now.guestId];
         state.mixer.key = g.keyShift || 0;
@@ -201,6 +206,12 @@ module.exports = function attach({ app, io, pwOk }) {
       } else throw new Error('Unknown preset');
     });
     H('host:level', o => { const g = state.guests[o.id]; if (g) g.level = clamp01(o.level); });
+    H('host:youtube', o => {
+      if (!state.song) throw new Error('No song loaded');
+      const id = Library.youtubeId(o.youtubeId || o.id || o.url || '');
+      if (!id) throw new Error('Paste a YouTube link or pick a search result');
+      state.song = { ...state.song, youtubeId: id, youtubeTitle: o.title ? String(o.title).slice(0, 160) : state.song.youtubeTitle, stems: false };
+    });
 
     s.on('guest:join', (o = {}, cb) => {
       if (!state.pin) return err(cb, 'No karaoke session is open yet');
@@ -311,7 +322,7 @@ module.exports = function attach({ app, io, pwOk }) {
     state.playing = false; state.playhead = 0; state.playheadAt = Date.now();
     if (next) {
       next.status = 'playing';
-      state.song = next.song;
+      state.song = sanitizeSong(next.song);
       const g = next.guestId && state.guests[next.guestId];
       if (g) { state.mixer.key = g.keyShift || 0; if (g.guideLevel != null) state.mixer.guide = g.guideLevel; }
     }
@@ -327,11 +338,30 @@ module.exports = function attach({ app, io, pwOk }) {
     return approved[0];
   }
   function sanitizeSong(song) {
+    const src = catalog.find(c => c.id === song.id) || driveSongs.find(c => c.id === song.id) || {};
+    const merged = { ...src, ...song };
     return {
-      id: String(song.id || '').slice(0, 80), title: String(song.title || 'Untitled').slice(0, 80), artist: String(song.artist || '').slice(0, 80),
-      source: String(song.source || 'demo').slice(0, 20), stems: !!song.stems, youtubeId: song.youtubeId ? String(song.youtubeId).slice(0, 20) : undefined,
-      instrumental: song.instrumental, guide: song.guide, backing: song.backing, lrc: song.lrc, key: song.key, bpm: song.bpm, duet: !!song.duet,
+      id: String(merged.id || '').slice(0, 80),
+      title: String(merged.title || 'Untitled').slice(0, 120),
+      artist: String(merged.artist || '').slice(0, 80),
+      genre: merged.genre ? String(merged.genre).slice(0, 60) : undefined,
+      decade: merged.decade ? String(merged.decade).slice(0, 20) : undefined,
+      source: String(merged.source || 'demo').slice(0, 32),
+      stems: !!merged.stems,
+      youtubeId: merged.youtubeId ? String(merged.youtubeId).slice(0, 20) : undefined,
+      youtubeQuery: merged.youtubeQuery ? String(merged.youtubeQuery).slice(0, 180) : undefined,
+      youtubeTitle: merged.youtubeTitle ? String(merged.youtubeTitle).slice(0, 160) : undefined,
+      driveFileId: merged.driveFileId ? String(merged.driveFileId).slice(0, 128) : undefined,
+      instrumental: merged.instrumental, guide: merged.guide, backing: merged.backing, lrc: merged.lrc, lrcText: merged.lrcText,
+      key: merged.key, bpm: merged.bpm, duration: merged.duration, duet: !!merged.duet,
+      crowdPleaser: !!merged.crowdPleaser, rank: merged.rank,
     };
+  }
+  function rebuildCatalog() {
+    catalog = [...Catalog.studioSongs(), ...driveSongs, ...libraryMeta.songs, ...Demo.ensureDemo()];
+  }
+  function findSong(id) {
+    return catalog.find(c => c.id === id) || driveSongs.find(c => c.id === id) || null;
   }
   function clamp01(v) { v = +v; if (!Number.isFinite(v)) return 0; return Math.max(0, Math.min(1, v)); }
   function clampSettings(o) {
@@ -346,8 +376,21 @@ module.exports = function attach({ app, io, pwOk }) {
   }
 
   // ---- HTTP ----
-  app.get('/api/club/status', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, pin: state.pin, guests: Object.keys(state.guests).length, webrtc: !!(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN), store: store && store.kind, songs: catalog.length }); });
-  app.get('/api/club/catalog', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, songs: catalog }); });
+  app.get('/api/club/status', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, pin: state.pin, guests: Object.keys(state.guests).length, webrtc: !!(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN), store: store && store.kind, songs: catalog.length, driveFolderId: Drive.folderId() }); });
+  app.get('/api/club/catalog', async (q, r) => {
+    await ready; r.set('Cache-Control', 'no-store');
+    const songs = Catalog.filterSongs(catalog, q.query || {});
+    r.json({
+      ok: 1, songs, total: catalog.length, filtered: songs.length,
+      library: libraryMeta ? { driveFolderId: Drive.folderId(), driveFolderUrl: libraryMeta.driveFolderUrl, sheetUrl: libraryMeta.sheetUrl, sheetId: libraryMeta.sheetId, count: libraryMeta.count } : null,
+    });
+  });
+  app.get('/club/songs/:song/:file', (q, r) => {
+    const p = Catalog.studioFile(q.params.song, q.params.file);
+    if (!p) return r.status(404).end();
+    r.set('Cache-Control', 'public, max-age=86400');
+    r.sendFile(p);
+  });
   app.get('/club/demo/:song/:file', async (q, r) => {
     await ready;
     if (q.params.song === 'filler' && q.params.file === 'filler.wav') return r.sendFile(Demo.fillerPath());
@@ -357,6 +400,32 @@ module.exports = function attach({ app, io, pwOk }) {
   });
   app.get('/club/cache/:hash/:file', (q, r) => { const p = Library.cacheFile(q.params.hash, q.params.file); if (!p) return r.status(404).end(); r.sendFile(p); });
   app.get('/api/club/youtube', async (q, r) => { try { r.json(await Library.youtubeSearch(q.query.q)); } catch (e) { r.json({ ok: 0, error: e.message }); } });
+  app.get('/api/club/youtube-search', async (q, r) => { try { r.json(await Library.youtubeSearch(q.query.q)); } catch (e) { r.json({ ok: 0, error: e.message, results: [] }); } });
+  app.get('/api/club/drive-status', async (q, r) => {
+    await ready;
+    r.set('Cache-Control', 'no-store');
+    r.json({ ok: 1, folderId: Drive.folderId(), folderUrl: 'https://drive.google.com/drive/folders/' + Drive.folderId(), sheetUrl: libraryMeta && libraryMeta.sheetUrl, songs: driveSongs.length, note: Drive.PRIVATE_NOTE });
+  });
+  app.post('/api/club/drive-sync', async (q, r) => {
+    if (!pwOk(String(q.headers['x-host-pin'] || (q.body && q.body.pw) || ''))) return r.status(401).json({ ok: 0, error: 'Host PIN required' });
+    await ready;
+    const result = await Drive.syncFolder();
+    if (result.songs && result.songs.length) { driveSongs = result.songs; rebuildCatalog(); }
+    r.json({ ...result, catalog: catalog.length });
+  });
+  app.get('/api/club/drive-media/:fileId', async (q, r) => {
+    const id = Drive.safeFileId(q.params.fileId);
+    if (!id) return r.status(400).end();
+    try {
+      const file = await Drive.downloadDriveFile(id);
+      if (!file) return r.status(404).json({ ok: 0, error: 'Drive file is unavailable. Share the folder as Anyone with the link can view, or use Local Upload.' });
+      r.set('Access-Control-Allow-Origin', '*');
+      r.set('Cache-Control', 'public, max-age=3600');
+      r.set('Accept-Ranges', 'bytes');
+      if (file.mimeType) r.type(file.mimeType);
+      r.sendFile(file.path);
+    } catch (e) { r.status(502).json({ ok: 0, error: e.message }); }
+  });
   app.get('/api/club/lyrics', async (q, r) => { try { r.json(await Library.lrclib(q.query.q)); } catch (e) { r.json({ ok: 0, error: e.message }); } });
   app.get('/api/club/rtc/status', (q, r) => r.json({ ok: 1, configured: !!(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN), fallback: !(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN) }));
 

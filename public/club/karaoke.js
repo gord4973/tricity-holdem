@@ -6,7 +6,7 @@ const engine = new KaraokeEngine();
 const sock = io('/club');
 let pw = sessionStorage.getItem('clubPw') || '';
 let st = null, catalog = [], lrc = [], mode = 'easy', wiz = 0, localSongs = [];
-let ytPlayer = null;
+let ytPlayer = null, browser = null, libraryMeta = null, lastYtResults = [];
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.className = 'toast show'; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 2400); }
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
@@ -18,6 +18,13 @@ async function login() {
   sessionStorage.setItem('clubPw', pw);
   catalog = r.catalog || [];
   st = r.state;
+  try {
+    const cat = await (await fetch('/api/club/catalog')).json();
+    if (cat.songs && cat.songs.length) catalog = cat.songs;
+    libraryMeta = cat.library || null;
+    if (libraryMeta && libraryMeta.driveFolderUrl) $('driveLink').href = libraryMeta.driveFolderUrl;
+    if (libraryMeta && libraryMeta.sheetUrl) $('sheetLink').href = libraryMeta.sheetUrl;
+  } catch (e) {}
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   $('pinPill').textContent = 'PIN ' + st.pin;
   const join = location.origin + '/k/' + st.pin;
@@ -39,7 +46,8 @@ function setMode(m) {
 }
 
 function renderCatalog() {
-  $('demoList').innerHTML = catalog.map(s => '<button type=button class=ghost data-demo="' + esc(s.id) + '" style="width:100%;margin:4px 0;justify-content:flex-start">' + esc(s.title) + (s.duet ? ' · Duet' : '') + '</button>').join('');
+  if (!browser) browser = KaraokeeBrowser.mount({ root: 'demoList', actionAttr: 'data-demo', searchId: 'hostSongSearch', chipsId: 'hostSongChips', listId: 'hostSongList', countId: 'hostSongCount' });
+  browser.setSongs(catalog);
 }
 
 function render() {
@@ -98,12 +106,43 @@ function paintLyrics() {
   if (window.cdgPlayer) window.cdgPlayer.sync(engine.playhead());
 }
 
+async function resolveCatalogYouTube(song) {
+  if (song.youtubeId) return song;
+  if (song.source !== 'drive-catalog' && !song.youtubeQuery) return song;
+  const q = song.youtubeQuery || ((song.title || '') + ' ' + (song.artist || '') + ' karaoke lyrics');
+  toast('Finding a YouTube karaoke track…');
+  const j = await (await fetch('/api/club/youtube-search?q=' + encodeURIComponent(q))).json();
+  song._ytResults = j.results || [];
+  lastYtResults = song._ytResults;
+  if (j.best) { song.youtubeId = j.best; song.youtubeTitle = j.bestTitle; song.stems = false; }
+  else if (j.results && j.results[0]) { song.youtubeId = j.results[0].id; song.youtubeTitle = j.results[0].title; song.stems = false; }
+  else toast(j.error || 'No YouTube karaoke track found. Paste a link below.');
+  return song;
+}
+
+function paintYtPicker(song) {
+  const box = $('ytPick');
+  if (!song || !song.youtubeId) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  $('ytNow').textContent = 'YouTube karaoke · ' + (song.youtubeTitle || song.title || song.youtubeId);
+  const alts = (song._ytResults || lastYtResults || []).filter(v => v.embeddable !== false);
+  $('ytAlts').innerHTML = (alts.length ? alts : (song._ytResults || lastYtResults || [])).map(v => '<button type=button class=ghost data-yt="' + esc(v.id) + '" data-title="' + esc(v.title) + '" style="width:100%;margin:4px 0">' + esc(v.title) + '</button>').join('');
+}
+
 async function loadSong(song) {
   await engine.ensure();
   lrc = [];
+  ytPlayer = null;
   $('cdgCanvas').classList.add('hidden'); $('yt').classList.add('hidden'); $('lyrics').classList.remove('hidden');
+  $('ytPick').classList.add('hidden');
+  if (song.source === 'drive-catalog' || (!song.instrumental && song.youtubeQuery)) song = await resolveCatalogYouTube(song);
   if (song.youtubeId) {
     await loadYouTube(song.youtubeId);
+    paintYtPicker(song);
+    try {
+      const ly = await (await fetch('/api/club/lyrics?q=' + encodeURIComponent((song.title || '') + ' ' + (song.artist || '')))).json();
+      if (ly.synced) { lrc = parseLrc(ly.synced); $('lyrics').classList.remove('hidden'); }
+    } catch (e) {}
   } else if (song.instrumental) {
     if (song.guide) await engine.loadStems(song);
     else await engine.loadSingle(song.instrumental);
@@ -117,16 +156,9 @@ async function loadSong(song) {
   if (mode === 'easy' && st && st.settings && st.settings.filler) { /* filler handled between singers by host tap or auto */ }
 }
 
-function loadYouTube(id) {
-  return new Promise(resolve => {
-    $('yt').classList.remove('hidden'); $('lyrics').classList.add('hidden');
-    const start = () => {
-      $('yt').innerHTML = '<div id=ytplayer></div>';
-      ytPlayer = new YT.Player('ytplayer', { height: '220', width: '100%', videoId: id, playerVars: { playsinline: 1 }, events: { onReady: () => resolve() } });
-    };
-    if (window.YT && YT.Player) start();
-    else { window.onYouTubeIframeAPIReady = start; const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); }
-  });
+async function loadYouTube(id) {
+  $('yt').classList.remove('hidden');
+  ytPlayer = await KaraokeeYT.mount($('yt'), id, { height: 220 });
 }
 
 async function play() {
@@ -287,13 +319,37 @@ $('saveScene').onclick = () => { localStorage.setItem('karaokeeScene', JSON.stri
 $('loadScene').onclick = () => { try { const s = JSON.parse(localStorage.getItem('karaokeeScene') || '{}'); for (const k of ['hpf', 'tune', 'echo', 'rev']) if (s[k] != null && $(k)) $(k).value = s[k]; if (s.room) $('room').value = s.room; engine.setReverb(s.room); toast('Scene recalled'); } catch (e) {} };
 $('announce').addEventListener('pointerdown', async () => { await engine.enableMic(); engine.duckMusic(true); });
 $('announce').addEventListener('pointerup', () => engine.duckMusic(false));
-$('demoList').onclick = async e => { const b = e.target.closest('[data-demo]'); if (!b) return; const song = catalog.find(s => s.id === b.dataset.demo); if (song) await loadSong(song); };
+$('demoList').onclick = async e => { const b = e.target.closest('[data-demo]'); if (!b) return; const song = catalog.find(s => s.id === b.dataset.demo); if (song) await loadSong({ ...song }); };
 $('ytGo').onclick = async () => {
-  const j = await (await fetch('/api/club/youtube?q=' + encodeURIComponent($('ytq').value))).json();
+  const j = await (await fetch('/api/club/youtube-search?q=' + encodeURIComponent($('ytq').value))).json();
   if (j.hint) $('ytOut').innerHTML = '<div class=banner>' + esc(j.hint) + '</div>';
+  else $('ytOut').innerHTML = '';
   $('ytOut').innerHTML += (j.results || []).map(v => '<button type=button class=ghost data-yt="' + esc(v.id) + '" data-title="' + esc(v.title) + '" style="width:100%;margin:4px 0">' + esc(v.title) + '</button>').join('');
 };
-$('ytOut').onclick = async e => { const b = e.target.closest('[data-yt]'); if (!b) return; await loadSong({ id: b.dataset.yt, title: b.dataset.title, source: 'youtube', stems: false, youtubeId: b.dataset.yt }); };
+$('ytOut').onclick = async e => { const b = e.target.closest('[data-yt]'); if (!b) return; await loadSong({ id: b.dataset.yt, title: b.dataset.title, source: 'youtube', stems: false, youtubeId: b.dataset.yt, youtubeTitle: b.dataset.title }); };
+$('ytAlts').onclick = async e => {
+  const b = e.target.closest('[data-yt]'); if (!b) return;
+  const song = { ...(st && st.song || {}), youtubeId: b.dataset.yt, youtubeTitle: b.dataset.title, stems: false, source: (st && st.song && st.song.source) || 'youtube' };
+  await loadSong(song);
+};
+$('ytPasteGo').onclick = async () => {
+  const id = KaraokeeYT.idFrom($('ytPaste').value);
+  if (!id) return toast('Paste a full YouTube link');
+  const song = { ...(st && st.song || {}), id: (st && st.song && st.song.id) || id, title: (st && st.song && st.song.title) || 'YouTube karaoke', youtubeId: id, youtubeTitle: 'Pasted YouTube link', stems: false };
+  await loadSong(song);
+};
+$('driveSync').onclick = async () => {
+  $('driveNote').textContent = 'Checking the Karaokee songs Drive folder…';
+  const r = await fetch('/api/club/drive-sync', { method: 'POST', headers: { 'x-host-pin': pw, 'Content-Type': 'application/json' }, body: '{}' });
+  const j = await r.json();
+  $('driveNote').textContent = j.note || j.error || 'Drive sync finished.';
+  if (j.ok) {
+    const cat = await (await fetch('/api/club/catalog')).json();
+    catalog = cat.songs || catalog;
+    renderCatalog();
+    toast(j.private ? 'Drive folder is still private' : ('Drive sync · ' + ((j.songs && j.songs.length) || 0) + ' files'));
+  } else toast(j.error || 'Drive sync failed');
+};
 $('files').onchange = () => importFiles($('files').files);
 $('sepBtn').onclick = async () => {
   const f = window._lastImport; if (!f) return toast('Import an audio file first');
@@ -338,7 +394,7 @@ setInterval(() => {
 
 // expose for verification
 window.KaraokeeHost = {
-  engine, login, loadSong, play, pause,
+  engine, login, loadSong, play, pause, catalog: () => catalog,
   guide: () => engine.guideState(),
   setGuideFader: v => { $('fGuide').value = Math.round(v * 100); engine.setFader('guide', v); $('vGuide').textContent = $('fGuide').value; },
   latch: on => { engine.setGuideLatched(on); $('guideLatch').textContent = on ? 'Guide ON' : 'Guide OFF'; },
