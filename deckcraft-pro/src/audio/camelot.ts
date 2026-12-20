@@ -84,6 +84,17 @@ export function formatTime(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`
 }
 
+export function formatLoopPoint(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00.0'
+  const m = Math.floor(seconds / 60)
+  const s = seconds - m * 60
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`
+}
+
+export function formatLoopRange(inSec: number, outSec: number): string {
+  return `${formatLoopPoint(inSec)} – ${formatLoopPoint(outSec)}`
+}
+
 export function formatClock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) seconds = 0
   const m = Math.floor(seconds / 60)

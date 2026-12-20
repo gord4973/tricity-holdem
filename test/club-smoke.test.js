@@ -37,6 +37,29 @@ test('casino root and club routes', async () => {
     const body = await wr.text();
     assert.ok(body.length > 40, w + ' should not be empty');
   }
+  for (const asset of [
+    '/host/dj/manual/console-overview.png',
+    '/host/dj/manual/deck-controls.png',
+    '/host/dj/manual/topbar-drawers.png',
+    '/host/dj/manual/mixer-fx.png',
+    '/host/dj/manual/videos/index.json',
+    '/host/dj/manual/videos/video-automix.mp4',
+    '/host/dj/manual/videos/video-play.mp4',
+    '/host/dj/manual/videos/video-onedrive.mp4',
+    '/host/dj/manifest.webmanifest',
+    '/host/dj/icons/icon-192.png',
+  ]) {
+    const ar = await get(asset);
+    assert.equal(ar.status, 200, asset);
+    const buf = Buffer.from(await ar.arrayBuffer());
+    assert.ok(buf.length > 40, asset + ' should not be empty');
+  }
+  const builtJs = require('node:fs').readdirSync(path.join(__dirname, '../public/host-dj/assets')).find(f => f.endsWith('.js'));
+  const built = require('node:fs').readFileSync(path.join(__dirname, '../public/host-dj/assets', builtJs), 'utf8');
+  assert.ok(built.includes('/host/dj/') && built.includes('worklets/deck-processor.js'), 'worklets resolve under /host/dj/');
+  assert.ok(built.includes('manual/videos/') && built.includes('/manual/console-overview.png'), 'manual assets resolve under /host/dj/');
+  assert.ok(!built.includes('serviceWorker.register'), 'embedded DeckCraft must not register a service worker');
+  assert.ok(dj.includes('← TriCity Club') && dj.includes('/host/club'));
   assert.equal((await get('/host-dj/')).status, 404);
   assert.equal((await get('/club/art/club-entrance-wide.jpg')).status, 200);
   assert.equal((await get('/club/art/club-entrance-tall.jpg')).status, 200);

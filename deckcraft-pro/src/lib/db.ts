@@ -17,6 +17,8 @@ export type TrackRecord = {
   crateId: string
   hue: number
   blob?: Blob
+  relPath?: string
+  graphId?: string
   addedAt: number
 }
 
@@ -36,10 +38,13 @@ export type SampleRecord = {
   blob: Blob
   bpm: number
   loop: boolean
+  inSec?: number | null
+  outSec?: number | null
+  cleared?: boolean
 }
 
 const DB_NAME = 'deckcraft-pro'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -50,6 +55,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('crates')) db.createObjectStore('crates', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('recordings')) db.createObjectStore('recordings', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('samples')) db.createObjectStore('samples', { keyPath: 'slot' })
+      if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles', { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -139,6 +145,23 @@ export async function dbPutSample(sample: SampleRecord) {
   await txDone(tx)
 }
 
+export type HandleRecord = { id: string; handle: FileSystemDirectoryHandle; name: string }
+
+export async function dbGetHandle(id: string): Promise<HandleRecord | null> {
+  const db = await openDb()
+  if (!db.objectStoreNames.contains('handles')) return null
+  const tx = db.transaction('handles', 'readonly')
+  const row = await requestToPromise(tx.objectStore('handles').get(id))
+  return (row as HandleRecord | undefined) || null
+}
+
+export async function dbPutHandle(record: HandleRecord) {
+  const db = await openDb()
+  const tx = db.transaction('handles', 'readwrite')
+  tx.objectStore('handles').put(record)
+  await txDone(tx)
+}
+
 export async function dbDeleteSample(slot: number) {
   const db = await openDb()
   const tx = db.transaction('samples', 'readwrite')
@@ -160,5 +183,7 @@ function normalizeTrack(track: TrackRecord): TrackRecord {
     crateId: track.crateId || 'local',
     hue: track.hue ?? 190,
     gridOffset: track.gridOffset || 0,
+    relPath: track.relPath || '',
+    graphId: track.graphId || '',
   }
 }

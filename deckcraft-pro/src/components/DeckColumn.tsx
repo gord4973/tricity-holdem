@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatBeats, formatTime } from '../audio/camelot'
-import type { DeckId, PadMode, PitchRange, StemId } from '../audio/types'
+import { formatBeats, formatLoopRange, formatTime } from '../audio/camelot'
+import type { DeckId, PadMode, PitchRange, SamplerPlay, StemId } from '../audio/types'
 import { JUMP_CHOICES, LOOP_CHOICES, PAD_COLORS, ROLL_CHOICES, STEM_IDS } from '../audio/types'
-import { performanceMode } from '../hotkeys'
+import { performanceMode, samplerPlay } from '../hotkeys'
 import { engine } from '../studio'
 import { Fader, Knob, Vu } from './controls'
 import { JogWheel } from './JogWheel'
@@ -23,6 +23,10 @@ export function DeckColumn({
   onCapture,
   onLoadSample,
   onClearSample,
+  onRestoreSample,
+  onRenameSample,
+  onToggleSampleLoop,
+  onOpenLibrary,
 }: {
   id: DeckId
   pro: boolean
@@ -31,16 +35,42 @@ export function DeckColumn({
   onCapture: (index: number) => void
   onLoadSample: (index: number, file: File) => void
   onClearSample: (index: number) => void
+  onRestoreSample: (index: number) => void
+  onRenameSample: (index: number, name: string) => void
+  onToggleSampleLoop: (index: number) => void
+  onOpenLibrary: (deck: DeckId) => void
 }) {
   const deck = engine.decks[id]
   const other: DeckId = id === 'A' ? 'B' : 'A'
   const [padMode, setPadMode] = useState<PadMode>('cues')
+  const [samplerMode, setSamplerMode] = useState<SamplerPlay>('single')
   useEffect(() => {
     performanceMode[id] = padMode
-  }, [id, padMode])
+    samplerPlay[id] = samplerMode
+  }, [id, padMode, samplerMode])
   const [armed, setArmed] = useState<number | null>(null)
+  const [captureArmed, setCaptureArmed] = useState(false)
+  const [editArmed, setEditArmed] = useState(false)
+  const [savedPad, setSavedPad] = useState<number | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const armedRef = useRef<number | null>(null)
+  const captureArmedRef = useRef(false)
+  const savedTimer = useRef(0)
+  captureArmedRef.current = captureArmed
+
+  function openPadEdit(slot: number) {
+    setCaptureArmed(false)
+    setEditArmed(false)
+    setArmed(slot)
+    setRenameDraft(engine.pads[slot]?.name || '')
+  }
+
+  function pulseSaved(slot: number) {
+    window.clearTimeout(savedTimer.current)
+    setSavedPad(slot)
+    savedTimer.current = window.setTimeout(() => setSavedPad(null), 620)
+  }
 
   function unity(value: number) {
     if (value < 0.03) return '−∞'
@@ -51,7 +81,7 @@ export function DeckColumn({
 
   return (
     <section className={`deck ${selected ? 'is-selected' : ''}`} data-deck={id} onPointerDown={onSelect}>
-      <header className="readout">
+      <header className="readout" data-help={`readout-${id.toLowerCase()}`}>
         <div className="readout-main">
           <strong>{deck.title}</strong>
           <span>
@@ -63,14 +93,22 @@ export function DeckColumn({
           <b>{deck.effectiveBpm.toFixed(1)}</b>
           <em>BPM</em>
           <b className="key">{deck.key}</b>
-          <em>{deck.pitch > 0 ? '+' : ''}{deck.pitch.toFixed(1)}%</em>
+          <button
+            type="button"
+            className={`pitch-readout ${Math.abs(deck.pitch) < 0.05 ? 'is-locked' : ''}`}
+            data-testid={`pitch-readout-${id.toLowerCase()}`}
+            title="Reset pitch to 0%"
+            onClick={() => engine.resetPitch(id)}
+          >
+            {deck.pitch > 0 ? '+' : ''}{deck.pitch.toFixed(1)}%
+          </button>
         </div>
         <div className="readout-sub">
           <Clock id={id} />
           {engine.masterDeck === id && deck.loaded ? <i className="pill">Master</i> : null}
           {deck.synced ? <i className="pill on">Sync</i> : null}
           {pro ? (
-            <span className="pro-toggles">
+            <span className="pro-toggles" data-help={`pitch-range-${id.toLowerCase()}`}>
               {RANGES.map((range) => (
                 <button
                   key={range.id}
@@ -81,13 +119,13 @@ export function DeckColumn({
                   {range.label}
                 </button>
               ))}
-              <button type="button" className={deck.keyLock ? 'on' : ''} onClick={() => engine.toggleKeyLock(id)}>
+              <button type="button" className={deck.keyLock ? 'on' : ''} data-help={`key-lock-${id.toLowerCase()}`} onClick={() => engine.toggleKeyLock(id)}>
                 Key
               </button>
-              <button type="button" className={deck.slip ? 'on' : ''} onClick={() => engine.toggleSlip(id)}>
+              <button type="button" className={deck.slip ? 'on' : ''} data-help={`slip-${id.toLowerCase()}`} onClick={() => engine.toggleSlip(id)}>
                 Slip
               </button>
-              <button type="button" className={deck.braking ? 'on' : ''} onClick={() => engine.brake(id)}>
+              <button type="button" className={deck.braking ? 'on' : ''} data-help={`brake-${id.toLowerCase()}`} onClick={() => engine.brake(id)}>
                 Brake
               </button>
             </span>
@@ -97,34 +135,34 @@ export function DeckColumn({
 
       <div className={`platter side-${id.toLowerCase()}`}>
         <div className="pitch-slot"><Pitch id={id} /></div>
-        <div className="jog-slot"><JogWheel id={id} /></div>
+        <div className="jog-slot"><JogWheel id={id} onOpenLibrary={onOpenLibrary} /></div>
         <div className="transport">
           <div className="pair">
-            <button type="button" title={id === 'A' ? 'Cue (W)' : 'Cue (O)'} data-testid={`cue-${id.toLowerCase()}`} onClick={() => undefined} onPointerDown={() => engine.cueDown(id)} onPointerUp={() => engine.cueUp(id)} onPointerCancel={() => engine.cueUp(id)}>
+            <button type="button" title={id === 'A' ? 'Cue (W)' : 'Cue (O)'} data-testid={`cue-${id.toLowerCase()}`} data-help={`cue-${id.toLowerCase()}`} onClick={() => undefined} onPointerDown={() => engine.cueDown(id)} onPointerUp={() => engine.cueUp(id)} onPointerCancel={() => engine.cueUp(id)}>
               <span>Cue</span>
               <kbd className="hotkey">{id === 'A' ? 'W' : 'O'}</kbd>
             </button>
-            <button type="button" title={id === 'A' ? 'Play / Pause (Q)' : 'Play / Pause (P)'} className={deck.playing ? 'play on' : 'play'} data-testid={`play-${id.toLowerCase()}`} onClick={() => engine.togglePlay(id)}>
+            <button type="button" title={id === 'A' ? 'Play / Pause (Q)' : 'Play / Pause (P)'} className={deck.playing ? 'play on' : 'play'} data-testid={`play-${id.toLowerCase()}`} data-help={`play-${id.toLowerCase()}`} onClick={() => engine.togglePlay(id)}>
               <span>{deck.playing ? 'Pause' : 'Play'}</span>
               <kbd className="hotkey">{id === 'A' ? 'Q' : 'P'}</kbd>
             </button>
           </div>
           <div className="pair">
-            <button type="button" title={id === 'A' ? 'Sync (E)' : 'Sync (I)'} className={deck.synced ? 'on' : ''} onClick={() => engine.sync(id)}>
+            <button type="button" title={id === 'A' ? 'Sync (E)' : 'Sync (I)'} className={deck.synced ? 'on' : ''} data-help={`sync-${id.toLowerCase()}`} onClick={() => engine.sync(id)}>
               <span>Sync</span>
               <kbd className="hotkey">{id === 'A' ? 'E' : 'I'}</kbd>
             </button>
-            <button type="button" onClick={() => engine.tap(id)}>
+            <button type="button" data-help={`tap-${id.toLowerCase()}`} onClick={() => engine.tap(id)}>
               Tap
             </button>
           </div>
-          <button type="button" className="wide" data-testid={`clone-to-${other.toLowerCase()}`} onClick={() => engine.cloneDeck(id, other, true)}>
+          <button type="button" className="wide" data-testid={`clone-to-${other.toLowerCase()}`} data-help={`clone-${id.toLowerCase()}`} onClick={() => engine.cloneDeck(id, other, true)}>
             Clone → {other}
           </button>
         </div>
       </div>
 
-      <div className="jumps">
+      <div className="jumps" data-help={`jumps-${id.toLowerCase()}`}>
         {JUMP_CHOICES.map((beats) => (
           <button key={beats} type="button" onClick={() => engine.beatJump(id, beats)}>
             {beats > 0 ? `+${beats}` : beats}
@@ -133,7 +171,7 @@ export function DeckColumn({
       </div>
 
       <div className="loops">
-        <div className="loop-sizes">
+        <div className="loop-sizes" data-help={`loops-${id.toLowerCase()}`}>
           {LOOP_CHOICES.map((beats) => (
             <button
               key={beats}
@@ -148,16 +186,34 @@ export function DeckColumn({
           ))}
         </div>
         <div className="loop-actions">
-          <button type="button" onClick={() => engine.loopIn(id)}>In</button>
-          <button type="button" onClick={() => engine.loopOut(id)}>Out</button>
-          <button type="button" title={id === 'A' ? 'Halve loop (Z)' : 'Halve loop (N)'} onClick={() => engine.loopHalve(id)}>/2</button>
-          <button type="button" title={id === 'A' ? 'Double loop (X)' : 'Double loop (M)'} onClick={() => engine.loopDouble(id)}>×2</button>
-          <button type="button" onClick={() => engine.reloop(id)}>Reloop</button>
-          <button type="button" className={deck.loopOn ? 'on' : ''} onClick={() => engine.exitLoop(id)}>Exit</button>
+          <button
+            type="button"
+            className={deck.loopIn != null && (deck.loopOn || deck.loopOut == null) ? 'on' : ''}
+            data-testid={`loop-in-${id.toLowerCase()}`}
+            data-help={`loop-in-${id.toLowerCase()}`}
+            aria-pressed={deck.loopIn != null && (deck.loopOn || deck.loopOut == null)}
+            onClick={() => engine.loopIn(id)}
+          >
+            In
+          </button>
+          <button
+            type="button"
+            className={deck.loopOn && deck.loopOut != null ? 'on' : ''}
+            data-testid={`loop-out-${id.toLowerCase()}`}
+            data-help={`loop-out-${id.toLowerCase()}`}
+            aria-pressed={deck.loopOn && deck.loopOut != null}
+            onClick={() => engine.loopOut(id)}
+          >
+            Out
+          </button>
+          <button type="button" data-help={`loop-resize-${id.toLowerCase()}`} title={id === 'A' ? 'Halve loop (Z)' : 'Halve loop (N)'} onClick={() => engine.loopHalve(id)}>/2</button>
+          <button type="button" data-help={`loop-resize-${id.toLowerCase()}`} title={id === 'A' ? 'Double loop (X)' : 'Double loop (M)'} onClick={() => engine.loopDouble(id)}>×2</button>
+          <button type="button" data-help={`reloop-${id.toLowerCase()}`} onClick={() => engine.reloop(id)}>Reloop</button>
+          <button type="button" className={deck.loopOn ? 'on' : ''} data-help={`loop-exit-${id.toLowerCase()}`} onClick={() => engine.exitLoop(id)}>Exit</button>
         </div>
       </div>
 
-      <div className="stems">
+      <div className="stems" data-help={`stems-${id.toLowerCase()}`}>
         {STEM_IDS.map((stem) => {
           const state = deck.stems[stem]
           return (
@@ -176,21 +232,22 @@ export function DeckColumn({
       </div>
 
       <div className="channel">
-        <Knob label="Trim" caption={unity(deck.trim)} value={deck.trim} onChange={(value) => engine.setTrim(id, value)} onReset={() => engine.setTrim(id, 0.5)} />
-        <div className="eq-knob">
+        <Knob label="Trim" helpId={`trim-${id.toLowerCase()}`} caption={unity(deck.trim)} value={deck.trim} onChange={(value) => engine.setTrim(id, value)} onReset={() => engine.setTrim(id, 0.5)} />
+        <div className="eq-knob" data-help={`eq-${id.toLowerCase()}`}>
           <Knob label="High" caption={deck.eqKill.high ? 'Kill' : unity(deck.eq.high)} value={deck.eq.high} onChange={(value) => engine.setEq(id, 'high', value)} onReset={() => engine.setEq(id, 'high', 0.5)} />
-          <button type="button" className={deck.eqKill.high ? 'on' : ''} onClick={() => engine.toggleEqKill(id, 'high')}>Kill</button>
+          <button type="button" className={deck.eqKill.high ? 'on' : ''} data-help={`kill-${id.toLowerCase()}`} onClick={() => engine.toggleEqKill(id, 'high')}>Kill</button>
         </div>
-        <div className="eq-knob">
+        <div className="eq-knob" data-help={`eq-${id.toLowerCase()}`}>
           <Knob label="Mid" caption={deck.eqKill.mid ? 'Kill' : unity(deck.eq.mid)} value={deck.eq.mid} onChange={(value) => engine.setEq(id, 'mid', value)} onReset={() => engine.setEq(id, 'mid', 0.5)} />
-          <button type="button" className={deck.eqKill.mid ? 'on' : ''} onClick={() => engine.toggleEqKill(id, 'mid')}>Kill</button>
+          <button type="button" className={deck.eqKill.mid ? 'on' : ''} data-help={`kill-${id.toLowerCase()}`} onClick={() => engine.toggleEqKill(id, 'mid')}>Kill</button>
         </div>
-        <div className="eq-knob">
+        <div className="eq-knob" data-help={`eq-${id.toLowerCase()}`}>
           <Knob label="Low" caption={deck.eqKill.low ? 'Kill' : unity(deck.eq.low)} value={deck.eq.low} onChange={(value) => engine.setEq(id, 'low', value)} onReset={() => engine.setEq(id, 'low', 0.5)} />
-          <button type="button" className={deck.eqKill.low ? 'on' : ''} onClick={() => engine.toggleEqKill(id, 'low')}>Kill</button>
+          <button type="button" className={deck.eqKill.low ? 'on' : ''} data-help={`kill-${id.toLowerCase()}`} onClick={() => engine.toggleEqKill(id, 'low')}>Kill</button>
         </div>
         <Knob
           label="Filter"
+          helpId={`filter-${id.toLowerCase()}`}
           caption={deck.filter < 0.46 ? 'LPF' : deck.filter > 0.54 ? 'HPF' : 'Open'}
           value={deck.filter}
           onChange={(value) => engine.setFilter(id, value)}
@@ -198,30 +255,129 @@ export function DeckColumn({
         />
         <Vu source={id === 'A' ? 'a' : 'b'} testId={`vu-${id.toLowerCase()}`} />
         <div className="vol">
-          <Fader vertical label="Vol" value={deck.fader} onChange={(value) => engine.setFader(id, value)} onReset={() => engine.setFader(id, 0.8)} />
-          <button type="button" className={deck.cue ? 'cue on' : 'cue'} onClick={() => engine.toggleChannelCue(id)}>
+          <Fader vertical label="Vol" helpId={`vol-${id.toLowerCase()}`} value={deck.fader} onChange={(value) => engine.setFader(id, value)} onReset={() => engine.setFader(id, 0.8)} />
+          <button type="button" className={deck.cue ? 'cue on' : 'cue'} data-help={`channel-cue-${id.toLowerCase()}`} onClick={() => engine.toggleChannelCue(id)}>
             Cue
           </button>
         </div>
       </div>
 
       <div className="pad-bank">
-        <div className="pad-modes">
+        <div className="pad-modes" data-help={`pad-modes-${id.toLowerCase()}`}>
           {(['cues', 'roll', 'sampler', 'jump'] as PadMode[]).map((mode) => (
-            <button key={mode} type="button" className={padMode === mode ? 'on' : ''} onClick={() => { setPadMode(mode); setArmed(null) }}>
-              {mode === 'cues' ? 'Hot Cue' : mode === 'roll' ? 'Loop Roll' : mode === 'sampler' ? 'Sampler' : 'Jump'}
+            <button
+              key={mode}
+              type="button"
+              className={padMode === mode ? 'on' : ''}
+              data-testid={mode === 'sampler' ? `sampler-mode-${id.toLowerCase()}` : undefined}
+              data-sampler={mode === 'sampler' && padMode === 'sampler' ? samplerMode : undefined}
+              aria-pressed={padMode === mode}
+              aria-label={mode === 'sampler' ? (padMode === 'sampler' ? (samplerMode === 'continuous' ? 'Sampler C' : 'Sampler S') : 'Sampler') : undefined}
+              onClick={() => {
+                if (mode === 'sampler') {
+                  if (padMode === 'sampler') setSamplerMode((value) => (value === 'single' ? 'continuous' : 'single'))
+                  else {
+                    setPadMode('sampler')
+                    setSamplerMode('single')
+                  }
+                } else {
+                  setPadMode(mode)
+                }
+                setArmed(null)
+                setCaptureArmed(false)
+                setEditArmed(false)
+              }}
+            >
+              {mode === 'cues' ? 'Hot Cue' : mode === 'roll' ? 'Loop Roll' : mode === 'jump' ? 'Jump' : padMode === 'sampler' ? (
+                <>
+                  Sampler
+                  <i className={`mode-badge ${samplerMode === 'continuous' ? 'c' : 's'}`}>{samplerMode === 'continuous' ? 'C' : 'S'}</i>
+                </>
+              ) : 'Sampler'}
             </button>
           ))}
         </div>
-        {padMode === 'sampler' && armed != null ? (
-          <div className="pad-edit">
-            <span>Pad {armed + 1} · {engine.pads[armed]?.name || 'Empty'}</span>
-            <button type="button" onClick={() => { armedRef.current = armed; fileRef.current?.click() }}>Load file</button>
-            <button type="button" onClick={() => onCapture(armed)}>Capture</button>
-            <button type="button" onClick={() => onClearSample(armed)}>Clear</button>
-          </div>
-        ) : null}
-        <div className="pad-grid">
+        <div className="pad-tools">
+          {padMode === 'sampler' ? (
+            <div className="sampler-bar">
+              <button
+                type="button"
+                className={captureArmed ? 'on' : ''}
+                data-testid={`capture-loop-${id.toLowerCase()}`}
+                onClick={() => {
+                  setArmed(null)
+                  setEditArmed(false)
+                  setCaptureArmed((value) => !value)
+                }}
+              >
+                Capture Loop
+              </button>
+              <button
+                type="button"
+                className={editArmed ? 'on' : ''}
+                data-testid={`edit-pad-${id.toLowerCase()}`}
+                onClick={() => {
+                  setArmed(null)
+                  setCaptureArmed(false)
+                  setEditArmed((value) => !value)
+                }}
+              >
+                Edit
+              </button>
+              {captureArmed ? (
+                <span className="sampler-banner" data-testid={`sampler-banner-${id.toLowerCase()}`}>
+                  Tap a pad to save your IN→OUT sample
+                  {engine.loopRegion(id) ? ` · ${formatLoopRange(engine.loopRegion(id)!.start, engine.loopRegion(id)!.end)}` : ''}
+                </span>
+              ) : editArmed ? (
+                <span className="sampler-banner" data-testid={`edit-banner-${id.toLowerCase()}`}>
+                  Tap a pad to edit it
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {padMode === 'sampler' && armed != null ? (
+            <div className="pad-edit" data-testid={`pad-menu-${id.toLowerCase()}`}>
+              <span data-testid={`pad-menu-name-${id.toLowerCase()}`}>
+                Pad {armed + 1} · {engine.pads[armed]?.name || 'Empty'}
+                {engine.pads[armed]?.inSec != null && engine.pads[armed]?.outSec != null
+                  ? ` · ${formatLoopRange(engine.pads[armed]!.inSec!, engine.pads[armed]!.outSec!)}`
+                  : ''}
+              </span>
+              <button type="button" onClick={() => { armedRef.current = armed; fileRef.current?.click() }}>Load file</button>
+              <button
+                type="button"
+                className={engine.pads[armed]?.loop ? 'on' : ''}
+                onClick={() => onToggleSampleLoop(armed)}
+              >
+                {engine.pads[armed]?.loop ? 'Loop' : 'One-Shot'}
+              </button>
+              {engine.pads[armed]?.inSec != null && engine.pads[armed]?.outSec != null ? (
+                <span className="pad-range" data-testid={`pad-rename-range-${id.toLowerCase()}`}>
+                  {formatLoopRange(engine.pads[armed]!.inSec!, engine.pads[armed]!.outSec!)}
+                </span>
+              ) : null}
+              <input
+                aria-label={`Rename pad ${armed + 1}`}
+                data-testid={`pad-rename-${id.toLowerCase()}`}
+                value={renameDraft}
+                placeholder="Rename"
+                onChange={(event) => setRenameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return
+                  onRenameSample(armed, renameDraft)
+                  setRenameDraft('')
+                }}
+              />
+              <button type="button" onClick={() => { onRenameSample(armed, renameDraft); setRenameDraft('') }}>Rename</button>
+              <button type="button" onClick={() => onClearSample(armed)}>Clear</button>
+              {!engine.pads[armed]?.loaded || engine.pads[armed]?.custom ? (
+                <button type="button" data-testid={`restore-pad-${id.toLowerCase()}`} onClick={() => onRestoreSample(armed)}>Restore Default</button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <div className="pad-grid" data-help={`pads-${id.toLowerCase()}`}>
           {PAD_COLORS.map((color, index) => (
             <Pad
               key={color}
@@ -229,7 +385,31 @@ export function DeckColumn({
               index={index}
               mode={padMode}
               color={color}
-              onArm={(slot) => setArmed(slot)}
+              samplerContinuous={samplerMode === 'continuous'}
+              captureArmed={captureArmed}
+              editArmed={editArmed}
+              saved={savedPad === index}
+              onArm={openPadEdit}
+              onHold={(slot) => {
+                setArmed(null)
+                setEditArmed(false)
+                setCaptureArmed(false)
+                if (engine.pads[slot]?.loaded) {
+                  onClearSample(slot)
+                  return
+                }
+                if (engine.loopRegion(id)) {
+                  onCapture(slot)
+                  pulseSaved(slot)
+                  return
+                }
+                engine.flash(`Set IN and OUT first to store a loop on Pad ${slot + 1}`)
+              }}
+              onCaptureSlot={(slot) => {
+                onCapture(slot)
+                setCaptureArmed(false)
+                pulseSaved(slot)
+              }}
             />
           ))}
         </div>
@@ -260,7 +440,10 @@ function Pitch({ id }: { id: DeckId }) {
       max={deck.pitchRange}
       value={deck.pitch}
       showCenter
+      snapCenter
+      lockLed
       testId={`pitch-${id.toLowerCase()}`}
+      helpId={`pitch-${id.toLowerCase()}`}
       onChange={(value) => engine.setPitch(id, value)}
       onReset={() => engine.resetPitch(id)}
     />
@@ -292,13 +475,25 @@ function Pad({
   index,
   mode,
   color,
+  samplerContinuous,
+  captureArmed,
+  editArmed,
+  saved,
   onArm,
+  onHold,
+  onCaptureSlot,
 }: {
   id: DeckId
   index: number
   mode: PadMode
   color: string
+  samplerContinuous: boolean
+  captureArmed: boolean
+  editArmed: boolean
+  saved: boolean
   onArm: (index: number) => void
+  onHold: (index: number) => void
+  onCaptureSlot: (index: number) => void
 }) {
   const deck = engine.decks[id]
   const hold = useRef(0)
@@ -312,7 +507,7 @@ function Pad({
   } else if (mode === 'roll') {
     label = formatBeats(ROLL_CHOICES[index])
   } else if (mode === 'sampler') {
-    label = pad?.name || 'Empty'
+    label = pad?.loaded ? pad.name : 'Empty'
   } else {
     const jump = JUMP_CHOICES[index]
     label = jump > 0 ? `+${jump}` : String(jump)
@@ -322,6 +517,7 @@ function Pad({
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     long.current = false
+    if (mode === 'sampler' && event.button === 2) return
     if (mode === 'cues') {
       hold.current = window.setTimeout(() => {
         long.current = true
@@ -333,12 +529,12 @@ function Pad({
     } else if (mode === 'sampler') {
       hold.current = window.setTimeout(() => {
         long.current = true
-        onArm(index)
-      }, 420)
+        onHold(index)
+      }, 450)
     }
   }
 
-  function up() {
+  function up(event?: React.PointerEvent<HTMLButtonElement>) {
     window.clearTimeout(hold.current)
     if (mode === 'cues') {
       engine.onCuePad(id, index, false)
@@ -349,7 +545,16 @@ function Pad({
       return
     }
     if (mode === 'sampler') {
-      if (!long.current) engine.triggerPad(index)
+      if (event?.button === 2 || long.current) return
+      if (captureArmed) {
+        onCaptureSlot(index)
+        return
+      }
+      if (editArmed) {
+        onArm(index)
+        return
+      }
+      engine.triggerPad(index, samplerContinuous)
       return
     }
     engine.beatJump(id, JUMP_CHOICES[index])
@@ -359,15 +564,28 @@ function Pad({
     <button
       type="button"
       title={`${padHotkey(id, index)} · pad ${index + 1}`}
-      className={`pad touch ${lit ? 'lit' : ''}`}
+      className={`pad touch ${lit ? 'lit' : ''} ${mode === 'sampler' && !pad?.loaded ? 'is-empty' : ''} ${captureArmed ? 'is-capture' : ''} ${editArmed ? 'is-edit' : ''} ${saved ? 'is-saved' : ''}`}
+      data-empty={mode === 'sampler' && !pad?.loaded ? '1' : '0'}
+      data-testid={`pad-${id.toLowerCase()}-${index + 1}`}
+      data-playing={mode === 'sampler' && pad?.playing ? '1' : '0'}
+      data-looping={mode === 'sampler' && pad?.playing && pad.looping ? '1' : '0'}
       style={{ '--pad': color } as React.CSSProperties}
       onPointerDown={down}
       onPointerUp={up}
       onPointerCancel={up}
-      onContextMenu={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        if (mode !== 'sampler' || long.current) return
+        onArm(index)
+      }}
     >
       <small>{index + 1}</small>
       <b>{label}</b>
+      {mode === 'sampler' && pad?.loaded && pad.inSec != null && pad.outSec != null ? (
+        <em className="pad-range" data-testid={`pad-range-${id.toLowerCase()}-${index + 1}`}>{formatLoopRange(pad.inSec, pad.outSec)}</em>
+      ) : mode === 'sampler' && !pad?.loaded ? (
+        <em className="pad-range">Hold to save</em>
+      ) : null}
       <kbd className="hotkey">{padHotkey(id, index)}</kbd>
     </button>
   )

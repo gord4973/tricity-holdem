@@ -5,13 +5,13 @@ import { PAD_COLORS } from '../audio/types'
 import { engine } from '../studio'
 import { useWheel } from './controls'
 
-export function WaveformStack() {
+export function WaveformStack({ onOpenLibrary }: { onOpenLibrary?: (deck: DeckId) => void }) {
   const [zoom, setZoom] = useState(4)
   const zoomRef = useRef<HTMLInputElement>(null)
   useWheel(zoomRef, (direction) => setZoom((value) => Math.max(1, Math.min(8, value + direction))))
   return (
-    <div className="wave-stack" data-testid="waveforms">
-      <div className="wave-tools">
+    <div className="wave-stack" data-testid="waveforms" data-help="waveforms">
+        <div className="wave-tools" data-help="zoom">
         <span>Waveforms</span>
         <button type="button" onClick={() => setZoom((value) => Math.max(1, value - 1))} aria-label="Zoom out">
           −
@@ -34,21 +34,32 @@ export function WaveformStack() {
         <em>{Math.round(64 / zoom)} beats</em>
       </div>
       <div className="waves">
-        <WaveCanvas id="A" zoom={zoom} overview={false} />
-        <WaveCanvas id="B" zoom={zoom} overview={false} />
+        <WaveCanvas id="A" zoom={zoom} overview={false} onOpenLibrary={onOpenLibrary} />
+        <WaveCanvas id="B" zoom={zoom} overview={false} onOpenLibrary={onOpenLibrary} />
       </div>
       <div className="overviews">
-        <WaveCanvas id="A" zoom={1} overview />
-        <WaveCanvas id="B" zoom={1} overview />
+        <WaveCanvas id="A" zoom={1} overview onOpenLibrary={onOpenLibrary} />
+        <WaveCanvas id="B" zoom={1} overview onOpenLibrary={onOpenLibrary} />
       </div>
     </div>
   )
 }
 
-function WaveCanvas({ id, zoom, overview }: { id: DeckId; zoom: number; overview: boolean }) {
+function WaveCanvas({
+  id,
+  zoom,
+  overview,
+  onOpenLibrary,
+}: {
+  id: DeckId
+  zoom: number
+  overview: boolean
+  onOpenLibrary?: (deck: DeckId) => void
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
+  const loadTap = useRef<{ pointer: number; x: number; y: number } | null>(null)
 
   useEffect(() => {
     const canvas = ref.current
@@ -69,6 +80,11 @@ function WaveCanvas({ id, zoom, overview }: { id: DeckId; zoom: number; overview
       }
       const ctx = canvas.getContext('2d')
       if (ctx) paint(ctx, w, h, id, overview, zoomRef.current)
+      const deck = engine.decks[id]
+      canvas.classList.toggle('is-empty', !deck.loaded)
+      canvas.dataset.loopOn = deck.loopOn ? '1' : '0'
+      canvas.dataset.loopIn = deck.loopIn == null ? '' : deck.loopIn.toFixed(3)
+      canvas.dataset.loopOut = deck.loopOut == null ? '' : deck.loopOut.toFixed(3)
       raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
@@ -93,7 +109,20 @@ function WaveCanvas({ id, zoom, overview }: { id: DeckId; zoom: number; overview
   function pointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
+    if (!engine.decks[id].loaded) {
+      loadTap.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY }
+      return
+    }
+    loadTap.current = null
     seekAt(event)
+  }
+
+  function pointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
+    const tap = loadTap.current
+    if (!tap || tap.pointer !== event.pointerId) return
+    loadTap.current = null
+    const moved = Math.hypot(event.clientX - tap.x, event.clientY - tap.y)
+    if (moved < 14 && !engine.decks[id].loaded) onOpenLibrary?.(id)
   }
 
   return (
@@ -101,9 +130,15 @@ function WaveCanvas({ id, zoom, overview }: { id: DeckId; zoom: number; overview
       ref={ref}
       className={`wave touch ${overview ? 'overview' : 'detail'} deck-${id.toLowerCase()}`}
       data-testid={overview ? `overview-${id.toLowerCase()}` : `waveform-${id.toLowerCase()}`}
+      aria-label={engine.decks[id].loaded ? `Deck ${id} waveform` : `Load a track on Deck ${id}`}
       onPointerDown={pointerDown}
       onPointerMove={(event) => {
+        if (loadTap.current) return
         if (event.currentTarget.hasPointerCapture(event.pointerId)) seekAt(event)
+      }}
+      onPointerUp={pointerUp}
+      onPointerCancel={() => {
+        loadTap.current = null
       }}
       onContextMenu={(event) => event.preventDefault()}
     />
@@ -122,7 +157,7 @@ function paint(ctx: CanvasRenderingContext2D, w: number, h: number, id: DeckId, 
     ctx.font = `600 ${Math.round(Math.max(11, Math.min(16, (h / scale) * 0.22)) * scale)}px Outfit, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(overview ? '' : `Deck ${id}`, w / 2, h / 2)
+    ctx.fillText(overview ? '' : `Deck ${id} · Tap to load`, w / 2, h / 2)
     return
   }
   const beat = 60 / Math.max(1, deck.originalBpm)
@@ -131,7 +166,15 @@ function paint(ctx: CanvasRenderingContext2D, w: number, h: number, id: DeckId, 
   const end = start + windowSec
   drawBands(ctx, deck.waveform, w, h, start, end, deck.duration)
   drawGrid(ctx, w, h, start, end, beat, deck.gridOffset)
-  if (deck.loopOn) shade(ctx, w, h, start, end, deck.loopStart, deck.loopEnd, 'rgba(61,255,154,0.16)')
+  const regionStart = deck.loopIn ?? (deck.loopEnd > deck.loopStart ? deck.loopStart : null)
+  const regionEnd = deck.loopOut ?? (deck.loopOn ? deck.loopEnd : null)
+  if (regionStart != null && regionEnd != null && regionEnd > regionStart) {
+    shade(ctx, w, h, start, end, regionStart, regionEnd, deck.loopOn ? 'rgba(61,255,154,0.28)' : 'rgba(61,255,154,0.14)')
+  } else if (deck.loopOn) {
+    shade(ctx, w, h, start, end, deck.loopStart, deck.loopEnd, 'rgba(61,255,154,0.28)')
+  }
+  if (deck.loopIn != null) marker(ctx, w, h, start, end, deck.loopIn, '#3dff9a', overview ? 0 : 8, overview ? '' : 'IN')
+  if (deck.loopOut != null) marker(ctx, w, h, start, end, deck.loopOut, '#ffd23f', overview ? 0 : 8, overview ? '' : 'OUT')
   deck.cues.forEach((cue, index) => {
     if (cue == null) return
     marker(ctx, w, h, start, end, cue, PAD_COLORS[index] || accent, overview ? 0 : 7)
@@ -209,18 +252,25 @@ function shade(ctx: CanvasRenderingContext2D, w: number, h: number, start: numbe
   ctx.fillRect(Math.min(x1, x2), 0, Math.abs(x2 - x1), h)
 }
 
-function marker(ctx: CanvasRenderingContext2D, w: number, h: number, start: number, end: number, time: number, color: string, head: number) {
+function marker(ctx: CanvasRenderingContext2D, w: number, h: number, start: number, end: number, time: number, color: string, head: number, label = '') {
   const span = end - start
   if (span <= 0) return
   const x = ((time - start) / span) * w
   if (x < -4 || x > w + 4) return
   ctx.fillStyle = color
-  ctx.fillRect(x - 1, 0, 2, h)
+  ctx.fillRect(x - 1.5, 0, 3, h)
   if (head > 0) {
     ctx.beginPath()
     ctx.moveTo(x - head, 0)
     ctx.lineTo(x + head, 0)
     ctx.lineTo(x, head + 2)
     ctx.fill()
+  }
+  if (label) {
+    const scale = Math.min(2, window.devicePixelRatio || 1)
+    ctx.font = `700 ${Math.round(10 * scale)}px Outfit, sans-serif`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'bottom'
+    ctx.fillText(label, Math.min(w - 28 * scale, x + 4), h - 4)
   }
 }

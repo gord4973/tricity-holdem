@@ -18,9 +18,11 @@ export type BusSource = 'master' | 'A' | 'B' | 'cue' | 'sampler'
 
 export type PadMode = 'cues' | 'roll' | 'sampler' | 'jump'
 
+export type SamplerPlay = 'single' | 'continuous'
+
 export type AutomixStyle = 'smooth' | 'bass' | 'filter'
 
-export type TrackSource = 'builtin' | 'local' | 'google-drive' | 'onedrive' | 'url'
+export type TrackSource = 'builtin' | 'local' | 'google-drive' | 'onedrive' | 'onedrive-cloud' | 'url'
 
 export type Waveform = {
   low: Float32Array

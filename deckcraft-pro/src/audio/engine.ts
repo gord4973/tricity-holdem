@@ -1,4 +1,4 @@
-import { musicalTargetBpm } from './camelot'
+import { formatLoopRange, musicalTargetBpm } from './camelot'
 import { FallbackVoice } from './fallback-deck'
 import { FXUnit } from './fx'
 import { renderFactorySamples } from './samples'
@@ -44,6 +44,7 @@ export type DeckState = {
   loopEnd: number
   loopBeats: number | null
   loopIn: number | null
+  loopOut: number | null
   cues: CueSlots
   mainCue: number
   stems: Record<StemId, { level: number; mute: boolean; solo: boolean }>
@@ -67,7 +68,10 @@ export type SamplerPadState = {
   loop: boolean
   custom: boolean
   playing: boolean
+  looping: boolean
   bpm: number
+  inSec: number | null
+  outSec: number | null
 }
 
 export type LoadInfo = {
@@ -137,6 +141,7 @@ function emptyDeck(hue: number): DeckState {
     loopEnd: 0,
     loopBeats: null,
     loopIn: null,
+    loopOut: null,
     cues: emptyCues(),
     mainCue: 0,
     stems: {
@@ -209,7 +214,10 @@ export class Engine {
     loop: false,
     custom: false,
     playing: false,
+    looping: false,
     bpm: 0,
+    inSec: null,
+    outSec: null,
   }))
   outputMode: OutputMode = 'standard'
   devices: { deviceId: string; label: string }[] = []
@@ -581,22 +589,50 @@ export class Engine {
       buffer.getChannelData(0).set(spec.left)
       buffer.getChannelData(1).set(spec.right)
       this.padBuffers[index] = buffer
-      this.pads[index] = { name: spec.name, loaded: true, loop: false, custom: false, playing: false, bpm: 0 }
+      this.pads[index] = { name: spec.name, loaded: true, loop: false, custom: false, playing: false, looping: false, bpm: 0, inSec: null, outSec: null }
     })
   }
 
-  loadPad(index: number, buffer: AudioBuffer, name: string, bpm: number, loop: boolean, custom: boolean) {
+  loadPad(index: number, buffer: AudioBuffer, name: string, bpm: number, loop: boolean, custom: boolean, inSec: number | null = null, outSec: number | null = null) {
     this.stopPad(index)
     this.padBuffers[index] = buffer
-    this.pads[index] = { name, loaded: true, loop, custom, playing: false, bpm }
+    this.pads[index] = { name, loaded: true, loop, custom, playing: false, looping: false, bpm, inSec, outSec }
+    this.emit()
+  }
+
+  renamePad(index: number, name: string) {
+    const pad = this.pads[index]
+    if (!pad?.loaded) return
+    pad.name = name.trim() || pad.name
+    this.emit()
+  }
+
+  setPadLoop(index: number, loop: boolean) {
+    const pad = this.pads[index]
+    if (!pad?.loaded) return
+    if (!loop && pad.playing) this.stopPad(index)
+    pad.loop = loop
+    this.emit()
+  }
+
+  emptyPad(index: number) {
+    this.stopPad(index)
+    this.padBuffers[index] = null
+    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: true, playing: false, looping: false, bpm: 0, inSec: null, outSec: null }
     this.emit()
   }
 
   clearPad(index: number) {
+    this.emptyPad(index)
+    this.flash(`Cleared Pad ${index + 1}`)
+  }
+
+  restorePad(index: number) {
     this.stopPad(index)
     this.padBuffers[index] = null
-    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: false, playing: false, bpm: 0 }
+    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: false, playing: false, looping: false, bpm: 0, inSec: null, outSec: null }
     this.loadFactorySamples()
+    this.flash(`Pad ${index + 1} restored to its default sample.`)
     this.emit()
   }
 
@@ -607,29 +643,44 @@ export class Engine {
       this.flash('Load a track before capturing a loop.')
       return null
     }
-    const beat = 60 / Math.max(1, deck.originalBpm)
-    const beats = deck.loopOn ? Math.max(0.25, (deck.loopEnd - deck.loopStart) / beat) : 4
-    const start = deck.loopOn ? deck.loopStart : Math.max(0, deck.playhead - beats * beat)
-    const end = deck.loopOn ? deck.loopEnd : Math.min(deck.duration, start + beats * beat)
-    const slice = sliceAudioBuffer(this.ctx, buffer, start, end)
+    const region = this.captureRegion(deck)
+    if (!region) {
+      this.flash('Set IN and OUT on this deck, then tap Capture Loop.')
+      return null
+    }
+    const slice = sliceAudioBuffer(this.ctx, buffer, region.start, region.end)
     const name = `${deck.title} loop`
-    this.loadPad(index, slice, name, deck.effectiveBpm, true, true)
-    this.flash(`Captured ${beats.toFixed(beats >= 2 ? 0 : 2)} beats into pad ${index + 1}.`)
-    return { buffer: slice, name, bpm: deck.effectiveBpm }
+    this.loadPad(index, slice, name, deck.effectiveBpm, true, true, region.start, region.end)
+    this.flash(`Saved loop to Pad ${index + 1} (${formatLoopRange(region.start, region.end)})`)
+    return { buffer: slice, name, bpm: deck.effectiveBpm, loop: true, inSec: region.start, outSec: region.end }
   }
 
-  triggerPad(index: number) {
+  loopRegion(id: DeckId) {
+    return this.captureRegion(this.decks[id])
+  }
+
+  private captureRegion(deck: DeckState) {
+    if (deck.loopIn != null && deck.loopOut != null && deck.loopOut - deck.loopIn >= 0.05) {
+      return { start: deck.loopIn, end: deck.loopOut }
+    }
+    if (deck.loopEnd - deck.loopStart >= 0.05) {
+      return { start: deck.loopStart, end: deck.loopEnd }
+    }
+    return null
+  }
+
+  triggerPad(index: number, loop = false) {
     const buffer = this.padBuffers[index]
     const pad = this.pads[index]
     if (!this.ctx || !buffer || !pad?.loaded) return
-    if (pad.loop && pad.playing) {
+    if (pad.playing) {
       this.stopPad(index)
       this.emit()
       return
     }
     const src = this.ctx.createBufferSource()
     src.buffer = buffer
-    src.loop = pad.loop
+    src.loop = loop
     if (pad.bpm > 0) {
       const masterBpm = this.decks[this.masterDeck].effectiveBpm || pad.bpm
       src.playbackRate.value = masterBpm / pad.bpm
@@ -638,22 +689,15 @@ export class Engine {
     src.start()
     this.padSources[index].push(src)
     pad.playing = true
+    pad.looping = loop
     src.onended = () => {
       this.padSources[index] = this.padSources[index].filter((item) => item !== src)
       if (!this.padSources[index].length) {
         pad.playing = false
+        pad.looping = false
         this.emit()
       }
     }
-    if (!pad.loop && this.padSources[index].length > 4) {
-      const old = this.padSources[index].shift()
-      try {
-        old?.stop()
-      } catch {
-        /* voice already ended */
-      }
-    }
-    if (!pad.loop) pad.playing = false
     this.emit()
   }
 
@@ -666,7 +710,10 @@ export class Engine {
       }
     }
     this.padSources[index] = []
-    if (this.pads[index]) this.pads[index].playing = false
+    if (this.pads[index]) {
+      this.pads[index].playing = false
+      this.pads[index].looping = false
+    }
   }
 
   loadToDeck(id: DeckId, buffer: AudioBuffer, info: LoadInfo) {
@@ -692,6 +739,9 @@ export class Engine {
     deck.loopOn = false
     deck.loopBeats = null
     deck.loopIn = null
+    deck.loopOut = null
+    deck.loopStart = 0
+    deck.loopEnd = 0
     deck.playing = false
     deck.braking = false
     deck.synced = false
@@ -922,62 +972,102 @@ export class Engine {
     deck.loopEnd = Math.min(deck.duration, deck.loopStart + beats * beat)
     deck.loopOn = deck.loopEnd - deck.loopStart > 0.01
     deck.loopBeats = beats
+    deck.loopIn = deck.loopStart
+    deck.loopOut = deck.loopEnd
     this.postLoop(id)
     this.emit()
   }
 
   loopIn(id: DeckId) {
     const deck = this.decks[id]
-    if (!deck.loaded) return
-    deck.loopIn = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
-    this.flash('Loop in set. Press OUT on the next downbeat.')
+    if (!deck.loaded) {
+      this.flash(`Load a track onto Deck ${id} first.`)
+      return
+    }
+    const marked = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    deck.loopIn = clamp(marked, 0, Math.max(0, deck.duration - 0.05))
+    deck.loopOut = null
+    this.flash('IN set. Move the playhead forward, then tap OUT.')
+    this.emit()
   }
 
   loopOut(id: DeckId) {
     const deck = this.decks[id]
-    if (!deck.loaded || deck.loopIn == null) {
-      this.flash('Set Loop In first.')
+    if (!deck.loaded) {
+      this.flash(`Load a track onto Deck ${id} first.`)
       return
     }
-    const end = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
-    if (end <= deck.loopIn + 0.01) {
-      this.flash('Loop out has to land after loop in.')
+    if (deck.loopIn == null) {
+      this.flash('Tap IN first, then move forward and tap OUT.')
       return
     }
+    const beat = 60 / Math.max(1, deck.originalBpm)
+    let end = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    if (end + 0.001 < deck.loopIn) {
+      this.flash('OUT is before IN. Move past the IN marker, then tap OUT.')
+      return
+    }
+    let lengthened = false
+    if (end < deck.loopIn + 0.25) {
+      end = this.quantize ? deck.loopIn + beat : deck.loopIn + 0.25
+      if (end < deck.loopIn + 0.25) end = deck.loopIn + 0.25
+      lengthened = true
+    }
+    end = Math.min(deck.duration, end)
+    if (end < deck.loopIn + 0.05) {
+      this.flash('The track ends too soon for an OUT point.')
+      return
+    }
+    deck.loopOut = end
     deck.loopStart = deck.loopIn
     deck.loopEnd = end
     deck.loopOn = true
-    deck.loopBeats = (end - deck.loopStart) / (60 / deck.originalBpm)
+    deck.loopBeats = (end - deck.loopStart) / beat
     this.postLoop(id)
+    this.flash(lengthened ? 'OUT was too close to IN, so the loop was lengthened.' : 'Loop locked from IN to OUT.')
     this.emit()
   }
 
   loopHalve(id: DeckId) {
     const deck = this.decks[id]
-    if (!deck.loopOn) return
-    const length = Math.max(0.01, (deck.loopEnd - deck.loopStart) / 2)
-    deck.loopEnd = deck.loopStart + length
+    if (!deck.loopOn) {
+      this.flash('Start a loop before using /2.')
+      return
+    }
+    const length = Math.max(0.25, (deck.loopEnd - deck.loopStart) / 2)
+    deck.loopEnd = Math.min(deck.duration, deck.loopStart + length)
+    deck.loopOut = deck.loopEnd
     deck.loopBeats = length / (60 / deck.originalBpm)
     this.postLoop(id)
+    this.flash('Loop halved.')
     this.emit()
   }
 
   loopDouble(id: DeckId) {
     const deck = this.decks[id]
-    if (!deck.loopOn) return
+    if (!deck.loopOn) {
+      this.flash('Start a loop before using ×2.')
+      return
+    }
     const length = (deck.loopEnd - deck.loopStart) * 2
     deck.loopEnd = Math.min(deck.duration, deck.loopStart + length)
+    deck.loopOut = deck.loopEnd
     deck.loopBeats = (deck.loopEnd - deck.loopStart) / (60 / deck.originalBpm)
     this.postLoop(id)
+    this.flash('Loop doubled.')
     this.emit()
   }
 
   reloop(id: DeckId) {
     const deck = this.decks[id]
-    if (deck.loopEnd <= deck.loopStart) return
+    if (deck.loopEnd <= deck.loopStart) {
+      this.flash('Set a loop with IN and OUT, or tap a loop length, before Reloop.')
+      return
+    }
     deck.loopOn = true
     this.seek(id, deck.loopStart)
     this.postLoop(id)
+    this.flash('Reloop.')
     if (!deck.playing) this.play(id)
     else this.emit()
   }
@@ -988,6 +1078,7 @@ export class Engine {
     deck.loopBeats = null
     this.postLoop(id)
     if (deck.slip) this.post(id, { type: 'returnSlip' })
+    this.flash('Loop exited. IN and OUT stay marked for Reloop or Capture Loop.')
     this.emit()
   }
 
