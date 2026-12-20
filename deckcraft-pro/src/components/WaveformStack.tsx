@@ -1,0 +1,226 @@
+import { useEffect, useRef, useState } from 'react'
+import { formatTime } from '../audio/camelot'
+import type { DeckId, Waveform } from '../audio/types'
+import { PAD_COLORS } from '../audio/types'
+import { engine } from '../studio'
+import { useWheel } from './controls'
+
+export function WaveformStack() {
+  const [zoom, setZoom] = useState(4)
+  const zoomRef = useRef<HTMLInputElement>(null)
+  useWheel(zoomRef, (direction) => setZoom((value) => Math.max(1, Math.min(8, value + direction))))
+  return (
+    <div className="wave-stack" data-testid="waveforms">
+      <div className="wave-tools">
+        <span>Waveforms</span>
+        <button type="button" onClick={() => setZoom((value) => Math.max(1, value - 1))} aria-label="Zoom out">
+          −
+        </button>
+        <input
+          ref={zoomRef}
+          className="zoom"
+          type="range"
+          title="Scroll to zoom"
+          min={1}
+          max={8}
+          step={1}
+          value={zoom}
+          aria-label="Waveform zoom"
+          onChange={(event) => setZoom(Number(event.target.value))}
+        />
+        <button type="button" onClick={() => setZoom((value) => Math.min(8, value + 1))} aria-label="Zoom in">
+          +
+        </button>
+        <em>{Math.round(64 / zoom)} beats</em>
+      </div>
+      <div className="waves">
+        <WaveCanvas id="A" zoom={zoom} overview={false} />
+        <WaveCanvas id="B" zoom={zoom} overview={false} />
+      </div>
+      <div className="overviews">
+        <WaveCanvas id="A" zoom={1} overview />
+        <WaveCanvas id="B" zoom={1} overview />
+      </div>
+    </div>
+  )
+}
+
+function WaveCanvas({ id, zoom, overview }: { id: DeckId; zoom: number; overview: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    let raf = 0
+    let lastW = 0
+    let lastH = 0
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect()
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const w = Math.max(1, Math.floor(rect.width * dpr))
+      const h = Math.max(1, Math.floor(rect.height * dpr))
+      if (w !== lastW || h !== lastH) {
+        canvas.width = w
+        canvas.height = h
+        lastW = w
+        lastH = h
+      }
+      const ctx = canvas.getContext('2d')
+      if (ctx) paint(ctx, w, h, id, overview, zoomRef.current)
+      raf = requestAnimationFrame(draw)
+    }
+    raf = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(raf)
+  }, [id, overview])
+
+  function seekAt(event: React.PointerEvent<HTMLCanvasElement>) {
+    const deck = engine.decks[id]
+    if (!deck.loaded || deck.duration <= 0) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+    if (overview) {
+      engine.seek(id, ratio * deck.duration)
+      return
+    }
+    const beat = 60 / Math.max(1, deck.originalBpm)
+    const windowSec = (64 / zoomRef.current) * beat
+    const start = deck.playhead - windowSec / 2
+    engine.seek(id, start + ratio * windowSec)
+  }
+
+  function pointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    seekAt(event)
+  }
+
+  return (
+    <canvas
+      ref={ref}
+      className={`wave touch ${overview ? 'overview' : 'detail'} deck-${id.toLowerCase()}`}
+      data-testid={overview ? `overview-${id.toLowerCase()}` : `waveform-${id.toLowerCase()}`}
+      onPointerDown={pointerDown}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) seekAt(event)
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+    />
+  )
+}
+
+function paint(ctx: CanvasRenderingContext2D, w: number, h: number, id: DeckId, overview: boolean, zoom: number) {
+  const deck = engine.decks[id]
+  const accent = id === 'A' ? '#00e5ff' : '#ff2e93'
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = '#0c1018'
+  ctx.fillRect(0, 0, w, h)
+  if (!deck.loaded || !deck.waveform || deck.duration <= 0) {
+    const scale = Math.min(2, window.devicePixelRatio || 1)
+    ctx.fillStyle = 'rgba(232,237,247,0.45)'
+    ctx.font = `600 ${Math.round(Math.max(11, Math.min(16, (h / scale) * 0.22)) * scale)}px Outfit, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(overview ? '' : `Deck ${id}`, w / 2, h / 2)
+    return
+  }
+  const beat = 60 / Math.max(1, deck.originalBpm)
+  const windowSec = overview ? deck.duration : (64 / zoom) * beat
+  const start = overview ? 0 : deck.playhead - windowSec / 2
+  const end = start + windowSec
+  drawBands(ctx, deck.waveform, w, h, start, end, deck.duration)
+  drawGrid(ctx, w, h, start, end, beat, deck.gridOffset)
+  if (deck.loopOn) shade(ctx, w, h, start, end, deck.loopStart, deck.loopEnd, 'rgba(61,255,154,0.16)')
+  deck.cues.forEach((cue, index) => {
+    if (cue == null) return
+    marker(ctx, w, h, start, end, cue, PAD_COLORS[index] || accent, overview ? 0 : 7)
+  })
+  if (deck.slip && !overview) marker(ctx, w, h, start, end, deck.sliphead, 'rgba(255,255,255,0.45)', 0)
+  marker(ctx, w, h, start, end, deck.playhead, accent, 0)
+  if (!overview) {
+    ctx.fillStyle = accent
+    const scale = Math.min(2, window.devicePixelRatio || 1)
+    ctx.font = `600 ${Math.round(Math.max(10, Math.min(13, (h / scale) * 0.14)) * scale)}px JetBrains Mono, monospace`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillText(`${id}  ${formatTime(Math.max(0, deck.playhead))}`, 8, 6)
+  }
+}
+
+function drawBands(ctx: CanvasRenderingContext2D, wave: Waveform, w: number, h: number, start: number, end: number, duration: number) {
+  const layers: { data: Float32Array; color: string; gain: number }[] = [
+    { data: wave.high, color: 'rgba(0,229,255,0.85)', gain: 0.96 },
+    { data: wave.mid, color: 'rgba(120,220,90,0.9)', gain: 0.72 },
+    { data: wave.low, color: 'rgba(255,107,53,0.95)', gain: 0.5 },
+  ]
+  const mid = h / 2
+  const span = end - start
+  for (const layer of layers) {
+    ctx.beginPath()
+    let drawing = false
+    for (let x = 0; x < w; x++) {
+      const time = start + (x / Math.max(1, w - 1)) * span
+      if (time < 0 || time >= duration) continue
+      const amp = samplePeak(layer.data, time, duration) * layer.gain * (h * 0.46)
+      if (!drawing) {
+        ctx.moveTo(x, mid)
+        drawing = true
+      }
+      ctx.lineTo(x, mid - amp)
+    }
+    for (let x = w - 1; x >= 0; x--) {
+      const time = start + (x / Math.max(1, w - 1)) * span
+      if (time < 0 || time >= duration) continue
+      const amp = samplePeak(layer.data, time, duration) * layer.gain * (h * 0.46)
+      ctx.lineTo(x, mid + amp)
+    }
+    if (!drawing) continue
+    ctx.closePath()
+    ctx.fillStyle = layer.color
+    ctx.fill()
+  }
+}
+
+function samplePeak(data: Float32Array, time: number, duration: number) {
+  if (duration <= 0 || data.length === 0 || time < 0 || time >= duration) return 0
+  const index = Math.floor((time / duration) * data.length)
+  if (index < 0 || index >= data.length) return 0
+  return data[index]
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, start: number, end: number, beat: number, offset: number) {
+  const span = end - start
+  if (span <= 0) return
+  const first = offset + Math.ceil((Math.max(0, start) - offset) / beat - 1e-6) * beat
+  for (let time = Math.max(0, first); time < end; time += beat) {
+    const x = ((time - start) / span) * w
+    const bar = Math.round((time - offset) / beat) % 4 === 0
+    ctx.fillStyle = bar ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.1)'
+    ctx.fillRect(x, 0, bar ? 1.5 : 1, h)
+  }
+}
+
+function shade(ctx: CanvasRenderingContext2D, w: number, h: number, start: number, end: number, a: number, b: number, color: string) {
+  const span = end - start
+  const x1 = ((a - start) / span) * w
+  const x2 = ((b - start) / span) * w
+  ctx.fillStyle = color
+  ctx.fillRect(Math.min(x1, x2), 0, Math.abs(x2 - x1), h)
+}
+
+function marker(ctx: CanvasRenderingContext2D, w: number, h: number, start: number, end: number, time: number, color: string, head: number) {
+  const span = end - start
+  if (span <= 0) return
+  const x = ((time - start) / span) * w
+  if (x < -4 || x > w + 4) return
+  ctx.fillStyle = color
+  ctx.fillRect(x - 1, 0, 2, h)
+  if (head > 0) {
+    ctx.beginPath()
+    ctx.moveTo(x - head, 0)
+    ctx.lineTo(x + head, 0)
+    ctx.lineTo(x, head + 2)
+    ctx.fill()
+  }
+}

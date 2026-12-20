@@ -26,7 +26,9 @@
   <div id=btBanner class="banner hidden">Bluetooth or high-latency input detected. For iPad Pro, a wired mic through a USB-C audio interface stays in time with the track.</div>
   <div class=kgrid>
     <section class=pane>
-      <h3>ROTATION</h3>
+      <h3>SONG REQUESTS <span class=badge id=pendingBadge>0</span></h3>
+      <div id=pendingRequests></div>
+      <h3 style="margin-top:12px">ROTATION</h3>
       <div id=queue></div>
       <h3 style="margin-top:12px">GUESTS</h3>
       <div class=presets id=singPresets>
@@ -67,7 +69,7 @@
       <div class=fader><span>Tempo</span><input id=tempo type=range min=-25 max=25 value=0><b id=tempoV>0%</b></div>
       <div class=proOnly>
         <div class=fader><span>Loudness</span><input id=loud type=range min=0 max=100 value=90><b id=loudV>90</b></div>
-        <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input id=autoApprove type=checkbox checked style="width:auto"> Auto-approve phone requests</label>
+        <p class=banner>Guest song requests always wait for host approval.</p>
         <label>Songs per singer <input id=songLimit type=number min=1 max=8 value=2></label>
         <div class=fader><span>Lyric offset</span><input id=offset type=range min=-1500 max=1500 value=0><b id=offV>0</b></div>
         <div style="display:flex;gap:6px;margin-top:8px"><input id=ticker maxlength=140 placeholder="Stage ticker"><button id=tickerGo type=button>Send</button></div>

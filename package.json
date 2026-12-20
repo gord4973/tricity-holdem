@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "build:dj": "npm --prefix deckcraft-pro install && npm --prefix deckcraft-pro run build",
     "test": "node --test test/engine.test.js test/standings.test.js test/stats.test.js test/bj-engine.test.js test/gorilla-math.test.js test/madness-math.test.js test/craps-engine.test.js test/craps-voice.test.js test/casino-smoke.test.js test/roulette-engine.test.js test/roulette-server.test.js test/vehicle-tools.test.js test/teamquiz-server.test.js test/build-quiz.test.js test/team-training.test.js test/club-smoke.test.js",
     "e2e": "node test/e2e.js",
     "e2e:craps": "node test/craps-e2e.js"

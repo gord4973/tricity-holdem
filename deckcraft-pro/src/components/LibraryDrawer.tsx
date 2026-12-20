@@ -1,0 +1,387 @@
+import { useMemo, useState } from 'react'
+import { bpmCompatible, formatClock, harmonicRelation, harmonicTone, parseCamelot } from '../audio/camelot'
+import type { DeckId, TrackSource } from '../audio/types'
+import type { TrackRecord } from '../lib/db'
+import { sliceAudioBuffer } from '../audio/wav'
+import { useCatalogRevision, useEngineRevision } from '../hooks'
+import { catalog, engine } from '../studio'
+
+const SOURCE: Record<TrackSource, string> = {
+  builtin: 'Built-in',
+  local: 'Local iPad',
+  'google-drive': 'Google Drive',
+  onedrive: 'OneDrive',
+  url: 'Cloud URL',
+}
+
+type SortKey = 'title' | 'artist' | 'album' | 'bpm' | 'key' | 'duration' | 'source'
+
+export function LibraryDrawer({
+  open,
+  selected,
+  onClose,
+  onLoad,
+}: {
+  open: boolean
+  selected: DeckId
+  onClose: () => void
+  onLoad: (track: TrackRecord, deck: DeckId) => void
+}) {
+  useCatalogRevision()
+  useEngineRevision()
+  const [query, setQuery] = useState('')
+  const [sortKey, setSortKey] = useState<SortKey>('title')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [crate, setCrate] = useState('all')
+  const [bpmOnly, setBpmOnly] = useState(false)
+  const [note, setNote] = useState('')
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [cloudOpen, setCloudOpen] = useState(false)
+  const [listOpen, setListOpen] = useState(false)
+
+  const reference = engine.decks[engine.masterDeck].loaded
+    ? engine.decks[engine.masterDeck]
+    : engine.decks.A.loaded
+      ? engine.decks.A
+      : engine.decks.B
+
+  const crateName = (id: string) => catalog.crates.find((item) => item.id === id)?.name || ({ demo: 'Demo crate', local: 'On this iPad', cloud: 'Cloud links' } as Record<string, string>)[id] || id
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    let list = catalog.tracks.filter((track) => {
+      if (crate !== 'all' && track.crateId !== crate) return false
+      if (q && !`${track.title} ${track.artist} ${track.album} ${track.key}`.toLowerCase().includes(q)) return false
+      if (bpmOnly && reference.loaded && !bpmCompatible(track.bpm, reference.effectiveBpm || reference.originalBpm)) return false
+      return true
+    })
+    list = [...list].sort((a, b) => compare(a, b, sortKey) * (sortDir === 'asc' ? 1 : -1))
+    return list
+  }, [query, sortKey, sortDir, crate, bpmOnly, reference.loaded, reference.effectiveBpm, reference.originalBpm, catalog.tracks, catalog.revision])
+
+  function header(key: SortKey, label: string) {
+    return (
+      <button
+        type="button"
+        className={sortKey === key ? 'sort on' : 'sort'}
+        onClick={() => {
+          if (sortKey === key) setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))
+          else {
+            setSortKey(key)
+            setSortDir(key === 'title' || key === 'artist' ? 'asc' : 'desc')
+          }
+        }}
+      >
+        {label}
+        {sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+      </button>
+    )
+  }
+
+  async function importFiles(files: File[]) {
+    if (!engine.ctx) {
+      engine.flash('Power on the console before importing.')
+      return
+    }
+    try {
+      setNote('Reading files…')
+      await catalog.importFiles(engine.ctx, files, (label) => setNote(label))
+      setNote(`Imported ${files.length} file${files.length === 1 ? '' : 's'}.`)
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : 'Import failed.')
+    }
+  }
+
+  async function preview(track: TrackRecord) {
+    if (!engine.ctx) return
+    if (previewId === track.id) {
+      engine.stopPreview()
+      setPreviewId(null)
+      return
+    }
+    try {
+      const buffer = await catalog.materialize(engine.ctx, track)
+      const start = Math.min(8, Math.max(0, buffer.duration * 0.2))
+      const end = Math.min(buffer.duration, start + 10)
+      engine.preview(sliceAudioBuffer(engine.ctx, buffer, start, end))
+      setPreviewId(track.id)
+    } catch (error) {
+      engine.flash(error instanceof Error ? error.message : 'Preview failed. The host may be blocking the download.')
+    }
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="overlay" data-testid="library-panel" role="dialog" aria-label="Master song library">
+      <div className="sheet">
+        <header className="sheet-bar">
+          <div>
+            <strong>Master song library</strong>
+            <p>On iPad, the Files picker includes On My iPad, iCloud Drive, Google Drive, and OneDrive.</p>
+          </div>
+          <button type="button" onClick={onClose}>Close</button>
+        </header>
+        <div className="lib-tools">
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, artist, album, key" aria-label="Search library" />
+          <label className="check">
+            <input type="checkbox" checked={bpmOnly} onChange={(event) => setBpmOnly(event.target.checked)} />
+            ±6% BPM
+          </label>
+          <select value={crate} aria-label="Crate" onChange={(event) => setCrate(event.target.value)}>
+            <option value="all">All crates</option>
+            {Array.from(new Set(['demo', 'local', 'cloud', ...catalog.crates.map((item) => item.id), ...catalog.tracks.map((track) => track.crateId)])).map((id) => (
+              <option key={id} value={id}>{crateName(id)}</option>
+            ))}
+          </select>
+          <FileButton label="Import files" multiple onFiles={(files) => void importFiles(files)} />
+          <FolderButton onFiles={(files) => void importFiles(files)} />
+          <button type="button" onClick={() => setCloudOpen(true)}>Cloud link</button>
+          <button type="button" onClick={() => setListOpen(true)}>Import / export</button>
+          <CrateForm />
+        </div>
+        {note ? <p className="note">{note}</p> : null}
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{header('title', 'Song')}</th>
+                <th>{header('artist', 'Artist')}</th>
+                <th>{header('album', 'Album')}</th>
+                <th>{header('bpm', 'BPM')}</th>
+                <th>{header('key', 'Key')}</th>
+                <th>{header('duration', 'Time')}</th>
+                <th>{header('source', 'Source')}</th>
+                <th>Match</th>
+                <th>Crate</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((track) => {
+                const relation = reference.loaded ? harmonicRelation(track.key, reference.key) : 'unknown'
+                const tone = harmonicTone(relation)
+                const href = safeHref(track.url)
+                return (
+                  <tr key={track.id} data-testid={`track-${track.id}`}>
+                    <td>
+                      <button type="button" className="linkish" onClick={() => onLoad(track, selected)}>
+                        {track.title}
+                      </button>
+                    </td>
+                    <td>{track.artist}</td>
+                    <td>{track.album}</td>
+                    <td className="num">{track.bpm ? track.bpm.toFixed(1) : '—'}</td>
+                    <td className="num">{track.key || '—'}</td>
+                    <td className="num">{track.duration ? formatClock(track.duration) : '—'}</td>
+                    <td>{SOURCE[track.source] || track.source}</td>
+                    <td><i className={`dot ${tone}`} title={relation} /></td>
+                    <td>
+                      <select
+                        aria-label={`Crate for ${track.title}`}
+                        value={track.crateId}
+                        onChange={(event) => void catalog.moveToCrate(track.id, event.target.value)}
+                      >
+                        {Array.from(new Set([track.crateId, 'demo', 'local', 'cloud', ...catalog.crates.map((item) => item.id)])).map((id) => (
+                          <option key={id} value={id}>{crateName(id)}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="actions">
+                      <button type="button" data-testid={`load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>A</button>
+                      <button type="button" data-testid={`load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>B</button>
+                      <button type="button" onClick={() => void preview(track)}>{previewId === track.id ? 'Stop' : 'Preview'}</button>
+                      {href ? (
+                        <a href={href} target="_blank" rel="noopener noreferrer">Open link</a>
+                      ) : (
+                        <button type="button" disabled>Open link</button>
+                      )}
+                      {track.source !== 'builtin' ? (
+                        <button type="button" onClick={() => void catalog.removeTrack(track.id)}>Remove</button>
+                      ) : null}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {!rows.length ? <p className="empty">No tracks match. Power on to craft the demo crate, or import audio.</p> : null}
+        </div>
+        {cloudOpen ? <CloudForm onClose={() => setCloudOpen(false)} onNote={setNote} /> : null}
+        {listOpen ? <ListForm onClose={() => setListOpen(false)} onNote={setNote} /> : null}
+      </div>
+    </div>
+  )
+}
+
+function compare(a: TrackRecord, b: TrackRecord, key: SortKey) {
+  if (key === 'bpm' || key === 'duration') return (a[key] || 0) - (b[key] || 0)
+  if (key === 'key') return keyRank(a.key) - keyRank(b.key)
+  return String(a[key] || '').localeCompare(String(b[key] || ''))
+}
+
+function keyRank(key: string) {
+  const parsed = parseCamelot(key)
+  if (!parsed) return 999
+  return parsed.number * 2 + (parsed.letter === 'B' ? 1 : 0)
+}
+
+function safeHref(url: string) {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString()
+  } catch {
+    /* not a link */
+  }
+  return ''
+}
+
+function FileButton({ label, multiple, onFiles }: { label: string; multiple?: boolean; onFiles: (files: File[]) => void }) {
+  return (
+    <label className="file-btn">
+      {label}
+      <input
+        className="sr-only"
+        type="file"
+        multiple={multiple}
+        accept="audio/*,.mp3,.wav,.wave,.m4a,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.mp4,.caf"
+        onChange={(event) => {
+          onFiles([...(event.target.files || [])])
+          event.target.value = ''
+        }}
+      />
+    </label>
+  )
+}
+
+function FolderButton({ onFiles }: { onFiles: (files: File[]) => void }) {
+  return (
+    <label className="file-btn">
+      Import folder
+      <input
+        className="sr-only"
+        type="file"
+        multiple
+        ref={(node) => {
+          node?.setAttribute('webkitdirectory', '')
+          node?.setAttribute('directory', '')
+        }}
+        onChange={(event) => {
+          onFiles([...(event.target.files || [])])
+          event.target.value = ''
+        }}
+      />
+    </label>
+  )
+}
+
+function CrateForm() {
+  const [name, setName] = useState('')
+  return (
+    <form
+      className="crate-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!name.trim()) return
+        void catalog.addCrate(name)
+        setName('')
+      }}
+    >
+      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="New crate" aria-label="New crate name" />
+      <button type="submit">Add</button>
+    </form>
+  )
+}
+
+function CloudForm({ onClose, onNote }: { onClose: () => void; onNote: (note: string) => void }) {
+  const [url, setUrl] = useState('')
+  const [title, setTitle] = useState('')
+  const [artist, setArtist] = useState('')
+  const [album, setAlbum] = useState('')
+  const [bpm, setBpm] = useState('')
+  const [key, setKey] = useState('')
+  return (
+    <form
+      className="modal"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void catalog
+          .importUrl(url, { title, artist, album, bpm: Number(bpm) || 0, key })
+          .then((result) => {
+            onNote(result.note)
+            onClose()
+          })
+          .catch((error: unknown) => onNote(error instanceof Error ? error.message : 'Could not save that link.'))
+      }}
+    >
+      <h3>Add a cloud link</h3>
+      <p>Paste a direct audio URL, a Google Drive file link, or a OneDrive share link. Drive links are rewritten to a download URL when the file id is present. Browsers often block those downloads (CORS). If playback fails, open the link or import the file through Files, where Drive and OneDrive already appear.</p>
+      <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" aria-label="Audio URL" required />
+      <div className="form-grid">
+        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Song title" aria-label="Song title" />
+        <input value={artist} onChange={(event) => setArtist(event.target.value)} placeholder="Artist" aria-label="Artist" />
+        <input value={album} onChange={(event) => setAlbum(event.target.value)} placeholder="Album" aria-label="Album" />
+        <input value={bpm} onChange={(event) => setBpm(event.target.value)} placeholder="BPM" aria-label="BPM" inputMode="decimal" />
+        <input value={key} onChange={(event) => setKey(event.target.value)} placeholder="Key, e.g. 8A" aria-label="Key" />
+      </div>
+      <div className="pair">
+        <button type="submit">Save link</button>
+        <button type="button" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function ListForm({ onClose, onNote }: { onClose: () => void; onNote: (note: string) => void }) {
+  const [text, setText] = useState('')
+  function download(filename: string, body: string, type: string) {
+    const blob = new Blob([body], { type })
+    const href = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = href
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(href)
+  }
+  return (
+    <form
+      className="modal"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void catalog
+          .importList(text)
+          .then((count) => {
+            onNote(`Imported ${count} catalog row${count === 1 ? '' : 's'}. Audio is fetched when you load a row.`)
+            onClose()
+          })
+          .catch((error: unknown) => onNote(error instanceof Error ? error.message : 'Could not read that list.'))
+      }}
+    >
+      <h3>Master song list</h3>
+      <p>Export CSV or JSON to share the catalog, including cloud hyperlinks. Import a list to rebuild it on another iPad. Files themselves stay on this device until you load a link.</p>
+      <div className="pair">
+        <button type="button" onClick={() => download('deckcraft-library.csv', catalog.exportCsv(), 'text/csv')}>Export CSV</button>
+        <button type="button" onClick={() => download('deckcraft-library.json', catalog.exportJson(), 'application/json')}>Export JSON</button>
+        <label className="file-btn">
+          Open file
+          <input
+            className="sr-only"
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (!file) return
+              void file.text().then(setText)
+              event.target.value = ''
+            }}
+          />
+        </label>
+      </div>
+      <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste CSV or JSON" aria-label="Catalog CSV or JSON" rows={6} />
+      <div className="pair">
+        <button type="submit">Import list</button>
+        <button type="button" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  )
+}

@@ -7,6 +7,7 @@ const pathPin = (location.pathname.match(/\/k\/(\d{4})/) || [])[1] || new URLSea
 if (pathPin) $('pin').value = pathPin;
 let token = localStorage.getItem('karaokeeToken') || '';
 let st = null, me = null, catalog = [], lrc = [], offset = 0;
+let micStream = null, micStatus = 'off', micCtx = null, micAnalyser = null, micLevel = 0, lastMicReport = 0;
 
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
 
@@ -22,13 +23,14 @@ async function join() {
   token = r.token; me = r.id; localStorage.setItem('karaokeeToken', token); localStorage.setItem('karaokeePin', pin); localStorage.setItem('karaokeeName', r.name);
   st = r.state; $('join').classList.add('hidden'); $('room').classList.remove('hidden');
   $('status').textContent = 'PIN ' + pin;
+  paintMic();
   render();
 }
 async function rejoin() {
   const pin = localStorage.getItem('karaokeePin') || $('pin').value;
   if (!token || !pin) return;
   const r = await emit('guest:join', { pin, token, name: localStorage.getItem('karaokeeName') || '' });
-  if (!r.error) { st = r.state; me = r.id; $('join').classList.add('hidden'); $('room').classList.remove('hidden'); render(); }
+  if (!r.error) { st = r.state; me = r.id; $('join').classList.add('hidden'); $('room').classList.remove('hidden'); paintMic(); render(); }
 }
 
 function render() {
@@ -36,8 +38,15 @@ function render() {
   const song = st.song;
   $('now').textContent = st.now ? (st.now.name + ' · ' + st.now.song.title) : (song ? song.title : 'Waiting for the host');
   $('rtc').textContent = st.webrtc ? 'Cloudflare Realtime is configured. In-room guests stay on lyrics unless the host opens singalong.' : 'In-room synced lyrics + local audio. Live cloud audio badge: fallback until CLOUDFLARE_APP_ID and CLOUDFLARE_APP_TOKEN are set.';
-  const mine = (st.queue || []).filter(q => q.guestId === me && !['done', 'rejected', 'skipped'].includes(q.status));
-  $('mine').textContent = mine.length ? ('Your requests: ' + mine.map(q => q.song.title + ' (' + q.status + ')').join(', ')) : 'No songs requested yet.';
+  const mine = (st.queue || []).filter(q => q.guestId === me && !['done', 'skipped'].includes(q.status));
+  $('mine').innerHTML = mine.length ? mine.map(q => {
+    const title = esc(q.song && q.song.title || 'song');
+    if (q.status === 'pending') return '<div class=banner>Waiting for host approval: <b>' + title + '</b></div>';
+    if (q.status === 'rejected') return '<div class=banner>The host declined <b>' + title + '</b>.</div>';
+    if (q.status === 'playing') return '<div class=banner>Now singing: <b>' + title + '</b></div>';
+    return '<div class=banner>Approved · in the singing queue: <b>' + title + '</b></div>';
+  }).join('') : 'No songs requested yet.';
+  paintMic();
   const scoring = !!st.scoring;
   $('scoreCard').classList.toggle('hidden', !scoring);
   if (scoring) {
@@ -65,7 +74,92 @@ async function loadLyrics(song) {
   if (song && song.lrc && String(song.lrc).startsWith('/')) { try { lrc = parseLrc(await (await fetch(song.lrc)).text()); } catch (e) {} }
 }
 
+function myGuest() { return st && (st.guests || []).find(g => g.id === me); }
+function paintMic() {
+  const labels = { off: 'Mic Off', on: 'Listening / Mic On', muted: 'Muted', needed: 'Permission Needed', denied: 'Denied' };
+  $('micStatus').textContent = labels[micStatus] || 'Mic Off';
+  const btn = $('micBtn');
+  btn.classList.toggle('on', micStatus === 'on');
+  btn.classList.toggle('muted', micStatus === 'muted');
+  btn.classList.toggle('denied', micStatus === 'denied');
+  btn.setAttribute('aria-pressed', micStatus === 'on' ? 'true' : 'false');
+  btn.textContent = micStatus === 'on' ? 'Mic OFF' : 'Mic ON';
+  $('micMeterWrap').hidden = micStatus !== 'on';
+  if (micStatus === 'on') $('micHint').textContent = 'Your microphone is live. Tap Mic OFF to mute this device.';
+  else if (micStatus === 'muted') $('micHint').textContent = 'Microphone is muted. Tap Mic ON to unmute.';
+  else if (micStatus === 'needed') $('micHint').textContent = 'Allow the microphone when the browser asks. Then you can sing along.';
+  else if (micStatus === 'denied') $('micHint').textContent = 'Microphone access is blocked for this site.';
+  else $('micHint').textContent = 'Tap Mic ON to allow the microphone on this iPad, iPhone, or computer.';
+  const recover = $('micRecover');
+  if (micStatus === 'denied') {
+    recover.classList.remove('hidden');
+    recover.textContent = 'To recover: open the browser site settings (Safari: aA or page settings → Microphone → Allow; Chrome: lock icon → Site settings → Microphone → Allow), then tap Mic ON again.';
+  } else recover.classList.add('hidden');
+  const g = myGuest();
+  const slotOn = !!(g && g.singalong);
+  $('slotStatus').textContent = slotOn
+    ? 'Host singalong slot: enabled. The host opened your microphone slot.'
+    : 'Host singalong slot: muted. The host can open your slot from Karaokee.';
+}
+async function reportMic() {
+  if (!me) return;
+  await emit('guest:mic', { status: micStatus, on: micStatus === 'on', level: micStatus === 'on' ? micLevel : 0 });
+}
+function stopMeter() {
+  micLevel = 0;
+  if ($('guestMicMeter')) $('guestMicMeter').style.width = '0%';
+}
+function startMeter() {
+  if (!micStream) return;
+  try {
+    if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (micCtx.state === 'suspended') micCtx.resume();
+    const src = micCtx.createMediaStreamSource(micStream);
+    micAnalyser = micCtx.createAnalyser(); micAnalyser.fftSize = 512;
+    src.connect(micAnalyser);
+  } catch (e) {}
+}
+function readMicLevel() {
+  if (!micAnalyser || micStatus !== 'on') { stopMeter(); return 0; }
+  const a = new Uint8Array(micAnalyser.fftSize); micAnalyser.getByteTimeDomainData(a);
+  let s = 0; for (let i = 0; i < a.length; i++) { const v = (a[i] - 128) / 128; s += v * v; }
+  micLevel = Math.min(1, Math.sqrt(s / a.length) * 3);
+  if ($('guestMicMeter')) $('guestMicMeter').style.width = Math.round(micLevel * 100) + '%';
+  return micLevel;
+}
+async function requestMic() {
+  micStatus = 'needed'; paintMic(); reportMic();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    micStatus = 'denied'; paintMic(); reportMic();
+    $('micRecover').classList.remove('hidden');
+    $('micRecover').textContent = 'This browser cannot open a microphone. Use Safari on iPad or iPhone, or Chrome on a computer, over HTTPS.';
+    return;
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    micStream.getAudioTracks().forEach(t => { t.enabled = true; });
+    micStatus = 'on'; startMeter(); paintMic(); reportMic();
+  } catch (e) {
+    micStatus = (e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError')) ? 'denied' : 'needed';
+    paintMic(); reportMic();
+  }
+}
+async function toggleMic() {
+  if (micStatus === 'on') {
+    if (micStream) micStream.getAudioTracks().forEach(t => { t.enabled = false; });
+    micStatus = 'muted'; stopMeter(); paintMic(); reportMic();
+    return;
+  }
+  if (micStream && micStatus === 'muted') {
+    micStream.getAudioTracks().forEach(t => { t.enabled = true; });
+    micStatus = 'on'; if (micCtx && micCtx.state === 'suspended') micCtx.resume(); paintMic(); reportMic();
+    return;
+  }
+  await requestMic();
+}
+
 $('joinGo').onclick = join;
+$('micBtn').onclick = toggleMic;
 $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\D/g, '').slice(0, 4); });
 $('lat').oninput = () => { offset = +$('lat').value; $('latV').textContent = offset; };
 $('listen').onchange = () => { $('rtc').textContent = $('listen').checked ? 'Remote listen is on. Keep the phone away from the host speakers.' : 'Speaker muted for in-room lyrics.'; };
@@ -96,6 +190,11 @@ addEventListener('pageshow', () => rejoin());
 addEventListener('online', () => rejoin());
 setInterval(() => { if (token) rejoin(); paint(); }, 8000);
 setInterval(paint, 150);
+setInterval(() => {
+  if (micStatus !== 'on') return;
+  readMicLevel();
+  if (Date.now() - lastMicReport > 400) { lastMicReport = Date.now(); sock.emit('guest:level', { level: micLevel }); }
+}, 120);
 
 fetch('/api/club/catalog').then(r => r.json()).then(j => {
   catalog = j.songs || [];

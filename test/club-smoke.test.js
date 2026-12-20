@@ -23,6 +23,21 @@ test('casino root and club routes', async () => {
   assert.ok(club.includes('club-entrance-wide.jpg') && club.includes('club-entrance-tall.jpg'));
   const guest = await (await get('/club/play')).text();
   assert.ok(!guest.includes('/host/dj'), 'guest page must not link the DJ mixer');
+  assert.ok(guest.includes('Mic ON') && guest.includes('Waiting for host approval') === false);
+  assert.ok(guest.includes('id=micBtn') && guest.includes('micStatus'));
+  const dj = await (await get('/host/dj')).text();
+  assert.ok(dj.includes('DeckCraft Pro'), 'host DJ route serves DeckCraft Pro');
+  assert.ok(dj.includes('/host/dj/assets/') && dj.includes('host-gate'));
+  const karaokeHtml = await (await get('/host/karaoke')).text();
+  assert.ok(karaokeHtml.includes('SONG REQUESTS') && karaokeHtml.includes('pendingRequests'));
+  assert.ok(!dj.includes('/club/dj.js'), 'legacy custom mixer is not served at /host/dj');
+  for (const w of ['deck-processor.js', 'bitcrush-processor.js', 'recorder-processor.js']) {
+    const wr = await get('/host/dj/worklets/' + w);
+    assert.equal(wr.status, 200, '/host/dj/worklets/' + w);
+    const body = await wr.text();
+    assert.ok(body.length > 40, w + ' should not be empty');
+  }
+  assert.equal((await get('/host-dj/')).status, 404);
   assert.equal((await get('/club/art/club-entrance-wide.jpg')).status, 200);
   assert.equal((await get('/club/art/club-entrance-tall.jpg')).status, 200);
   const cat = await (await get('/api/club/catalog')).json();
@@ -44,6 +59,9 @@ test('socket room, queue, rotation, singalong', async () => {
     assert.equal(joined.ok, 1, joined.error);
     const req = await new Promise(res => guest.emit('guest:request', { song }, res));
     assert.equal(req.ok, 1);
+    assert.equal(req.item.status, 'pending');
+    const approved = await new Promise(res => host.emit('host:queue:approve', { id: req.item.id }, res));
+    assert.equal(approved.ok, 1, approved.error);
     await new Promise(res => host.emit('host:next', {}, res));
     const sing = await new Promise(res => host.emit('host:guest:singalong', { id: joined.id, on: true }, res));
     assert.equal(sing.ok, 1);
@@ -88,7 +106,10 @@ test('karaoke scoring uses the casino quiz point band and leaderboard', async ()
     const off = await new Promise(res => voter.emit('guest:vote', { stars: 5 }, res));
     assert.ok(off.error);
     await new Promise(res => host.emit('host:settings', { scoring: true }, res));
-    await new Promise(res => singer.emit('guest:request', { song: auth.catalog[0] }, res));
+    const scoredReq = await new Promise(res => singer.emit('guest:request', { song: auth.catalog[0] }, res));
+    assert.equal(scoredReq.ok, 1);
+    assert.equal(scoredReq.item.status, 'pending');
+    await new Promise(res => host.emit('host:queue:approve', { id: scoredReq.item.id }, res));
     await new Promise(res => host.emit('host:next', {}, res));
     await new Promise(res => host.emit('host:score:open', {}, res));
     const voted = await new Promise(res => voter.emit('guest:vote', { stars: 5 }, res));
@@ -105,6 +126,50 @@ test('karaoke scoring uses the casino quiz point band and leaderboard', async ()
     await new Promise(res => host.emit('host:finish', {}, res));
   } finally { host.close(); singer.close(); voter.close(); }
 });
+});
+
+test('guest song requests stay pending until the host approves or declines', async () => {
+  const host = io(B + '/club', { transports: ['websocket'] });
+  const guest = io(B + '/club', { transports: ['websocket'] });
+  try {
+    const auth = await new Promise(res => host.emit('host:auth', { pw: PIN }, res));
+    assert.equal(auth.ok, 1);
+    const joined = await new Promise(res => guest.emit('guest:join', { pin: auth.pin, name: 'Req' + PORT }, res));
+    assert.equal(joined.ok, 1, joined.error);
+    const pendingReq = await new Promise(res => guest.emit('guest:request', { song: auth.catalog[0] }, res));
+    assert.equal(pendingReq.ok, 1, pendingReq.error);
+    assert.equal(pendingReq.item.status, 'pending');
+    const afterRequest = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'pending-check' }, () => {}); });
+    assert.ok(afterRequest.queue.some(q => q.id === pendingReq.item.id && q.status === 'pending'));
+    assert.ok(!afterRequest.queue.some(q => q.id === pendingReq.item.id && (q.status === 'approved' || q.status === 'queued' || q.status === 'playing')));
+    await new Promise(res => host.emit('host:next', {}, res));
+    const afterNext = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'next-check' }, () => {}); });
+    assert.ok(!afterNext.now || afterNext.now.id !== pendingReq.item.id);
+    assert.ok(afterNext.queue.some(q => q.id === pendingReq.item.id && q.status === 'pending'));
+    const hostAdd = await new Promise(res => host.emit('host:queue:add', { song: auth.catalog[1] || auth.catalog[0] }, res));
+    assert.equal(hostAdd.ok, 1, hostAdd.error);
+    const afterHostAdd = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'host-add' }, () => {}); });
+    assert.ok(afterHostAdd.queue.some(q => q.name === 'Host' && q.status === 'approved'));
+    const declined = await new Promise(res => guest.emit('guest:request', { song: auth.catalog[2] || auth.catalog[0] }, res));
+    assert.equal(declined.item.status, 'pending');
+    const reject = await new Promise(res => host.emit('host:queue:reject', { id: declined.item.id }, res));
+    assert.equal(reject.ok, 1, reject.error);
+    const afterReject = await new Promise(res => { guest.once('state', res); host.emit('host:ticker', { text: 'reject-check' }, () => {}); });
+    assert.ok(afterReject.queue.some(q => q.id === declined.item.id && q.status === 'rejected'));
+    const approve = await new Promise(res => host.emit('host:queue:approve', { id: pendingReq.item.id }, res));
+    assert.equal(approve.ok, 1, approve.error);
+    const afterApprove = await new Promise(res => { guest.once('state', res); host.emit('host:ticker', { text: 'approve-check' }, () => {}); });
+    assert.ok(afterApprove.queue.some(q => q.id === pendingReq.item.id && q.status === 'approved'));
+    const mic = await new Promise(res => guest.emit('guest:mic', { status: 'on', on: true, level: 0.4 }, res));
+    assert.equal(mic.ok, 1, mic.error);
+    const afterMic = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'mic-check' }, () => {}); });
+    const row = afterMic.guests.find(g => g.id === joined.id);
+    assert.equal(row.micStatus, 'on');
+    const sing = await new Promise(res => host.emit('host:guest:singalong', { id: joined.id, on: true }, res));
+    assert.equal(sing.ok, 1);
+    const afterSlot = await new Promise(res => { guest.once('state', res); host.emit('host:ticker', { text: 'slot-check' }, () => {}); });
+    assert.equal(afterSlot.guests.find(g => g.id === joined.id).singalong, true);
+  } finally { host.close(); guest.close(); }
 });
 
 test('APP_MODE=club serves entrance at /', async () => {

@@ -45,13 +45,20 @@ function renderCatalog() {
 function render() {
   if (!st) return;
   const q = st.queue || [];
-  $('queue').innerHTML = q.filter(x => x.status !== 'done' && x.status !== 'rejected' && x.status !== 'skipped').map(x =>
+  const pending = q.filter(x => x.status === 'pending');
+  $('pendingBadge').textContent = String(pending.length);
+  $('pendingRequests').innerHTML = pending.map(x =>
+    '<div class=pendingItem><span class=sp>' + esc(x.name) + ' · ' + esc(x.song.title) + '<br><small>Waiting for approval</small></span>' +
+    '<button class=gold data-ok="' + x.id + '">Approve</button><button class=danger data-no="' + x.id + '">Decline</button></div>'
+  ).join('') || '<div style="opacity:.6">No pending song requests.</div>';
+  $('queue').innerHTML = q.filter(x => x.status !== 'done' && x.status !== 'rejected' && x.status !== 'skipped' && x.status !== 'pending').map(x =>
     '<div class=queueItem><span class=sp>' + esc(x.name) + ' · ' + esc(x.song.title) + '<br><small>' + esc(x.status) + '</small></span>' +
-    (x.status === 'pending' ? '<button data-ok="' + x.id + '">OK</button><button data-no="' + x.id + '">No</button>' : '') +
     '<button data-up="' + x.id + '">↑</button></div>'
-  ).join('') || '<div style="opacity:.6">No requests yet. Guests scan the QR code.</div>';
+  ).join('') || '<div style="opacity:.6">No approved singers yet. Approve a song request to fill the rotation.</div>';
+  const micLabel = { off: 'guest mic off', on: 'guest mic on', muted: 'guest muted', needed: 'mic permission needed', denied: 'mic denied' };
   $('roster').innerHTML = (st.guests || []).map(g =>
-    '<div class=guestRow><span>' + esc(g.name) + (g.connected ? '' : ' · away') + (g.admitted ? '' : ' · held') + '</span>' +
+    '<div class=guestRow><span>' + esc(g.name) + (g.connected ? '' : ' · away') + (g.admitted ? '' : ' · held') +
+    '<br><small class=guestMic>' + esc(micLabel[g.micStatus] || 'guest mic off') + (g.singalong ? ' · slot open' : ' · slot muted') + '</small></span>' +
     '<span class=meter style="width:46px"><i style="width:' + Math.round((g.level || 0) * 100) + '%"></i></span>' +
     '<button data-sing="' + g.id + '" data-on="' + (g.singalong ? '0' : '1') + '">' + (g.singalong ? 'Mic ON' : 'Mic OFF') + '</button>' +
     (g.admitted ? '<button data-kick="' + g.id + '">Hold</button>' : '<button data-admit="' + g.id + '">Re-admit</button>') +
@@ -271,7 +278,6 @@ document.querySelectorAll('[data-fader]').forEach(inp => inp.addEventListener('i
 $('key').oninput = () => { $('keyV').textContent = $('key').value; engine.setKey(+$('key').value); emit('host:mixer', { key: +$('key').value }); if (st && st.now && st.now.guestId) emit('host:guest:key', { id: st.now.guestId, key: +$('key').value, guideLevel: engine.guideState().guide }); };
 $('tempo').oninput = () => { $('tempoV').textContent = $('tempo').value + '%'; engine.setTempo(+$('tempo').value); emit('host:mixer', { tempo: +$('tempo').value }); };
 $('loud').oninput = () => { $('loudV').textContent = $('loud').value; if (engine.musicBus) engine.musicBus.gain.value = $('loud').value / 100; };
-$('autoApprove').onchange = () => emit('host:settings', { autoApprove: $('autoApprove').checked });
 $('songLimit').onchange = () => emit('host:settings', { songLimit: +$('songLimit').value });
 $('offset').oninput = () => { $('offV').textContent = $('offset').value; emit('host:settings', { lyricsOffset: +$('offset').value }); };
 $('tickerGo').onclick = () => emit('host:ticker', { text: $('ticker').value });
@@ -298,10 +304,13 @@ $('sepBtn').onclick = async () => {
   const song = { id: j.hash, title: f.name, source: 'separated', stems: true, instrumental: j.stems.instrumental, guide: j.stems.guide, backing: j.stems.backing };
   await loadSong(song); toast('Stems ready');
 };
-$('queue').onclick = e => {
+$('pendingRequests').onclick = e => {
   const t = e.target;
   if (t.dataset.ok) emit('host:queue:approve', { id: t.dataset.ok });
   if (t.dataset.no) emit('host:queue:reject', { id: t.dataset.no });
+};
+$('queue').onclick = e => {
+  const t = e.target;
   if (t.dataset.up) {
     const ids = (st.queue || []).map(q => q.id); const i = ids.indexOf(t.dataset.up); if (i > 0) { ids.splice(i - 1, 0, ids.splice(i, 1)[0]); emit('host:queue:reorder', { ids }); }
   }
