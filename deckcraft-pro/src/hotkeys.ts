@@ -1,8 +1,9 @@
-import type { DeckId, PadMode } from './audio/types'
+import type { DeckId, PadMode, SamplerPlay } from './audio/types'
 import { JUMP_CHOICES, ROLL_CHOICES } from './audio/types'
 import { engine } from './studio'
 
 export const performanceMode: Record<DeckId, PadMode> = { A: 'cues', B: 'cues' }
+export const samplerPlay: Record<DeckId, SamplerPlay> = { A: 'single', B: 'single' }
 
 const A_PADS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 }
 const B_PADS: Record<string, number> = { Digit7: 0, Digit8: 1, Digit9: 2, Digit0: 3 }
@@ -127,7 +128,7 @@ function pressPad(id: DeckId, index: number, down: boolean) {
   const mode = performanceMode[id]
   if (mode === 'cues') engine.onCuePad(id, index, down)
   else if (mode === 'roll') engine.loopRoll(id, ROLL_CHOICES[index], down)
-  else if (down && mode === 'sampler') engine.triggerPad(index)
+  else if (down && mode === 'sampler') engine.triggerPad(index, samplerPlay[id] === 'continuous')
   else if (down && mode === 'jump') engine.beatJump(id, JUMP_CHOICES[index])
 }
 

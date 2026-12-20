@@ -31,9 +31,10 @@ type KnobProps = {
   label: string
   caption?: string
   accent?: string
+  helpId?: string
 }
 
-export function Knob({ value, min = 0, max = 1, onChange, onReset, label, caption, accent }: KnobProps) {
+export function Knob({ value, min = 0, max = 1, onChange, onReset, label, caption, accent, helpId }: KnobProps) {
   const drag = useRef<{ y: number; value: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const lastTap = useRef(0)
@@ -68,7 +69,7 @@ export function Knob({ value, min = 0, max = 1, onChange, onReset, label, captio
   }
 
   return (
-    <div className="knob-wrap">
+    <div className="knob-wrap" data-help={helpId}>
       <div
         ref={root}
         className="knob touch"
@@ -105,6 +106,9 @@ type FaderProps = {
   accent?: string
   testId?: string
   showCenter?: boolean
+  snapCenter?: boolean
+  lockLed?: boolean
+  helpId?: string
 }
 
 export function Fader({
@@ -118,19 +122,32 @@ export function Fader({
   accent,
   testId,
   showCenter = false,
+  snapCenter = false,
+  lockLed = false,
+  helpId,
 }: FaderProps) {
   const ref = useRef<HTMLDivElement>(null)
   const drag = useRef(false)
   const lastTap = useRef(0)
   const span = max - min || 1
+  const center = (min + max) / 2
   const norm = clamp((value - min) / span, 0, 1)
-  useWheel(ref, (direction) => onChange(clamp(value + direction * (span / (vertical ? 48 : 36)), min, max)))
+  const locked = Math.abs(value - center) < 0.05
+  useWheel(ref, (direction) => {
+    const next = clamp(value + direction * (span / (vertical ? 48 : 36)), min, max)
+    onChange(snapCenter && Math.abs(next - center) <= 0.6 ? center : next)
+  })
 
   function read(event: React.PointerEvent | PointerEvent) {
     const rect = ref.current?.getBoundingClientRect()
     if (!rect) return value
     const ratio = vertical ? 1 - (event.clientY - rect.top) / rect.height : (event.clientX - rect.left) / rect.width
-    return clamp(min + clamp(ratio, 0, 1) * span, min, max)
+    const next = clamp(min + clamp(ratio, 0, 1) * span, min, max)
+    if (!snapCenter) return next
+    const centerPx = vertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2
+    const pointerPx = vertical ? event.clientY : event.clientX
+    if (Math.abs(pointerPx - centerPx) <= 7 || Math.abs(next - center) <= 0.6) return center
+    return next
   }
 
   function pointerDown(event: React.PointerEvent<HTMLDivElement>) {
@@ -158,13 +175,27 @@ export function Fader({
   }
 
   return (
-    <div className={`fader-wrap ${vertical ? 'is-vert' : 'is-horiz'}`}>
+    <div className={`fader-wrap ${vertical ? 'is-vert' : 'is-horiz'}`} data-help={helpId}>
       {label ? <b>{label}</b> : null}
+      {lockLed ? (
+        <button
+          type="button"
+          className={`pitch-zero ${locked ? 'is-locked' : ''}`}
+          data-testid={testId ? `${testId}-zero` : undefined}
+          aria-pressed={locked}
+          title="Reset pitch to 0%"
+          onClick={() => onReset?.()}
+        >
+          <i className="pitch-lock" aria-hidden />
+          0%
+        </button>
+      ) : null}
       <div
         ref={ref}
-        className={`fader touch ${vertical ? 'vert' : 'horiz'}`}
+        className={`fader touch ${vertical ? 'vert' : 'horiz'} ${locked && snapCenter ? 'is-locked' : ''}`}
         title="Scroll to adjust. Double-click to reset."
         data-testid={testId}
+        data-locked={locked && snapCenter ? '1' : '0'}
         style={{ '--accent': accent || 'var(--accent)' } as React.CSSProperties}
         onPointerDown={pointerDown}
         onPointerMove={pointerMove}
@@ -177,7 +208,7 @@ export function Fader({
         aria-valuenow={Number(value.toFixed(3))}
       >
         <div className="fader-track">
-          {showCenter ? <i className="fader-center" /> : null}
+          {showCenter ? <i className={`fader-center ${snapCenter ? 'is-pitch' : ''}`} /> : null}
           <div className="fader-fill" style={vertical ? { height: `${norm * 100}%` } : { width: `${norm * 100}%` }} />
           <div
             className="fader-cap"

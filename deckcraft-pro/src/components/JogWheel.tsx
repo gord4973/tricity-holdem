@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { DeckId } from '../audio/types'
 import { engine } from '../studio'
 
-export function JogWheel({ id }: { id: DeckId }) {
+export function JogWheel({ id, onOpenLibrary }: { id: DeckId; onOpenLibrary?: (deck: DeckId) => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const gesture = useRef<{
     pointer: number
@@ -11,6 +11,7 @@ export function JogWheel({ id }: { id: DeckId }) {
     time: number
     bend: number
   } | null>(null)
+  const loadTap = useRef<{ pointer: number; x: number; y: number } | null>(null)
 
   useEffect(() => {
     const canvas = ref.current
@@ -32,6 +33,7 @@ export function JogWheel({ id }: { id: DeckId }) {
       }
       canvas.style.width = `${side}px`
       canvas.style.height = `${side}px`
+      canvas.classList.toggle('is-empty', !engine.decks[id].loaded)
       const ctx = canvas.getContext('2d')
       if (!ctx) {
         raf = requestAnimationFrame(draw)
@@ -95,9 +97,9 @@ export function JogWheel({ id }: { id: DeckId }) {
       ctx.textBaseline = 'middle'
       ctx.font = `700 ${Math.floor(radius * 0.16)}px Outfit, sans-serif`
       ctx.fillText(id, cx, cy - radius * 0.05)
-      ctx.fillStyle = 'rgba(244,247,251,0.72)'
-      ctx.font = `500 ${Math.floor(radius * 0.075)}px Outfit, sans-serif`
-      const title = deck.loaded ? deck.title : 'Empty'
+      const title = deck.loaded ? deck.title : 'TAP TO LOAD'
+      ctx.fillStyle = deck.loaded ? 'rgba(244,247,251,0.72)' : 'rgba(244,247,251,0.92)'
+      ctx.font = `600 ${Math.floor(radius * (deck.loaded ? 0.075 : 0.068))}px Outfit, sans-serif`
       ctx.fillText(title.length > 16 ? `${title.slice(0, 15)}…` : title, cx, cy + radius * 0.1)
 
       ctx.beginPath()
@@ -122,6 +124,12 @@ export function JogWheel({ id }: { id: DeckId }) {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     const point = local(event)
+    if (!engine.decks[id].loaded && point.radius <= point.limit * 0.78) {
+      loadTap.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY }
+      gesture.current = null
+      return
+    }
+    loadTap.current = null
     const mode = point.radius > point.limit * 0.78 ? 'bend' : 'scratch'
     gesture.current = { pointer: event.pointerId, mode, angle: point.angle, time: performance.now(), bend: 0 }
     if (mode === 'scratch') engine.scratch(id, 0)
@@ -148,6 +156,13 @@ export function JogWheel({ id }: { id: DeckId }) {
   }
 
   function pointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
+    const tap = loadTap.current
+    if (tap && tap.pointer === event.pointerId) {
+      loadTap.current = null
+      const moved = Math.hypot(event.clientX - tap.x, event.clientY - tap.y)
+      if (moved < 14 && !engine.decks[id].loaded) onOpenLibrary?.(id)
+      return
+    }
     const active = gesture.current
     if (!active || active.pointer !== event.pointerId) return
     gesture.current = null
@@ -160,6 +175,8 @@ export function JogWheel({ id }: { id: DeckId }) {
       ref={ref}
       className="jog touch"
       data-testid={`jog-${id.toLowerCase()}`}
+      data-help={`platter-${id.toLowerCase()}`}
+      aria-label={engine.decks[id].loaded ? `Deck ${id} platter` : `Load a track on Deck ${id}`}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}

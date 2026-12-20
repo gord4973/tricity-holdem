@@ -55,7 +55,7 @@ Multiplayer play-money craps on the same server (socket namespace `/craps`, same
 Luxury nightclub host and guest platform. Casino and Hold'em routes are unchanged. A dedicated Render service `tricity-club` sets `APP_MODE=club` so `/` opens the club entrance; without that variable the club lives at `/club` and `/` still redirects to `/casino`.
 - Entrance: `/club` (or `/` in club mode). Host door `/host/club`, guest door `/club/play`.
 - Host lobby (host PIN): Karaokee `/host/karaoke` and host-only DeckCraft Pro DJ mixer `/host/dj`.
-- DeckCraft Pro source lives in `deckcraft-pro/`. Rebuild with `npm run build:dj`. The production bundle is committed at `public/host-dj/` so Render (`npm install --omit=dev` + `node server.js`) can serve `/host/dj` and `/host/dj/worklets/*` with no extra deploy-time build tools.
+- DeckCraft Pro source lives in `deckcraft-pro/`. Rebuild with `npm run build:dj`. The production bundle is committed at `public/host-dj/` so Render (`npm install --omit=dev` + `node server.js`) can serve `/host/dj`, `/host/dj/worklets/*`, and `/host/dj/manual/*` with no extra deploy-time build tools.
 - Guests: `/club/play` or `/k/<PIN>`. Stage lyrics: `/stage`. Guest song requests wait for host approval on `/host/karaoke`. Players get in-app Mic ON / Mic OFF controls after they join.
 - Optional env: `HOST_PIN`, `CLOUDFLARE_APP_ID`, `CLOUDFLARE_APP_TOKEN`, `REPLICATE_API_TOKEN`, `YOUTUBE_API_KEY`. `DATABASE_URL` is optional and not required on the free plan.
 - The `tricity-club` Render service uses `plan: free`. Session, queue, scores, and singer key memory persist to `data/club-state.json`, or to memory if the disk is not writable. Postgres is used only when `DATABASE_URL` is already set.

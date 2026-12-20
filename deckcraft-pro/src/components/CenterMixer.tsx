@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { bpmCompatible, formatBeats, harmonicLabel, harmonicRelation, harmonicTone } from '../audio/camelot'
-import type { AutomixStyle, FxType } from '../audio/types'
+import type { AutomixStyle, DeckId, FxType } from '../audio/types'
 import { FX_DIVISIONS } from '../audio/types'
 import { engine } from '../studio'
 import { Fader, Knob, Vu } from './controls'
@@ -15,13 +15,13 @@ const FX_TYPES: { id: FxType; label: string }[] = [
   { id: 'filter', label: 'Sweep' },
 ]
 
-export function CenterMixer({ guided }: { guided: boolean }) {
+export function CenterMixer({ guided, onOpenLibrary }: { guided: boolean; onOpenLibrary: (deck: DeckId) => void }) {
   const audibleLeft = engine.hamster ? 'B' : 'A'
   const audibleRight = engine.hamster ? 'A' : 'B'
   return (
     <section className={`center ${guided ? 'is-guided' : ''}`}>
       {guided ? <Coach /> : null}
-      <WaveformStack />
+      <WaveformStack onOpenLibrary={onOpenLibrary} />
       <div className="xf-block">
         <div className="xf-labels">
           <span className={audibleLeft === 'A' ? 'a' : 'b'}>{audibleLeft}</span>
@@ -30,19 +30,20 @@ export function CenterMixer({ guided }: { guided: boolean }) {
         </div>
         <Fader
           testId="crossfader"
+          helpId="crossfader"
           value={engine.crossfader}
           showCenter
           accent={engine.crossfader < 0.5 ? '#00e5ff' : '#ff2e93'}
           onChange={(value) => engine.setCrossfader(value, true)}
           onReset={() => engine.setCrossfader(0.5, true)}
         />
-        <div className="xf-options">
+        <div className="xf-options" data-help="curves">
           {(['smooth', 'power', 'sharp'] as const).map((curve) => (
             <button key={curve} type="button" className={engine.curve === curve ? 'on' : ''} onClick={() => engine.setCurve(curve)}>
               {curve === 'smooth' ? 'Smooth' : curve === 'power' ? 'Power' : 'Cut'}
             </button>
           ))}
-          <button type="button" className={engine.hamster ? 'on' : ''} onClick={() => engine.setHamster(!engine.hamster)}>
+          <button type="button" className={engine.hamster ? 'on' : ''} data-help="reverse" onClick={() => engine.setHamster(!engine.hamster)}>
             Reverse
           </button>
         </div>
@@ -52,7 +53,7 @@ export function CenterMixer({ guided }: { guided: boolean }) {
         <FxUnit index={1} />
       </div>
       <div className="mix-bottom">
-        <div className="cue-box">
+        <div className="cue-box" data-help="cue-pfl">
           <header>Cue / PFL</header>
           <div className="pair">
             <button type="button" className={engine.decks.A.cue ? 'on a' : ''} onClick={() => engine.toggleChannelCue('A')}>Deck A</button>
@@ -60,19 +61,19 @@ export function CenterMixer({ guided }: { guided: boolean }) {
           </div>
           <button type="button" className={engine.cueSampler ? 'on' : ''} onClick={() => engine.toggleSamplerCue()}>Sampler</button>
           <div className="cue-knobs">
-            <Knob label="Mix" caption={engine.cueMaster > 0.85 ? 'Mst' : engine.cueMaster < 0.15 ? 'Cue' : 'Blend'} value={engine.cueMaster} onChange={(value) => engine.setCueMaster(value)} onReset={() => engine.setCueMaster(1)} />
-            <Knob label="Level" caption={`${Math.round(engine.cueVolume * 100)}`} value={engine.cueVolume} onChange={(value) => engine.setCueVolume(value)} onReset={() => engine.setCueVolume(0.85)} />
+            <Knob label="Mix" helpId="cue-mix" caption={engine.cueMaster > 0.85 ? 'Mst' : engine.cueMaster < 0.15 ? 'Cue' : 'Blend'} value={engine.cueMaster} onChange={(value) => engine.setCueMaster(value)} onReset={() => engine.setCueMaster(1)} />
+            <Knob label="Level" helpId="cue-level" caption={`${Math.round(engine.cueVolume * 100)}`} value={engine.cueVolume} onChange={(value) => engine.setCueVolume(value)} onReset={() => engine.setCueVolume(0.85)} />
           </div>
         </div>
-        <div className="master-box">
+        <div className="master-box" data-help="master">
           <header>Master</header>
           <div className="master-meters">
             <Vu source="l" testId="vu-l" />
-            <Fader vertical label="Master" value={engine.master} onChange={(value) => engine.setMaster(value)} onReset={() => engine.setMaster(0.85)} testId="master-fader" />
+            <Fader vertical label="Master" value={engine.master} onChange={(value) => engine.setMaster(value)} onReset={() => engine.setMaster(0.85)} testId="master-fader" helpId="master-fader" />
             <Vu source="r" testId="vu-r" />
           </div>
         </div>
-        <div className="auto-box">
+        <div className="auto-box" data-help="automix">
           <header>Auto Mix</header>
           <div className="pair">
             {(['smooth', 'bass', 'filter'] as AutomixStyle[]).map((style) => (
@@ -117,7 +118,7 @@ export function CenterMixer({ guided }: { guided: boolean }) {
 function FxUnit({ index }: { index: 0 | 1 }) {
   const fx = engine.fx[index]
   return (
-    <div className={`fx ${fx.on ? 'on' : ''}`}>
+    <div className={`fx ${fx.on ? 'on' : ''}`} data-help={`fx-${index + 1}`}>
       <header>
         <b>FX {index + 1}</b>
         <div className="pair">
@@ -185,7 +186,7 @@ function Coach() {
     return () => cancelAnimationFrame(raf)
   }, [])
   return (
-    <div className="coach" data-testid="coach">
+    <div className="coach" data-testid="coach" data-help="harmonic">
       <i className="phase" ref={phaseRef} />
       <em ref={hintRef} />
     </div>

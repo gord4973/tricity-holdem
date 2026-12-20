@@ -5,13 +5,17 @@ import { recordingName } from './audio/engine'
 import { audioBufferToWav } from './audio/wav'
 import { CenterMixer } from './components/CenterMixer'
 import { DeckColumn } from './components/DeckColumn'
+import { HelpMode } from './components/HelpMode'
 import { LibraryDrawer } from './components/LibraryDrawer'
+import { OwnerManual } from './components/OwnerManual'
 import { PowerGate, QuickStart } from './components/Overlays'
 import { RecorderDrawer } from './components/RecorderDrawer'
 import { RoutingModal } from './components/RoutingModal'
 import { bindHotkeys } from './hotkeys'
 import { useEngineRevision } from './hooks'
 import type { TrackRecord } from './lib/db'
+import { MANUAL_SECTIONS } from './data/manualPages'
+import { completeGraphRedirect } from './lib/onedrive'
 import { catalog, engine } from './studio'
 
 type Skill = 'guided' | 'pro'
@@ -24,16 +28,28 @@ export function App() {
   const [booting, setBooting] = useState(false)
   const [progress, setProgress] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
+  const [manualOpen, setManualOpen] = useState(() => wantsManual())
+  const [helpOn, setHelpOn] = useState(false)
+  const helpRef = useRef(false)
+  helpRef.current = helpOn
   const [quick, setQuick] = useState(false)
   const [guideTab, setGuideTab] = useState<'start' | 'keys'>('start')
   const [hotkeysOn, setHotkeysOn] = useState(() => localStorage.getItem('deckcraft-hotkeys') !== 'off')
   const [selected, setSelected] = useState<DeckId>('A')
+  const [libraryTarget, setLibraryTarget] = useState<DeckId | null>(null)
   const hotkeysRef = useRef(hotkeysOn)
   hotkeysRef.current = hotkeysOn
   const [quantize, setQuantize] = useState(true)
 
   useEffect(() => {
     void catalog.load().catch(() => engine.flash('This browser blocked local storage for the library.'))
+    void completeGraphRedirect()
+      .then((message) => {
+        if (!message) return
+        engine.flash(message)
+        setPanel('library')
+      })
+      .catch((error: unknown) => engine.flash(error instanceof Error ? error.message : 'OneDrive sign-in failed.'))
     engine.onCueChange = (deck, trackId, cues, mainCue) => {
       void catalog.updateCues(trackId, cues, mainCue)
       const other: DeckId = deck === 'A' ? 'B' : 'A'
@@ -54,10 +70,20 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    return bindHotkeys({
+    const syncManual = () => setManualOpen(wantsManual())
+    window.addEventListener('hashchange', syncManual)
+    window.addEventListener('popstate', syncManual)
+    const stopHotkeys = bindHotkeys({
       hotkeysOn: () => hotkeysRef.current,
       powered: () => engine.powered,
-      toggleLibrary: () => setPanel((current) => (current === 'library' ? null : 'library')),
+      toggleLibrary: () => setPanel((current) => {
+        if (current === 'library') {
+          setLibraryTarget(null)
+          return null
+        }
+        setLibraryTarget(null)
+        return 'library'
+      }),
       toggleGuide: () => {
         setQuick((open) => {
           if (open) return false
@@ -66,8 +92,14 @@ export function App() {
         })
       },
       closeOverlays: () => {
+        if (helpRef.current) {
+          setHelpOn(false)
+          return
+        }
         setPanel(null)
+        setLibraryTarget(null)
         setQuick(false)
+        closeManual()
       },
       toggleRecord: () => {
         if (engine.recording.active) void engine.stopRecording()
@@ -77,6 +109,11 @@ export function App() {
         }
       },
     })
+    return () => {
+      stopHotkeys()
+      window.removeEventListener('hashchange', syncManual)
+      window.removeEventListener('popstate', syncManual)
+    }
   }, [])
 
   function toggleHotkeys() {
@@ -98,9 +135,13 @@ export function App() {
       const samples = await catalog.savedSamples()
       for (const sample of samples) {
         if (!engine.ctx) break
+        if (sample.cleared) {
+          engine.emptyPad(sample.slot)
+          continue
+        }
         try {
           const audio = await engine.ctx.decodeAudioData(await sample.blob.slice(0).arrayBuffer())
-          engine.loadPad(sample.slot, audio, sample.name, sample.bpm, sample.loop, true)
+          engine.loadPad(sample.slot, audio, sample.name, sample.bpm, sample.loop, true, sample.inSec ?? null, sample.outSec ?? null)
         } catch {
           /* skip a sample this browser cannot decode */
         }
@@ -145,6 +186,13 @@ export function App() {
     }
   }
 
+  function openLibraryForDeck(deck: DeckId) {
+    if (engine.decks[deck].loaded) return
+    setSelected(deck)
+    setLibraryTarget(deck)
+    setPanel('library')
+  }
+
   async function onFiles(files: File[]) {
     if (!engine.ctx || !files.length) return
     try {
@@ -174,33 +222,46 @@ export function App() {
           </div>
         </div>
         <div className="mode-switch" role="group" aria-label="Skill mode">
-          <button type="button" className={skill === 'guided' ? 'on' : ''} data-testid="mode-guided" onClick={() => { setSkill('guided'); localStorage.setItem('deckcraft-skill', 'guided') }}>
+          <button type="button" className={skill === 'guided' ? 'on' : ''} data-testid="mode-guided" data-help="guided-mode" onClick={() => { setSkill('guided'); localStorage.setItem('deckcraft-skill', 'guided') }}>
             Guided
           </button>
-          <button type="button" className={skill === 'pro' ? 'on' : ''} data-testid="mode-pro" onClick={() => { setSkill('pro'); localStorage.setItem('deckcraft-skill', 'pro') }}>
+          <button type="button" className={skill === 'pro' ? 'on' : ''} data-testid="mode-pro" data-help="pro-mode" onClick={() => { setSkill('pro'); localStorage.setItem('deckcraft-skill', 'pro') }}>
             Pro
           </button>
         </div>
         <p className="status-line" data-testid="status">{engine.status || (ready ? 'Console live. Scratch, sync, and blend.' : 'Tap Power to start audio.')}</p>
         <div className="top-actions">
-          <button type="button" className={quantize ? 'on' : ''} onClick={() => { const next = !quantize; setQuantize(next); engine.quantize = next }}>
+          <button type="button" className={quantize ? 'on' : ''} data-help="quantize" onClick={() => { const next = !quantize; setQuantize(next); engine.quantize = next }}>
             Quantize
           </button>
-          <button type="button" className={hotkeysOn ? 'on' : ''} data-testid="hotkeys" title="Keyboard hotkeys" onClick={toggleHotkeys}>
+          <button type="button" className={hotkeysOn ? 'on' : ''} data-testid="hotkeys" data-help="keys-toggle" title="Keyboard hotkeys" onClick={toggleHotkeys}>
             Keys
           </button>
-          <button type="button" title="Library (F)" data-testid="library" onClick={() => setPanel('library')}>
+          <button type="button" title="Library (F)" data-testid="library" data-help="library" onClick={() => { setLibraryTarget(null); setPanel('library') }}>
             <span>Library</span>
             <kbd className="hotkey">F</kbd>
           </button>
-          <button type="button" data-testid="routing" onClick={() => setPanel('routing')}>Routing</button>
-          <button type="button" title="Record (R)" data-testid="record" onClick={() => setPanel('recorder')}>
+          <button type="button" data-testid="routing" data-help="routing" onClick={() => setPanel('routing')}>Routing</button>
+          <button type="button" title="Record (R)" data-testid="record" data-help="record" onClick={() => setPanel('recorder')}>
             <span>Record</span>
             <kbd className="hotkey">R</kbd>
           </button>
-          <button type="button" title="Guide (?)" data-testid="guide" onClick={() => { setGuideTab('start'); setQuick(true) }}>
+          <button
+            type="button"
+            className={helpOn ? 'on help-on' : ''}
+            data-testid="help-toggle"
+            data-help-ui="toggle"
+            title="Help mode"
+            onClick={() => setHelpOn((value) => !value)}
+          >
+            ? Help
+          </button>
+          <button type="button" title="Guide (?)" data-testid="guide" data-help="guide" onClick={() => { setGuideTab('start'); setQuick(true) }}>
             <span>Guide</span>
             <kbd className="hotkey">?</kbd>
+          </button>
+          <button type="button" title="Owner's manual" data-testid="manual" data-help="manual" onClick={() => openManual()}>
+            <span>Manual</span>
           </button>
         </div>
       </header>
@@ -211,23 +272,40 @@ export function App() {
           pro={skill === 'pro'}
           selected={selected === 'A'}
           onSelect={() => setSelected('A')}
-          onCapture={(index) => capturePad('A', index)}
+          onCapture={(index) => void capturePad('A', index)}
           onLoadSample={(index, file) => void loadSample(index, file)}
           onClearSample={(index) => clearSample(index)}
+          onRestoreSample={(index) => restoreSample(index)}
+          onRenameSample={(index, name) => void renameSample(index, name)}
+          onToggleSampleLoop={(index) => void toggleSampleLoop(index)}
+          onOpenLibrary={openLibraryForDeck}
         />
-        <CenterMixer guided={skill === 'guided'} />
+        <CenterMixer guided={skill === 'guided'} onOpenLibrary={openLibraryForDeck} />
         <DeckColumn
           id="B"
           pro={skill === 'pro'}
           selected={selected === 'B'}
           onSelect={() => setSelected('B')}
-          onCapture={(index) => capturePad('B', index)}
+          onCapture={(index) => void capturePad('B', index)}
           onLoadSample={(index, file) => void loadSample(index, file)}
           onClearSample={(index) => clearSample(index)}
+          onRestoreSample={(index) => restoreSample(index)}
+          onRenameSample={(index, name) => void renameSample(index, name)}
+          onToggleSampleLoop={(index) => void toggleSampleLoop(index)}
+          onOpenLibrary={openLibraryForDeck}
         />
       </main>
 
-      <LibraryDrawer open={panel === 'library'} selected={selected} onClose={() => setPanel(null)} onLoad={(track, deck) => void loadTrack(track, deck)} />
+      <LibraryDrawer
+        open={panel === 'library'}
+        selected={selected}
+        loadTarget={libraryTarget}
+        onClose={() => {
+          setPanel(null)
+          setLibraryTarget(null)
+        }}
+        onLoad={(track, deck) => void loadTrack(track, deck)}
+      />
       <RoutingModal open={panel === 'routing'} onClose={() => setPanel(null)} />
       <RecorderDrawer open={panel === 'recorder'} onClose={() => setPanel(null)} />
       {quick ? (
@@ -247,22 +325,81 @@ export function App() {
           }}
         />
       ) : null}
-      {!ready ? <PowerGate booting={booting} progress={progress} onPower={() => void power()} /> : null}
+      <HelpMode
+        on={helpOn && !manualOpen}
+        onReadManual={(sectionId) => {
+          setHelpOn(false)
+          openManual(sectionId)
+        }}
+      />
+      <OwnerManual open={manualOpen} onClose={() => closeManual()} />
+      {engine.status ? <div className="status-toast" data-testid="status-toast">{engine.status}</div> : null}
+      {!ready && !manualOpen ? <PowerGate booting={booting} progress={progress} onPower={() => void power()} /> : null}
       <span className="sr-only" data-testid="boot-state">{ready ? 'ready' : 'off'}</span>
     </div>
   )
 }
 
-function capturePad(deck: DeckId, index: number) {
+const MANUAL_HASHES = new Set(['manual', 'diagrams', ...MANUAL_SECTIONS.map((section) => section.id)])
+
+function wantsManual() {
+  const params = new URLSearchParams(window.location.search)
+  const hash = window.location.hash.replace(/^#/, '')
+  return params.get('view') === 'manual' || MANUAL_HASHES.has(hash)
+}
+
+function openManual(sectionId = 'manual') {
+  const url = new URL(window.location.href)
+  url.searchParams.set('view', 'manual')
+  url.hash = sectionId
+  window.history.replaceState({}, '', url)
+  window.dispatchEvent(new Event('hashchange'))
+}
+
+function closeManual() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('view')
+  url.hash = ''
+  window.history.replaceState({}, '', url.pathname + url.search)
+  window.dispatchEvent(new Event('hashchange'))
+}
+
+async function capturePad(deck: DeckId, index: number) {
   const result = engine.capturePad(deck, index)
   if (!result) return
-  void catalog.saveSample({
+  await catalog.saveSample({
     slot: index,
     name: result.name,
     blob: audioBufferToWav(result.buffer),
     bpm: result.bpm,
-    loop: true,
+    loop: result.loop,
+    inSec: result.inSec,
+    outSec: result.outSec,
   })
+}
+
+async function updateSavedSample(index: number, patch: { name?: string; loop?: boolean }) {
+  const samples = await catalog.savedSamples()
+  const current = samples.find((sample) => sample.slot === index)
+  if (!current) return
+  await catalog.saveSample({ ...current, ...patch })
+}
+
+async function renameSample(index: number, name: string) {
+  const next = name.trim()
+  if (!next) return
+  engine.renamePad(index, next)
+  await updateSavedSample(index, { name: next })
+  engine.flash(`Pad ${index + 1} renamed to ${next}.`)
+}
+
+async function toggleSampleLoop(index: number) {
+  const pad = engine.pads[index]
+  if (!pad?.loaded) return
+  const loop = !pad.loop
+  engine.setPadLoop(index, loop)
+  await updateSavedSample(index, { loop })
+  engine.flash(loop ? `Pad ${index + 1} loops until you tap it again.` : `Pad ${index + 1} plays once.`)
 }
 
 async function loadSample(index: number, file: File) {
@@ -279,5 +416,17 @@ async function loadSample(index: number, file: File) {
 
 function clearSample(index: number) {
   engine.clearPad(index)
+  void catalog.saveSample({
+    slot: index,
+    name: 'Empty',
+    blob: new Blob(),
+    bpm: 0,
+    loop: false,
+    cleared: true,
+  })
+}
+
+function restoreSample(index: number) {
+  engine.restorePad(index)
   void catalog.deleteSample(index)
 }

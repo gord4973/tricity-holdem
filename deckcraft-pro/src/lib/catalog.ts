@@ -23,6 +23,16 @@ import {
   type TrackRecord,
 } from './db'
 import { readAudioTags, tagsFromFilename, type Tags } from './id3'
+import {
+  fileFromLinkedFolder,
+  freshDownloadUrl,
+  listGraphMusic,
+  pathFallback,
+  scanLinkedFolder,
+  stableId,
+  type GraphAudio,
+  type LinkedFile,
+} from './onedrive'
 
 const AUDIO_EXT = /\.(mp3|wav|wave|m4a|aac|flac|ogg|oga|opus|aif|aiff|mp4|caf)$/i
 
@@ -66,7 +76,15 @@ export class Catalog {
     this.tracks = tracks.sort((a, b) => a.title.localeCompare(b.title))
     this.crates = crates
     this.recordings = recordings
+    await this.ensureCrate('onedrive', 'OneDrive Music')
     this.emit()
+  }
+
+  private async ensureCrate(id: string, name: string) {
+    if (this.crates.some((crate) => crate.id === id)) return
+    const crate = { id, name }
+    await dbPutCrate(crate)
+    this.crates.push(crate)
   }
 
   async savedSamples(): Promise<SampleRecord[]> {
@@ -120,14 +138,27 @@ export class Catalog {
     const cached = this.buffers.get(track.id)
     if (cached) return cached
     let blob = track.blob
-    if (!blob && track.url) {
-      const response = await fetch(track.url)
+    let persistBlob = false
+    if (!blob && track.relPath) {
+      blob = await fileFromLinkedFolder(track.relPath)
+    } else if (!blob && track.graphId) {
+      const download = await freshDownloadUrl(track.graphId)
+      const response = await fetch(download)
+      if (!response.ok) throw new Error(`OneDrive could not stream this song (${response.status}).`)
+      blob = await response.blob()
+    } else if (!blob && track.url) {
+      const safe = safeHttpUrl(track.url)
+      if (!safe) throw new Error('This library entry has a blocked link.')
+      const response = await fetch(safe)
       if (!response.ok) throw new Error(`Could not download this link (${response.status}).`)
       blob = await response.blob()
+      persistBlob = true
+    }
+    if (!blob) throw new Error('This library entry has no audio yet. Open the link or import the file.')
+    if (persistBlob) {
       track.blob = blob
       await dbPutTrack(track)
     }
-    if (!blob) throw new Error('This library entry has no audio yet. Open the link or import the file.')
     const audio = await ctx.decodeAudioData(await blob.arrayBuffer())
     this.buffers.set(track.id, audio)
     const left = audio.getChannelData(0)
@@ -182,6 +213,211 @@ export class Catalog {
       this.emit()
     }
     onProgress?.('Import complete', 1)
+  }
+
+  async importOnedriveFiles(ctx: AudioContext | null, files: File[], onProgress?: (label: string, ratio: number) => void) {
+    const audioFiles = files.filter((file) => AUDIO_EXT.test(file.name) || file.type.startsWith('audio/'))
+    if (!audioFiles.length) throw new Error('No audio files found. Use MP3, WAV, M4A, FLAC, OGG, or AAC.')
+    await this.ensureCrate('onedrive', 'OneDrive Music')
+    let added = 0
+    for (let i = 0; i < audioFiles.length; i++) {
+      const file = audioFiles[i]
+      onProgress?.(`Reading ${file.name}`, i / audioFiles.length)
+      const rel = file.webkitRelativePath || file.name
+      const id = stableId('odf', `${file.name}:${file.size}`)
+      if (this.tracks.some((track) => track.id === id)) continue
+      const tags = await readAudioTags(file).catch((): Tags => ({}))
+      const fallback = pathFallback(rel)
+      const named = tagsFromFilename(file.name)
+      const track = this.blankTrack({
+        id,
+        title: tags.title || (named.artist !== 'Unknown Artist' ? named.title : fallback.title),
+        artist: tags.artist || (named.artist !== 'Unknown Artist' ? named.artist : fallback.artist),
+        album: tags.album || fallback.album,
+        source: 'onedrive',
+        blob: file,
+      })
+      if (ctx) await this.fillAnalysis(ctx, track, file)
+      await dbPutTrack(track)
+      this.tracks.push(track)
+      added++
+      this.emit()
+    }
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
+    this.emit()
+    onProgress?.('OneDrive import complete', 1)
+    return added
+  }
+
+  async syncLinkedFolder(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
+    await this.ensureCrate('onedrive', 'OneDrive Music')
+    const files = await scanLinkedFolder((label) => onProgress?.(label, 0.2))
+    let added = 0
+    let updated = 0
+    for (let i = 0; i < files.length; i++) {
+      const item = files[i]
+      onProgress?.(`Cataloging ${item.path}`, 0.2 + (i / Math.max(1, files.length)) * 0.6)
+      const result = await this.upsertLinked(item)
+      if (result === 'added') added++
+      if (result === 'updated') updated++
+    }
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
+    this.emit()
+    if (ctx) void this.analyzePending(ctx, (label, ratio) => onProgress?.(label, 0.8 + ratio * 0.2))
+    onProgress?.(`OneDrive folder synced. ${added} new, ${updated} updated.`, 1)
+    return { added, updated, total: files.length }
+  }
+
+  async syncGraphMusic(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
+    await this.ensureCrate('onedrive', 'OneDrive Music')
+    const files = await listGraphMusic((label) => onProgress?.(label, 0.2))
+    let added = 0
+    let updated = 0
+    for (let i = 0; i < files.length; i++) {
+      onProgress?.(`Cataloging ${files[i].path}`, 0.2 + (i / Math.max(1, files.length)) * 0.7)
+      const result = await this.upsertGraph(files[i])
+      if (result === 'added') added++
+      if (result === 'updated') updated++
+    }
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
+    this.emit()
+    if (ctx) void this.analyzePending(ctx)
+    onProgress?.(`OneDrive cloud synced. ${added} new, ${updated} updated.`, 1)
+    return { added, updated, total: files.length }
+  }
+
+  async analyzePending(ctx: AudioContext, onProgress?: (label: string, ratio: number) => void) {
+    const pending = this.tracks.filter((track) => (track.relPath || track.graphId) && (!track.bpm || !track.key || track.key === '—'))
+    for (let i = 0; i < pending.length; i++) {
+      const track = pending[i]
+      onProgress?.(`Analyzing ${track.title}`, i / Math.max(1, pending.length))
+      try {
+        const blob = track.relPath
+          ? await fileFromLinkedFolder(track.relPath)
+          : await this.graphBlob(track.graphId || '')
+        await this.fillAnalysis(ctx, track, blob, false)
+        await dbPutTrack(track)
+        this.emit()
+      } catch {
+        /* keep the catalog row even if this file cannot be decoded yet */
+      }
+    }
+    onProgress?.('OneDrive analysis complete', 1)
+  }
+
+  private async upsertLinked(item: LinkedFile) {
+    const id = stableId('od', item.path)
+    const existing = this.tracks.find((track) => track.id === id || (track.source === 'onedrive' && track.relPath === item.path))
+    const tags = await readAudioTags(item.file).catch((): Tags => ({}))
+    const fallback = pathFallback(item.path)
+    const named = tagsFromFilename(item.name)
+    const title = tags.title || (named.artist !== 'Unknown Artist' ? named.title : fallback.title)
+    const artist = tags.artist || (named.artist !== 'Unknown Artist' ? named.artist : fallback.artist)
+    const album = tags.album || fallback.album
+    if (existing) {
+      existing.title = title
+      existing.artist = artist
+      existing.album = album
+      existing.relPath = item.path
+      existing.source = 'onedrive'
+      existing.crateId = existing.crateId || 'onedrive'
+      existing.blob = undefined
+      await dbPutTrack(existing)
+      return 'updated' as const
+    }
+    if (this.tracks.some((track) => track.source === 'onedrive' && track.title === title && track.artist === artist && track.album === album)) {
+      return 'skipped' as const
+    }
+    const track = this.blankTrack({ id, title, artist, album, source: 'onedrive', relPath: item.path })
+    await dbPutTrack(track)
+    this.tracks.push(track)
+    this.emit()
+    return 'added' as const
+  }
+
+  private async upsertGraph(item: GraphAudio) {
+    const id = `og-${item.id}`
+    const existing = this.tracks.find((track) => track.id === id || track.graphId === item.id)
+    const fallback = pathFallback(item.path)
+    const named = tagsFromFilename(item.name)
+    const title = named.artist !== 'Unknown Artist' ? named.title : fallback.title
+    const artist = named.artist !== 'Unknown Artist' ? named.artist : fallback.artist
+    const album = fallback.album
+    const url = item.webUrl
+    if (existing) {
+      existing.title = existing.title && existing.title !== fallback.title ? existing.title : title
+      existing.artist = existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : artist
+      existing.album = existing.album && existing.album !== 'OneDrive Music' ? existing.album : album
+      existing.graphId = item.id
+      existing.source = 'onedrive-cloud'
+      existing.url = url
+      existing.blob = undefined
+      await dbPutTrack(existing)
+      return 'updated' as const
+    }
+    if (this.tracks.some((track) => (track.source === 'onedrive' || track.source === 'onedrive-cloud') && track.title === title && track.artist === artist)) {
+      return 'skipped' as const
+    }
+    const track = this.blankTrack({ id, title, artist, album, source: 'onedrive-cloud', graphId: item.id, url })
+    await dbPutTrack(track)
+    this.tracks.push(track)
+    this.emit()
+    return 'added' as const
+  }
+
+  private blankTrack(input: {
+    id: string
+    title: string
+    artist: string
+    album: string
+    source: TrackSource
+    blob?: Blob
+    relPath?: string
+    graphId?: string
+    url?: string
+  }): TrackRecord {
+    return {
+      id: input.id,
+      title: input.title,
+      artist: input.artist,
+      album: input.album,
+      bpm: 0,
+      key: '—',
+      duration: 0,
+      source: input.source,
+      url: input.url || '',
+      gridOffset: 0,
+      cues: emptyCues(),
+      mainCue: 0,
+      crateId: 'onedrive',
+      hue: hueOf(input.title),
+      blob: input.blob,
+      relPath: input.relPath || '',
+      graphId: input.graphId || '',
+      addedAt: Date.now(),
+    }
+  }
+
+  private async graphBlob(graphId: string) {
+    const download = await freshDownloadUrl(graphId)
+    const response = await fetch(download)
+    if (!response.ok) throw new Error(`OneDrive could not stream this song (${response.status}).`)
+    return response.blob()
+  }
+
+  private async fillAnalysis(ctx: AudioContext, track: TrackRecord, blob: Blob, keepBuffer = true) {
+    const audio = await ctx.decodeAudioData(await blob.arrayBuffer())
+    const left = audio.getChannelData(0)
+    const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : null
+    const analysis = await analyzeTrack(left, right, audio.sampleRate)
+    track.bpm = analysis.bpm
+    track.key = analysis.key
+    track.gridOffset = analysis.gridOffset
+    track.duration = audio.duration
+    if (keepBuffer) {
+      this.buffers.set(track.id, audio)
+      this.waves.set(track.id, buildWaveform(left, right, audio.sampleRate))
+    }
   }
 
   async importUrl(input: string, meta?: { title?: string; artist?: string; album?: string; bpm?: number; key?: string }) {
