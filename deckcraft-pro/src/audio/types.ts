@@ -22,7 +22,7 @@ export type SamplerPlay = 'single' | 'continuous'
 
 export type AutomixStyle = 'smooth' | 'bass' | 'filter'
 
-export type TrackSource = 'builtin' | 'local' | 'google-drive' | 'onedrive' | 'onedrive-cloud' | 'url'
+export type TrackSource = 'builtin' | 'local' | 'google-drive' | 'gdrive' | 'onedrive' | 'onedrive-cloud' | 'url'
 
 export type Waveform = {
   low: Float32Array

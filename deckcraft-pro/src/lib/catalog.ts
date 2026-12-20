@@ -24,6 +24,15 @@ import {
 } from './db'
 import { readAudioTags, tagsFromFilename, type Tags } from './id3'
 import {
+  downloadDriveFile,
+  drivePathFallback,
+  fileFromGdriveFolder,
+  listDriveMusic,
+  scanGdriveFolder,
+  type DriveAudio,
+  type DriveLinkedFile,
+} from './gdrive'
+import {
   fileFromLinkedFolder,
   freshDownloadUrl,
   listGraphMusic,
@@ -77,6 +86,7 @@ export class Catalog {
     this.crates = crates
     this.recordings = recordings
     await this.ensureCrate('onedrive', 'OneDrive Music')
+    await this.ensureCrate('gdrive', 'Music for DJ')
     this.emit()
   }
 
@@ -140,12 +150,13 @@ export class Catalog {
     let blob = track.blob
     let persistBlob = false
     if (!blob && track.relPath) {
-      blob = await fileFromLinkedFolder(track.relPath)
+      blob = track.source === 'gdrive'
+        ? await fileFromGdriveFolder(track.relPath)
+        : await fileFromLinkedFolder(track.relPath)
     } else if (!blob && track.graphId) {
-      const download = await freshDownloadUrl(track.graphId)
-      const response = await fetch(download)
-      if (!response.ok) throw new Error(`OneDrive could not stream this song (${response.status}).`)
-      blob = await response.blob()
+      blob = track.source === 'gdrive'
+        ? await downloadDriveFile(track.graphId)
+        : await this.graphBlob(track.graphId)
     } else if (!blob && track.url) {
       const safe = safeHttpUrl(track.url)
       if (!safe) throw new Error('This library entry has a blocked link.')
@@ -249,6 +260,78 @@ export class Catalog {
     return added
   }
 
+  async importGdriveFiles(ctx: AudioContext | null, files: File[], onProgress?: (label: string, ratio: number) => void) {
+    const audioFiles = files.filter((file) => AUDIO_EXT.test(file.name) || file.type.startsWith('audio/'))
+    if (!audioFiles.length) throw new Error('No audio files found. Use MP3, WAV, M4A, FLAC, OGG, or AAC.')
+    await this.ensureCrate('gdrive', 'Music for DJ')
+    let added = 0
+    for (let i = 0; i < audioFiles.length; i++) {
+      const file = audioFiles[i]
+      onProgress?.(`Reading ${file.name}`, i / audioFiles.length)
+      const rel = file.webkitRelativePath || file.name
+      const id = stableId('gdf', `${file.name}:${file.size}`)
+      if (this.tracks.some((track) => track.id === id)) continue
+      const tags = await readAudioTags(file).catch((): Tags => ({}))
+      const fallback = drivePathFallback(rel)
+      const named = tagsFromFilename(file.name)
+      const track = this.blankTrack({
+        id,
+        title: tags.title || (named.artist !== 'Unknown Artist' ? named.title : fallback.title),
+        artist: tags.artist || (named.artist !== 'Unknown Artist' ? named.artist : fallback.artist),
+        album: tags.album || fallback.album,
+        source: 'gdrive',
+        crateId: 'gdrive',
+        blob: file,
+      })
+      if (ctx) await this.fillAnalysis(ctx, track, file)
+      await dbPutTrack(track)
+      this.tracks.push(track)
+      added++
+      this.emit()
+    }
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
+    this.emit()
+    onProgress?.('Google Drive import complete', 1)
+    return added
+  }
+
+  async syncGdriveFolder(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
+    await this.ensureCrate('gdrive', 'Music for DJ')
+    const files = await scanGdriveFolder((label) => onProgress?.(label, 0.2))
+    let added = 0
+    let updated = 0
+    for (let i = 0; i < files.length; i++) {
+      const item = files[i]
+      onProgress?.(`Cataloging ${item.path}`, 0.2 + (i / Math.max(1, files.length)) * 0.6)
+      const result = await this.upsertGdriveLinked(item)
+      if (result === 'added') added++
+      if (result === 'updated') updated++
+    }
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
+    this.emit()
+    if (ctx) void this.analyzePending(ctx, (label, ratio) => onProgress?.(label, 0.8 + ratio * 0.2))
+    onProgress?.(`Google Drive folder synced. ${added} new, ${updated} updated.`, 1)
+    return { added, updated, total: files.length }
+  }
+
+  async syncDriveMusic(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
+    await this.ensureCrate('gdrive', 'Music for DJ')
+    const files = await listDriveMusic((label) => onProgress?.(label, 0.2))
+    let added = 0
+    let updated = 0
+    for (let i = 0; i < files.length; i++) {
+      onProgress?.(`Cataloging ${files[i].path}`, 0.2 + (i / Math.max(1, files.length)) * 0.7)
+      const result = await this.upsertDriveCloud(files[i])
+      if (result === 'added') added++
+      if (result === 'updated') updated++
+    }
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
+    this.emit()
+    if (ctx) void this.analyzePending(ctx)
+    onProgress?.(`Google Drive cloud synced. ${added} new, ${updated} updated.`, 1)
+    return { added, updated, total: files.length }
+  }
+
   async syncLinkedFolder(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
     await this.ensureCrate('onedrive', 'OneDrive Music')
     const files = await scanLinkedFolder((label) => onProgress?.(label, 0.2))
@@ -293,8 +376,10 @@ export class Catalog {
       onProgress?.(`Analyzing ${track.title}`, i / Math.max(1, pending.length))
       try {
         const blob = track.relPath
-          ? await fileFromLinkedFolder(track.relPath)
-          : await this.graphBlob(track.graphId || '')
+          ? (track.source === 'gdrive' ? await fileFromGdriveFolder(track.relPath) : await fileFromLinkedFolder(track.relPath))
+          : track.source === 'gdrive'
+            ? await downloadDriveFile(track.graphId || '')
+            : await this.graphBlob(track.graphId || '')
         await this.fillAnalysis(ctx, track, blob, false)
         await dbPutTrack(track)
         this.emit()
@@ -302,7 +387,7 @@ export class Catalog {
         /* keep the catalog row even if this file cannot be decoded yet */
       }
     }
-    onProgress?.('OneDrive analysis complete', 1)
+    onProgress?.('Library analysis complete', 1)
   }
 
   private async upsertLinked(item: LinkedFile) {
@@ -337,7 +422,7 @@ export class Catalog {
 
   private async upsertGraph(item: GraphAudio) {
     const id = `og-${item.id}`
-    const existing = this.tracks.find((track) => track.id === id || track.graphId === item.id)
+    const existing = this.tracks.find((track) => track.id === id || ((track.source === 'onedrive' || track.source === 'onedrive-cloud') && track.graphId === item.id))
     const fallback = pathFallback(item.path)
     const named = tagsFromFilename(item.name)
     const title = named.artist !== 'Unknown Artist' ? named.title : fallback.title
@@ -365,6 +450,65 @@ export class Catalog {
     return 'added' as const
   }
 
+  private async upsertGdriveLinked(item: DriveLinkedFile) {
+    const id = stableId('gd', item.path)
+    const existing = this.tracks.find((track) => track.id === id || (track.source === 'gdrive' && track.relPath === item.path))
+    const tags = await readAudioTags(item.file).catch((): Tags => ({}))
+    const fallback = drivePathFallback(item.path)
+    const named = tagsFromFilename(item.name)
+    const title = tags.title || (named.artist !== 'Unknown Artist' ? named.title : fallback.title)
+    const artist = tags.artist || (named.artist !== 'Unknown Artist' ? named.artist : fallback.artist)
+    const album = tags.album || fallback.album
+    if (existing) {
+      existing.title = title
+      existing.artist = artist
+      existing.album = album
+      existing.relPath = item.path
+      existing.source = 'gdrive'
+      existing.crateId = existing.crateId || 'gdrive'
+      existing.blob = undefined
+      await dbPutTrack(existing)
+      return 'updated' as const
+    }
+    if (this.tracks.some((track) => track.source === 'gdrive' && track.title === title && track.artist === artist && track.album === album)) {
+      return 'skipped' as const
+    }
+    const track = this.blankTrack({ id, title, artist, album, source: 'gdrive', crateId: 'gdrive', relPath: item.path })
+    await dbPutTrack(track)
+    this.tracks.push(track)
+    this.emit()
+    return 'added' as const
+  }
+
+  private async upsertDriveCloud(item: DriveAudio) {
+    const id = `gg-${item.id}`
+    const existing = this.tracks.find((track) => track.id === id || (track.source === 'gdrive' && track.graphId === item.id))
+    const fallback = drivePathFallback(item.path)
+    const named = tagsFromFilename(item.name)
+    const title = named.artist !== 'Unknown Artist' ? named.title : fallback.title
+    const artist = named.artist !== 'Unknown Artist' ? named.artist : fallback.artist
+    const album = fallback.album
+    if (existing) {
+      existing.title = existing.title && existing.title !== fallback.title ? existing.title : title
+      existing.artist = existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : artist
+      existing.album = existing.album && existing.album !== 'Music for DJ' ? existing.album : album
+      existing.graphId = item.id
+      existing.source = 'gdrive'
+      existing.crateId = existing.crateId || 'gdrive'
+      existing.blob = undefined
+      await dbPutTrack(existing)
+      return 'updated' as const
+    }
+    if (this.tracks.some((track) => track.source === 'gdrive' && track.title === title && track.artist === artist)) {
+      return 'skipped' as const
+    }
+    const track = this.blankTrack({ id, title, artist, album, source: 'gdrive', crateId: 'gdrive', graphId: item.id })
+    await dbPutTrack(track)
+    this.tracks.push(track)
+    this.emit()
+    return 'added' as const
+  }
+
   private blankTrack(input: {
     id: string
     title: string
@@ -375,6 +519,7 @@ export class Catalog {
     relPath?: string
     graphId?: string
     url?: string
+    crateId?: string
   }): TrackRecord {
     return {
       id: input.id,
@@ -389,7 +534,7 @@ export class Catalog {
       gridOffset: 0,
       cues: emptyCues(),
       mainCue: 0,
-      crateId: 'onedrive',
+      crateId: input.crateId || (input.source === 'gdrive' ? 'gdrive' : 'onedrive'),
       hue: hueOf(input.title),
       blob: input.blob,
       relPath: input.relPath || '',
