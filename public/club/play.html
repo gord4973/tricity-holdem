@@ -16,6 +16,18 @@
     <div id=joinErr style="color:#ff9aa6;margin-top:8px"></div>
   </div>
   <div id=room class="hidden guestCard">
+    <div class="card micCard" id=micCard>
+      <div class=micHead>
+        <div>
+          <div class=micLabel id=micStatus>Mic Off</div>
+          <div class=micHint id=micHint>Tap Mic ON to allow the microphone on this iPad, iPhone, or computer.</div>
+        </div>
+        <button type=button class="micToggle" id=micBtn aria-pressed=false>Mic ON</button>
+      </div>
+      <div class=meter id=micMeterWrap hidden><i id=guestMicMeter></i></div>
+      <div class=banner id=slotStatus>Host singalong slot: muted. The host can open your slot from Karaokee.</div>
+      <div class="banner hidden" id=micRecover></div>
+    </div>
     <div class=card>
       <div id=now style="font:900 26px 'Playfair Display',serif;color:#fff3c4">Waiting for the host</div>
       <div class=lyrics id=lyrics style="margin-top:8px"><div class=cur></div><div class=next></div></div>
@@ -25,6 +37,7 @@
     </div>
     <div class=card style="margin-top:12px">
       <h3 style="margin-top:0">Request a song</h3>
+      <p class=hintLine>Song requests wait for the host. Nothing goes into the live queue until the host taps Approve.</p>
       <div id=songs></div>
       <div id=mine style="margin-top:8px;opacity:.85"></div>
     </div>

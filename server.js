@@ -23,7 +23,20 @@ app.get(['/club', '/club/'], html('club/index.html'));
 app.get(['/host/club', '/host/club/'], html('club/host.html'));
 app.get(['/club/play', '/club/play/', '/k/:pin'], html('club/play.html'));
 app.get(['/host/karaoke', '/host/karaoke/'], html('club/karaoke.html'));
-app.get(['/host/dj', '/host/dj/'], html('club/dj.html'));
+const DJ_DIR = path.join(__dirname, 'public/host-dj');
+const sendDjIndex = (q, r) => {
+  const f = path.join(DJ_DIR, 'index.html');
+  if (!fs.existsSync(f)) return r.status(503).type('text').send('DeckCraft Pro is not built');
+  r.set('Cache-Control', 'no-store, max-age=0');
+  r.type('html').send(fs.readFileSync(f, 'utf8'));
+};
+app.get(['/host/dj', '/host/dj/'], sendDjIndex);
+app.use('/host/dj', express.static(DJ_DIR, { index: false, fallthrough: true, setHeaders: (r, f) => {
+  r.set('Cache-Control', f.endsWith('.html') ? 'no-store, max-age=0' : 'no-cache');
+  if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/host/dj/');
+  if (f.endsWith('.webmanifest')) r.type('application/manifest+json');
+} }));
+app.use('/host-dj', (q, r) => r.status(404).end());
 app.get(['/stage', '/stage/'], html('club/stage.html'));
 app.get('/manifest-club.json', sendManifestSafe('manifest-club.json'));
 app.get('/manifest-club-host.json', sendManifestSafe('manifest-club-host.json'));

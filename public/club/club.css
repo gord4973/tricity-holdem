@@ -96,7 +96,11 @@ body.easy .transport button{min-height:68px;min-width:120px;font-size:22px}
 .presets button{font-size:14px;padding:8px 10px}
 .banner{background:#3a2200;border:1px solid #ffd75a66;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:14px}
 .meter{height:8px;background:#ffffff18;border-radius:8px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3de0ff,#ffe27a,#ff4ad2)}
-.guestRow{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid #ffffff10}
+.guestRow{display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid #ffffff10}
+.guestMic{font-size:12px;letter-spacing:.04em;opacity:.9}
+.pendingItem{display:flex;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #ffffff12;font-size:15px}
+.pendingItem .sp{flex:1}
+#pendingBadge{margin-left:6px}
 .modeToggle{display:flex;background:#0006;border-radius:999px;padding:3px}
 .modeToggle button{border-radius:999px;padding:8px 12px;background:transparent;box-shadow:none}
 .modeToggle button.on{background:linear-gradient(#ffe27a,#f0b429);color:#2a1600}
@@ -112,6 +116,15 @@ body.easy .transport button{min-height:68px;min-width:120px;font-size:22px}
 body.guest{background:radial-gradient(ellipse at 50% 0%,#1a1030,#07060d 55%)}
 .guestCard{max-width:560px;margin:0 auto}
 .bigPin{font-size:42px;letter-spacing:.3em;text-align:center}
+.micCard{margin-bottom:12px}
+.micHead{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.micLabel{font:800 22px Oswald,sans-serif;color:#fff3c4}
+.micHint,.hintLine{font:14px/1.4 system-ui,sans-serif;opacity:.82;margin:4px 0 0}
+.micToggle{min-height:56px;min-width:132px;font-size:20px;border-radius:16px}
+.micToggle.on{background:linear-gradient(#9dffb8,#1fbf62 55%,#0d7a3c);color:#04210f}
+.micToggle.muted{background:linear-gradient(#ffd27a,#e0a020 55%,#a86a08);color:#2a1600}
+.micToggle.denied{background:linear-gradient(#ff8a96,#c41838);color:#fff}
+#micMeterWrap{margin-top:10px;height:12px}
 
 /* stage */
 body.stage{background:#000;overflow:hidden}

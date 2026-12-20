@@ -1,0 +1,1593 @@
+import { musicalTargetBpm } from './camelot'
+import { FallbackVoice } from './fallback-deck'
+import { FXUnit } from './fx'
+import { renderFactorySamples } from './samples'
+import { ColorFilter, Isolator, StemSplitter } from './stems'
+import type {
+  AutomixStyle,
+  BusSource,
+  CrossCurve,
+  CueSlots,
+  DeckId,
+  EqBand,
+  FxAssign,
+  FxType,
+  OutputMode,
+  PitchRange,
+  StemId,
+  Waveform,
+} from './types'
+import { emptyCues, EQ_BANDS, STEM_IDS } from './types'
+import { encodeWavFromInt16, sliceAudioBuffer } from './wav'
+
+export type DeckState = {
+  loaded: boolean
+  trackId: string | null
+  title: string
+  artist: string
+  album: string
+  hue: number
+  duration: number
+  originalBpm: number
+  effectiveBpm: number
+  key: string
+  gridOffset: number
+  pitch: number
+  pitchRange: PitchRange
+  tempoRate: number
+  playing: boolean
+  keyLock: boolean
+  slip: boolean
+  braking: boolean
+  loopOn: boolean
+  loopStart: number
+  loopEnd: number
+  loopBeats: number | null
+  loopIn: number | null
+  cues: CueSlots
+  mainCue: number
+  stems: Record<StemId, { level: number; mute: boolean; solo: boolean }>
+  trim: number
+  eq: Record<EqBand, number>
+  eqKill: Record<EqBand, boolean>
+  filter: number
+  fader: number
+  cue: boolean
+  synced: boolean
+  waveform: Waveform | null
+  playhead: number
+  sliphead: number
+}
+
+export type FxState = { type: FxType; mix: number; division: number; on: boolean; assign: FxAssign }
+
+export type SamplerPadState = {
+  name: string
+  loaded: boolean
+  loop: boolean
+  custom: boolean
+  playing: boolean
+  bpm: number
+}
+
+export type LoadInfo = {
+  trackId: string
+  title: string
+  artist: string
+  album: string
+  bpm: number
+  key: string
+  gridOffset: number
+  hue: number
+  cues: CueSlots
+  mainCue: number
+  waveform: Waveform | null
+  playhead?: number
+  pitch?: number
+  pitchRange?: PitchRange
+  autoplay?: boolean
+}
+
+type Runtime = {
+  node: AudioWorkletNode | null
+  proc: ScriptProcessorNode | null
+  voice: FallbackVoice | null
+  stems: StemSplitter
+  eq: Isolator
+  filter: ColorFilter
+  trim: GainNode
+  fader: GainNode
+  cueSend: GainNode
+  analyser: AnalyserNode
+  route: GainNode
+  sum: GainNode
+  xf: GainNode
+  buffer: AudioBuffer | null
+}
+
+const PITCH_RANGES: PitchRange[] = [8, 16, 50, 100]
+const SOURCES: BusSource[] = ['master', 'A', 'B', 'cue', 'sampler']
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function emptyDeck(hue: number): DeckState {
+  return {
+    loaded: false,
+    trackId: null,
+    title: 'No track loaded',
+    artist: 'DeckCraft',
+    album: '',
+    hue,
+    duration: 0,
+    originalBpm: 124,
+    effectiveBpm: 124,
+    key: '—',
+    gridOffset: 0,
+    pitch: 0,
+    pitchRange: 8,
+    tempoRate: 1,
+    playing: false,
+    keyLock: false,
+    slip: false,
+    braking: false,
+    loopOn: false,
+    loopStart: 0,
+    loopEnd: 0,
+    loopBeats: null,
+    loopIn: null,
+    cues: emptyCues(),
+    mainCue: 0,
+    stems: {
+      drums: { level: 1, mute: false, solo: false },
+      bass: { level: 1, mute: false, solo: false },
+      vocals: { level: 1, mute: false, solo: false },
+      inst: { level: 1, mute: false, solo: false },
+    },
+    trim: 0.5,
+    eq: { low: 0.5, mid: 0.5, high: 0.5 },
+    eqKill: { low: false, mid: false, high: false },
+    filter: 0.5,
+    fader: 0.8,
+    cue: false,
+    synced: false,
+    waveform: null,
+    playhead: 0,
+    sliphead: 0,
+  }
+}
+
+function tanhCurve() {
+  const curve = new Float32Array(2048)
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / (curve.length - 1)) * 2 - 1
+    curve[i] = Math.tanh(x * 1.35) / Math.tanh(1.35)
+  }
+  return curve
+}
+
+function trimGain(value: number) {
+  if (value <= 0.5) return value * 2
+  return 1 + (value - 0.5) * 2.2
+}
+
+function faderGain(value: number) {
+  return Math.pow(clamp(value, 0, 1), 1.35)
+}
+
+function quietDisconnect(node: AudioNode) {
+  try {
+    node.disconnect()
+  } catch {
+    /* node had no outputs */
+  }
+}
+
+export class Engine {
+  ctx: AudioContext | null = null
+  powered = false
+  usingWorklet = false
+  sampleRate = 48000
+  quantize = true
+  decks: Record<DeckId, DeckState> = { A: emptyDeck(188), B: emptyDeck(18) }
+  crossfader = 0.5
+  curve: CrossCurve = 'smooth'
+  hamster = false
+  master = 0.85
+  cueMaster = 1
+  cueVolume = 0.85
+  cueSampler = false
+  masterDeck: DeckId = 'A'
+  fx: [FxState, FxState] = [
+    { type: 'echo', mix: 0.35, division: 0.5, on: false, assign: 'A' },
+    { type: 'filter', mix: 0.45, division: 1, on: false, assign: 'B' },
+  ]
+  pads: SamplerPadState[] = Array.from({ length: 8 }, () => ({
+    name: 'Empty',
+    loaded: false,
+    loop: false,
+    custom: false,
+    playing: false,
+    bpm: 0,
+  }))
+  outputMode: OutputMode = 'standard'
+  devices: { deviceId: string; label: string }[] = []
+  sinkSupported = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype
+  masterDevice = ''
+  cueDevice = ''
+  boothDevice = ''
+  masterSource: BusSource = 'master'
+  cueSource: BusSource = 'cue'
+  boothSource: BusSource = 'master'
+  routingNote = ''
+  automixing = false
+  automixStyle: AutomixStyle = 'smooth'
+  automixBeats = 16
+  status = ''
+  meters = { a: 0, b: 0, l: 0, r: 0 }
+  recording = { active: false, seconds: 0, peak: 0, bytes: 0, format: 'wav' as 'wav' | 'compressed' }
+  revision = 0
+  onCueChange: ((deck: DeckId, trackId: string, cues: CueSlots, mainCue: number) => void) | null = null
+  onRecordingReady: ((blob: Blob, mime: string, duration: number) => void) | null = null
+
+  private listeners = new Set<() => void>()
+  private runtime!: Record<DeckId, Runtime>
+  private fxUnits!: [FXUnit, FXUnit]
+  private masterSum!: GainNode
+  private preMaster!: GainNode
+  private masterFader!: GainNode
+  private limiter!: WaveShaperNode
+  private toDest!: GainNode
+  private cueBus!: GainNode
+  private samplerGain!: GainNode
+  private samplerCue!: GainNode
+  private previewGain!: GainNode
+  private gMasterL!: GainNode
+  private gMasterR!: GainNode
+  private gMonoL!: GainNode
+  private gMonoR!: GainNode
+  private gCueL!: GainNode
+  private gCueR!: GainNode
+  private anL!: AnalyserNode
+  private anR!: AnalyserNode
+  private timeData = new Float32Array(512)
+  private smooth = { a: 0, b: 0, l: 0, r: 0 }
+  private scratching: Record<DeckId, boolean> = { A: false, B: false }
+  private taps: Record<DeckId, number[]> = { A: [], B: [] }
+  private heldCue: Record<DeckId, number | null> = { A: null, B: null }
+  private rollSnap: Record<DeckId, { on: boolean; start: number; end: number; beats: number | null } | null> = { A: null, B: null }
+  private statusTimer = 0
+  private automixFrame = 0
+  private automixRestore: (() => void) | null = null
+  private padBuffers: (AudioBuffer | null)[] = Array.from({ length: 8 }, () => null)
+  private padSources: AudioBufferSourceNode[][] = Array.from({ length: 8 }, () => [])
+  private previewSrc: AudioBufferSourceNode | null = null
+  private matrix = new Map<string, GainNode>()
+  private masterEl = new Audio()
+  private cueEl = new Audio()
+  private boothEl = new Audio()
+  private streams!: { master: MediaStreamAudioDestinationNode; cue: MediaStreamAudioDestinationNode; booth: MediaStreamAudioDestinationNode }
+  private recNode: AudioWorkletNode | null = null
+  private recProc: ScriptProcessorNode | null = null
+  private recActive = false
+  private recChunks: Int16Array[] = []
+  private recSamples = 0
+  private recStart = 0
+  private mediaRec: MediaRecorder | null = null
+  private mediaParts: Blob[] = []
+  private recordStream!: MediaStreamAudioDestinationNode
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  emit() {
+    this.revision++
+    for (const listener of this.listeners) listener()
+  }
+
+  flash(text: string) {
+    this.status = text
+    window.clearTimeout(this.statusTimer)
+    this.statusTimer = window.setTimeout(() => {
+      this.status = ''
+      this.emit()
+    }, 2800)
+    this.emit()
+  }
+
+  async unlock() {
+    if (this.powered && this.ctx) {
+      void this.ctx.resume()
+      return
+    }
+    const ctx = new AudioContext({ latencyHint: 'interactive' })
+    this.ctx = ctx
+    void ctx.resume()
+    this.sampleRate = ctx.sampleRate
+    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate)
+    const primer = ctx.createBufferSource()
+    primer.buffer = buffer
+    primer.connect(ctx.destination)
+    primer.start()
+
+    let worklet = false
+    try {
+      const base = import.meta.env.BASE_URL || '/'
+      await ctx.audioWorklet.addModule(`${base}worklets/deck-processor.js`)
+      await ctx.audioWorklet.addModule(`${base}worklets/recorder-processor.js`)
+      await ctx.audioWorklet.addModule(`${base}worklets/bitcrush-processor.js`)
+      worklet = true
+    } catch {
+      worklet = false
+    }
+    this.usingWorklet = worklet
+    this.buildGraph(ctx, worklet)
+    this.loadFactorySamples()
+    this.powered = true
+    this.applyCrossfader()
+    this.applyOutput()
+    this.emit()
+  }
+
+  private buildGraph(ctx: AudioContext, worklet: boolean) {
+    this.runtime = {
+      A: this.buildDeck(ctx, 'A', worklet),
+      B: this.buildDeck(ctx, 'B', worklet),
+    }
+    this.fxUnits = [new FXUnit(ctx, 0, worklet), new FXUnit(ctx, 1, worklet)]
+    this.masterSum = ctx.createGain()
+    this.preMaster = ctx.createGain()
+    this.masterFader = ctx.createGain()
+    this.masterFader.gain.value = this.master
+    const comp = ctx.createDynamicsCompressor()
+    comp.threshold.value = -10
+    comp.knee.value = 8
+    comp.ratio.value = 3
+    comp.attack.value = 0.004
+    comp.release.value = 0.16
+    this.limiter = ctx.createWaveShaper()
+    this.limiter.curve = tanhCurve()
+    this.limiter.oversample = '2x'
+    this.masterSum.connect(this.preMaster)
+    this.masterFader.connect(comp)
+    comp.connect(this.limiter)
+
+    this.cueBus = ctx.createGain()
+    this.samplerGain = ctx.createGain()
+    this.samplerGain.gain.value = 0.8
+    this.previewGain = ctx.createGain()
+    this.previewGain.gain.value = 0.7
+    this.samplerGain.connect(this.masterSum)
+    this.previewGain.connect(this.masterSum)
+    this.samplerCue = ctx.createGain()
+    this.samplerCue.gain.value = 0
+    this.samplerGain.connect(this.samplerCue)
+    this.samplerCue.connect(this.cueBus)
+    this.previewGain.connect(this.cueBus)
+    this.runtime.A.cueSend.connect(this.cueBus)
+    this.runtime.B.cueSend.connect(this.cueBus)
+    this.runtime.A.xf.connect(this.masterSum)
+    this.runtime.B.xf.connect(this.masterSum)
+
+    this.wireOutputs(ctx)
+    this.wireRecorder(ctx, worklet)
+    this.wireFx()
+    this.applyDeckGains('A')
+    this.applyDeckGains('B')
+  }
+
+  private buildDeck(ctx: AudioContext, id: DeckId, worklet: boolean): Runtime {
+    const stems = new StemSplitter(ctx)
+    const eq = new Isolator(ctx)
+    const filter = new ColorFilter(ctx)
+    const trim = ctx.createGain()
+    const fader = ctx.createGain()
+    const cueSend = ctx.createGain()
+    cueSend.gain.value = 0
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 512
+    analyser.smoothingTimeConstant = 0.75
+    const route = ctx.createGain()
+    const sum = ctx.createGain()
+    const xf = ctx.createGain()
+    let node: AudioWorkletNode | null = null
+    let proc: ScriptProcessorNode | null = null
+    let voice: FallbackVoice | null = null
+    if (worklet) {
+      node = new AudioWorkletNode(ctx, 'deck-processor', { outputChannelCount: [2] })
+      node.connect(stems.input)
+      node.port.onmessage = (event) => this.onDeckMessage(id, event.data as { type: string; playhead?: number; slip?: number; playing?: boolean })
+    } else {
+      voice = new FallbackVoice()
+      const factory = ctx as AudioContext & { createScriptProcessor(size: number, inputs: number, outputs: number): ScriptProcessorNode }
+      proc = factory.createScriptProcessor(2048, 2, 2)
+      proc.onaudioprocess = (event) => {
+        voice?.process(event.outputBuffer.getChannelData(0), event.outputBuffer.getChannelData(1), ctx.sampleRate)
+      }
+      voice.onPos = (playhead, slip, playing) => this.onDeckMessage(id, { type: 'pos', playhead, slip, playing })
+      voice.onStop = () => this.onDeckMessage(id, { type: 'stopped' })
+      proc.connect(stems.input)
+    }
+    stems.output.connect(eq.input)
+    eq.output.connect(filter.input)
+    filter.output.connect(trim)
+    trim.connect(cueSend)
+    trim.connect(fader)
+    fader.connect(analyser)
+    fader.connect(route)
+    return { node, proc, voice, stems, eq, filter, trim, fader, cueSend, analyser, route, sum, xf, buffer: null }
+  }
+
+  private onDeckMessage(id: DeckId, data: { type: string; playhead?: number; slip?: number; playing?: boolean }) {
+    const deck = this.decks[id]
+    if (data.type === 'pos') {
+      if (data.playhead != null) deck.playhead = data.playhead
+      if (data.slip != null) deck.sliphead = data.slip
+    } else if (data.type === 'stopped') {
+      deck.playing = false
+      deck.braking = false
+      this.emit()
+    }
+  }
+
+  private wireOutputs(ctx: AudioContext) {
+    const split = ctx.createChannelSplitter(2)
+    this.limiter.connect(split)
+    const mono = ctx.createGain()
+    mono.gain.value = 0.5
+    split.connect(mono, 0)
+    split.connect(mono, 1)
+    const cueSplit = ctx.createChannelSplitter(2)
+    this.cueBus.connect(cueSplit)
+    const cueMono = ctx.createGain()
+    cueMono.gain.value = 0.5
+    cueSplit.connect(cueMono, 0)
+    cueSplit.connect(cueMono, 1)
+    const merger = ctx.createChannelMerger(2)
+    this.gMasterL = ctx.createGain()
+    this.gMasterR = ctx.createGain()
+    this.gMonoL = ctx.createGain()
+    this.gMonoR = ctx.createGain()
+    this.gCueL = ctx.createGain()
+    this.gCueR = ctx.createGain()
+    split.connect(this.gMasterL, 0)
+    this.gMasterL.connect(merger, 0, 0)
+    split.connect(this.gMasterR, 1)
+    this.gMasterR.connect(merger, 0, 1)
+    mono.connect(this.gMonoL)
+    this.gMonoL.connect(merger, 0, 0)
+    mono.connect(this.gMonoR)
+    this.gMonoR.connect(merger, 0, 1)
+    cueMono.connect(this.gCueL)
+    this.gCueL.connect(merger, 0, 0)
+    cueMono.connect(this.gCueR)
+    this.gCueR.connect(merger, 0, 1)
+    this.toDest = ctx.createGain()
+    merger.connect(this.toDest)
+    this.toDest.connect(ctx.destination)
+    this.anL = ctx.createAnalyser()
+    this.anR = ctx.createAnalyser()
+    this.anL.fftSize = 512
+    this.anR.fftSize = 512
+    split.connect(this.anL, 0)
+    split.connect(this.anR, 1)
+
+    this.streams = {
+      master: ctx.createMediaStreamDestination(),
+      cue: ctx.createMediaStreamDestination(),
+      booth: ctx.createMediaStreamDestination(),
+    }
+    const sources: Record<BusSource, AudioNode> = {
+      master: this.limiter,
+      A: this.runtime.A.fader,
+      B: this.runtime.B.fader,
+      cue: this.cueBus,
+      sampler: this.samplerGain,
+    }
+    for (const dest of ['master', 'cue', 'booth'] as const) {
+      for (const source of SOURCES) {
+        const gain = ctx.createGain()
+        gain.gain.value = 0
+        sources[source].connect(gain)
+        gain.connect(this.streams[dest])
+        this.matrix.set(`${dest}:${source}`, gain)
+      }
+    }
+    this.masterEl.srcObject = this.streams.master.stream
+    this.cueEl.srcObject = this.streams.cue.stream
+    this.boothEl.srcObject = this.streams.booth.stream
+    this.masterEl.autoplay = true
+    this.cueEl.autoplay = true
+    this.boothEl.autoplay = true
+  }
+
+  private wireRecorder(ctx: AudioContext, worklet: boolean) {
+    this.recordStream = ctx.createMediaStreamDestination()
+    this.limiter.connect(this.recordStream)
+    if (worklet) {
+      this.recNode = new AudioWorkletNode(ctx, 'recorder-processor')
+      this.limiter.connect(this.recNode)
+      this.recNode.port.onmessage = (event) => {
+        const data = event.data as { type?: string; l?: Float32Array; r?: Float32Array }
+        if (data?.l && data.r) this.pushPcm(data.l, data.r)
+      }
+      const mute = ctx.createGain()
+      mute.gain.value = 0
+      this.recNode.connect(mute)
+      mute.connect(ctx.destination)
+    } else {
+      const factory = ctx as AudioContext & { createScriptProcessor(size: number, inputs: number, outputs: number): ScriptProcessorNode }
+      this.recProc = factory.createScriptProcessor(2048, 2, 2)
+      this.limiter.connect(this.recProc)
+      const mute = ctx.createGain()
+      mute.gain.value = 0
+      this.recProc.connect(mute)
+      mute.connect(ctx.destination)
+      this.recProc.onaudioprocess = (event) => {
+        if (!this.recActive) return
+        this.pushPcm(event.inputBuffer.getChannelData(0), event.inputBuffer.getChannelData(1))
+      }
+    }
+  }
+
+  private wireFx() {
+    quietDisconnect(this.runtime.A.route)
+    quietDisconnect(this.runtime.B.route)
+    quietDisconnect(this.runtime.A.sum)
+    quietDisconnect(this.runtime.B.sum)
+    quietDisconnect(this.fxUnits[0].output)
+    quietDisconnect(this.fxUnits[1].output)
+    quietDisconnect(this.preMaster)
+    const insert = (route: GainNode, sum: GainNode, assign: FxAssign) => {
+      let node: AudioNode = route
+      for (const fx of this.fxUnits) {
+        if (fx.on && fx.assign === assign) {
+          node.connect(fx.input)
+          node = fx.output
+        }
+      }
+      node.connect(sum)
+    }
+    insert(this.runtime.A.route, this.runtime.A.sum, 'A')
+    insert(this.runtime.B.route, this.runtime.B.sum, 'B')
+    this.runtime.A.sum.connect(this.runtime.A.xf)
+    this.runtime.B.sum.connect(this.runtime.B.xf)
+    let node: AudioNode = this.preMaster
+    for (const fx of this.fxUnits) {
+      if (fx.on && fx.assign === 'master') {
+        node.connect(fx.input)
+        node = fx.output
+      }
+    }
+    node.connect(this.masterFader)
+  }
+
+  private post(id: DeckId, msg: Record<string, unknown>) {
+    const runtime = this.runtime?.[id]
+    if (!runtime) return
+    if (runtime.node) runtime.node.port.postMessage(msg)
+    else runtime.voice?.handle(msg)
+  }
+
+  private loadFactorySamples() {
+    if (!this.ctx) return
+    const specs = renderFactorySamples(this.sampleRate)
+    specs.forEach((spec, index) => {
+      if (this.pads[index]?.custom) return
+      const buffer = this.ctx!.createBuffer(2, spec.left.length, this.sampleRate)
+      buffer.getChannelData(0).set(spec.left)
+      buffer.getChannelData(1).set(spec.right)
+      this.padBuffers[index] = buffer
+      this.pads[index] = { name: spec.name, loaded: true, loop: false, custom: false, playing: false, bpm: 0 }
+    })
+  }
+
+  loadPad(index: number, buffer: AudioBuffer, name: string, bpm: number, loop: boolean, custom: boolean) {
+    this.stopPad(index)
+    this.padBuffers[index] = buffer
+    this.pads[index] = { name, loaded: true, loop, custom, playing: false, bpm }
+    this.emit()
+  }
+
+  clearPad(index: number) {
+    this.stopPad(index)
+    this.padBuffers[index] = null
+    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: false, playing: false, bpm: 0 }
+    this.loadFactorySamples()
+    this.emit()
+  }
+
+  capturePad(deckId: DeckId, index: number) {
+    const deck = this.decks[deckId]
+    const buffer = this.runtime[deckId].buffer
+    if (!this.ctx || !buffer || !deck.loaded) {
+      this.flash('Load a track before capturing a loop.')
+      return null
+    }
+    const beat = 60 / Math.max(1, deck.originalBpm)
+    const beats = deck.loopOn ? Math.max(0.25, (deck.loopEnd - deck.loopStart) / beat) : 4
+    const start = deck.loopOn ? deck.loopStart : Math.max(0, deck.playhead - beats * beat)
+    const end = deck.loopOn ? deck.loopEnd : Math.min(deck.duration, start + beats * beat)
+    const slice = sliceAudioBuffer(this.ctx, buffer, start, end)
+    const name = `${deck.title} loop`
+    this.loadPad(index, slice, name, deck.effectiveBpm, true, true)
+    this.flash(`Captured ${beats.toFixed(beats >= 2 ? 0 : 2)} beats into pad ${index + 1}.`)
+    return { buffer: slice, name, bpm: deck.effectiveBpm }
+  }
+
+  triggerPad(index: number) {
+    const buffer = this.padBuffers[index]
+    const pad = this.pads[index]
+    if (!this.ctx || !buffer || !pad?.loaded) return
+    if (pad.loop && pad.playing) {
+      this.stopPad(index)
+      this.emit()
+      return
+    }
+    const src = this.ctx.createBufferSource()
+    src.buffer = buffer
+    src.loop = pad.loop
+    if (pad.bpm > 0) {
+      const masterBpm = this.decks[this.masterDeck].effectiveBpm || pad.bpm
+      src.playbackRate.value = masterBpm / pad.bpm
+    }
+    src.connect(this.samplerGain)
+    src.start()
+    this.padSources[index].push(src)
+    pad.playing = true
+    src.onended = () => {
+      this.padSources[index] = this.padSources[index].filter((item) => item !== src)
+      if (!this.padSources[index].length) {
+        pad.playing = false
+        this.emit()
+      }
+    }
+    if (!pad.loop && this.padSources[index].length > 4) {
+      const old = this.padSources[index].shift()
+      try {
+        old?.stop()
+      } catch {
+        /* voice already ended */
+      }
+    }
+    if (!pad.loop) pad.playing = false
+    this.emit()
+  }
+
+  private stopPad(index: number) {
+    for (const src of this.padSources[index] || []) {
+      try {
+        src.stop()
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.padSources[index] = []
+    if (this.pads[index]) this.pads[index].playing = false
+  }
+
+  loadToDeck(id: DeckId, buffer: AudioBuffer, info: LoadInfo) {
+    const deck = this.decks[id]
+    const runtime = this.runtime[id]
+    runtime.buffer = buffer
+    const left = buffer.getChannelData(0)
+    const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left
+    this.post(id, { type: 'buffer', left: new Float32Array(left), right: new Float32Array(right) })
+    deck.loaded = true
+    deck.trackId = info.trackId
+    deck.title = info.title
+    deck.artist = info.artist
+    deck.album = info.album
+    deck.hue = info.hue
+    deck.duration = buffer.duration
+    deck.originalBpm = info.bpm || 120
+    deck.key = info.key || '—'
+    deck.gridOffset = info.gridOffset || 0
+    deck.cues = info.cues.map((cue) => cue) as CueSlots
+    deck.mainCue = info.mainCue || 0
+    deck.waveform = info.waveform
+    deck.loopOn = false
+    deck.loopBeats = null
+    deck.loopIn = null
+    deck.playing = false
+    deck.braking = false
+    deck.synced = false
+    if (info.pitchRange) deck.pitchRange = info.pitchRange
+    if (info.pitch != null) this.setPitch(id, info.pitch)
+    else this.setPitch(id, 0)
+    const start = info.playhead ?? deck.mainCue ?? 0
+    this.seek(id, start)
+    this.post(id, { type: 'keylock', value: deck.keyLock })
+    this.post(id, { type: 'slip', value: deck.slip })
+    this.updateFxBpm()
+    if (info.autoplay) this.play(id)
+    this.emit()
+  }
+
+  cloneDeck(from: DeckId, to: DeckId, syncPlayhead: boolean) {
+    const source = this.decks[from]
+    const buffer = this.runtime[from].buffer
+    if (!buffer || !source.loaded) {
+      this.flash('Load a track before cloning.')
+      return
+    }
+    this.loadToDeck(to, buffer, {
+      trackId: source.trackId || '',
+      title: source.title,
+      artist: source.artist,
+      album: source.album,
+      bpm: source.originalBpm,
+      key: source.key,
+      gridOffset: source.gridOffset,
+      hue: source.hue,
+      cues: source.cues.map((cue) => cue) as CueSlots,
+      mainCue: source.mainCue,
+      waveform: source.waveform,
+      playhead: syncPlayhead ? source.playhead : source.mainCue,
+      pitch: source.pitch,
+      pitchRange: source.pitchRange,
+      autoplay: syncPlayhead && source.playing,
+    })
+    this.flash(syncPlayhead ? `Phased ${source.title} onto Deck ${to}.` : `Cloned ${source.title} onto Deck ${to}.`)
+  }
+
+  togglePlay(id: DeckId) {
+    if (this.decks[id].playing) this.pause(id)
+    else this.play(id)
+  }
+
+  play(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded) {
+      this.flash(`Load a track onto Deck ${id} first.`)
+      return
+    }
+    if (deck.playhead >= deck.duration - 0.05) this.seek(id, deck.mainCue || 0)
+    deck.playing = true
+    deck.braking = false
+    this.post(id, { type: 'brake', value: false })
+    this.post(id, { type: 'tempo', value: deck.tempoRate })
+    this.post(id, { type: 'playing', value: true })
+    if (!this.decks[this.masterDeck].playing) this.masterDeck = id
+    this.updateFxBpm()
+    this.emit()
+  }
+
+  pause(id: DeckId) {
+    const deck = this.decks[id]
+    deck.playing = false
+    deck.braking = false
+    this.post(id, { type: 'playing', value: false })
+    this.post(id, { type: 'brake', value: false })
+    this.emit()
+  }
+
+  cueDown(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    if (deck.playing) {
+      this.pause(id)
+      this.seek(id, deck.mainCue)
+      return
+    }
+    if (Math.abs(deck.playhead - deck.mainCue) > 0.03) {
+      this.seek(id, deck.mainCue)
+      return
+    }
+    this.heldCue[id] = -1
+    this.post(id, { type: 'playing', value: true })
+  }
+
+  cueUp(id: DeckId) {
+    if (this.heldCue[id] !== -1) return
+    this.heldCue[id] = null
+    this.post(id, { type: 'playing', value: false })
+    this.seek(id, this.decks[id].mainCue)
+  }
+
+  setMainCue(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    deck.mainCue = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    this.persistCues(id)
+    this.flash('Main cue set.')
+  }
+
+  seek(id: DeckId, seconds: number) {
+    const deck = this.decks[id]
+    const sec = clamp(seconds, 0, Math.max(0, deck.duration - 0.01))
+    deck.playhead = sec
+    deck.sliphead = sec
+    this.post(id, { type: 'seek', sample: Math.floor(sec * this.sampleRate) })
+  }
+
+  scratch(id: DeckId, rate: number) {
+    if (!this.decks[id].loaded) return
+    this.scratching[id] = true
+    this.post(id, { type: 'scratch', active: true, rate })
+  }
+
+  endScratch(id: DeckId) {
+    this.scratching[id] = false
+    this.post(id, { type: 'scratch', active: false, rate: 0 })
+    if (this.decks[id].slip) this.post(id, { type: 'returnSlip' })
+  }
+
+  bend(id: DeckId, amount: number) {
+    this.post(id, { type: 'bend', value: clamp(amount, -0.16, 0.16) })
+  }
+
+  endBend(id: DeckId) {
+    this.post(id, { type: 'bend', value: 0 })
+  }
+
+  setPitch(id: DeckId, percent: number) {
+    const deck = this.decks[id]
+    deck.pitch = clamp(percent, -deck.pitchRange, deck.pitchRange)
+    deck.tempoRate = 1 + deck.pitch / 100
+    deck.effectiveBpm = deck.originalBpm * deck.tempoRate
+    deck.synced = false
+    this.post(id, { type: 'tempo', value: deck.tempoRate })
+    this.updateFxBpm()
+    if (!this.automixing) this.emit()
+  }
+
+  setPitchRange(id: DeckId, range: PitchRange) {
+    const deck = this.decks[id]
+    deck.pitchRange = range
+    this.setPitch(id, deck.pitch)
+    this.emit()
+  }
+
+  resetPitch(id: DeckId) {
+    this.setPitch(id, 0)
+    this.emit()
+  }
+
+  toggleKeyLock(id: DeckId) {
+    const deck = this.decks[id]
+    deck.keyLock = !deck.keyLock
+    this.post(id, { type: 'keylock', value: deck.keyLock && this.usingWorklet })
+    if (deck.keyLock && !this.usingWorklet) this.flash('Key Lock needs the AudioWorklet engine. Tempo will still change pitch on this player.')
+    this.emit()
+  }
+
+  toggleSlip(id: DeckId) {
+    const deck = this.decks[id]
+    deck.slip = !deck.slip
+    this.post(id, { type: 'slip', value: deck.slip })
+    this.emit()
+  }
+
+  brake(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.playing) return
+    deck.braking = true
+    this.post(id, { type: 'brake', value: true })
+    this.emit()
+  }
+
+  sync(id: DeckId) {
+    const other: DeckId = id === 'A' ? 'B' : 'A'
+    const slave = this.decks[id]
+    const master = this.decks[other]
+    if (!slave.loaded || !master.loaded) {
+      this.flash('Load both decks, then press SYNC.')
+      return
+    }
+    const target = musicalTargetBpm(master.effectiveBpm, slave.originalBpm)
+    this.setTempoFromRate(id, target / slave.originalBpm)
+    const late = this.phaseError(id, other)
+    this.seek(id, this.decks[id].playhead + late * this.decks[id].tempoRate)
+    slave.synced = true
+    master.synced = false
+    this.masterDeck = other
+    this.updateFxBpm()
+    this.flash(`Deck ${id} locked to ${this.decks[id].effectiveBpm.toFixed(1)} BPM.`)
+  }
+
+  tap(id: DeckId) {
+    const now = performance.now()
+    this.taps[id] = this.taps[id].filter((tap) => now - tap < 2200)
+    this.taps[id].push(now)
+    if (this.taps[id].length < 3) return
+    const intervals: number[] = []
+    for (let i = 1; i < this.taps[id].length; i++) intervals.push(this.taps[id][i] - this.taps[id][i - 1])
+    const bpm = 60000 / (intervals.reduce((sum, value) => sum + value, 0) / intervals.length)
+    const target = musicalTargetBpm(bpm, this.decks[id].originalBpm)
+    this.setTempoFromRate(id, target / this.decks[id].originalBpm)
+    this.emit()
+  }
+
+  beatJump(id: DeckId, beats: number) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    const beat = 60 / deck.originalBpm
+    this.seek(id, deck.playhead + beats * beat)
+  }
+
+  setAutoLoop(id: DeckId, beats: number, force = false) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    if (!force && deck.loopOn && deck.loopBeats === beats) {
+      this.exitLoop(id)
+      return
+    }
+    const beat = 60 / deck.originalBpm
+    const start = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    deck.loopStart = clamp(start, 0, deck.duration)
+    deck.loopEnd = Math.min(deck.duration, deck.loopStart + beats * beat)
+    deck.loopOn = deck.loopEnd - deck.loopStart > 0.01
+    deck.loopBeats = beats
+    this.postLoop(id)
+    this.emit()
+  }
+
+  loopIn(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    deck.loopIn = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    this.flash('Loop in set. Press OUT on the next downbeat.')
+  }
+
+  loopOut(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded || deck.loopIn == null) {
+      this.flash('Set Loop In first.')
+      return
+    }
+    const end = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    if (end <= deck.loopIn + 0.01) {
+      this.flash('Loop out has to land after loop in.')
+      return
+    }
+    deck.loopStart = deck.loopIn
+    deck.loopEnd = end
+    deck.loopOn = true
+    deck.loopBeats = (end - deck.loopStart) / (60 / deck.originalBpm)
+    this.postLoop(id)
+    this.emit()
+  }
+
+  loopHalve(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loopOn) return
+    const length = Math.max(0.01, (deck.loopEnd - deck.loopStart) / 2)
+    deck.loopEnd = deck.loopStart + length
+    deck.loopBeats = length / (60 / deck.originalBpm)
+    this.postLoop(id)
+    this.emit()
+  }
+
+  loopDouble(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loopOn) return
+    const length = (deck.loopEnd - deck.loopStart) * 2
+    deck.loopEnd = Math.min(deck.duration, deck.loopStart + length)
+    deck.loopBeats = (deck.loopEnd - deck.loopStart) / (60 / deck.originalBpm)
+    this.postLoop(id)
+    this.emit()
+  }
+
+  reloop(id: DeckId) {
+    const deck = this.decks[id]
+    if (deck.loopEnd <= deck.loopStart) return
+    deck.loopOn = true
+    this.seek(id, deck.loopStart)
+    this.postLoop(id)
+    if (!deck.playing) this.play(id)
+    else this.emit()
+  }
+
+  exitLoop(id: DeckId) {
+    const deck = this.decks[id]
+    deck.loopOn = false
+    deck.loopBeats = null
+    this.postLoop(id)
+    if (deck.slip) this.post(id, { type: 'returnSlip' })
+    this.emit()
+  }
+
+  loopRoll(id: DeckId, beats: number, down: boolean) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    if (down) {
+      this.rollSnap[id] = { on: deck.loopOn, start: deck.loopStart, end: deck.loopEnd, beats: deck.loopBeats }
+      this.post(id, { type: 'mark' })
+      this.setAutoLoop(id, beats, true)
+      return
+    }
+    const snap = this.rollSnap[id]
+    deck.loopOn = !!snap?.on
+    deck.loopStart = snap?.start ?? deck.loopStart
+    deck.loopEnd = snap?.end ?? deck.loopEnd
+    deck.loopBeats = snap?.on ? snap.beats : null
+    this.postLoop(id)
+    this.post(id, { type: 'returnMark' })
+    this.rollSnap[id] = null
+    this.emit()
+  }
+
+  onCuePad(id: DeckId, index: number, down: boolean) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    const cue = deck.cues[index]
+    if (down) {
+      if (cue == null) {
+        deck.cues[index] = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+        this.persistCues(id)
+        this.emit()
+        return
+      }
+      if (deck.slip) {
+        this.post(id, { type: 'mark' })
+        this.heldCue[id] = index
+      }
+      this.seek(id, cue)
+      if (!deck.playing) this.play(id)
+    } else if (this.heldCue[id] === index) {
+      this.heldCue[id] = null
+      this.post(id, { type: 'returnMark' })
+    }
+  }
+
+  clearCue(id: DeckId, index: number) {
+    this.decks[id].cues[index] = null
+    this.persistCues(id)
+    this.emit()
+  }
+
+  private persistCues(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.trackId) return
+    const cues = deck.cues.map((cue) => cue) as CueSlots
+    this.onCueChange?.(id, deck.trackId, cues, deck.mainCue)
+  }
+
+  setStem(id: DeckId, stem: StemId, level: number) {
+    const value = clamp(level, 0, 1.5)
+    this.decks[id].stems[stem].level = value
+    this.runtime[id].stems.setLevel(stem, value)
+    this.emit()
+  }
+
+  toggleStemMute(id: DeckId, stem: StemId) {
+    const state = this.decks[id].stems[stem]
+    state.mute = !state.mute
+    if (state.mute) state.solo = false
+    this.runtime[id].stems.setMute(stem, state.mute)
+    this.emit()
+  }
+
+  toggleStemSolo(id: DeckId, stem: StemId) {
+    const stems = this.decks[id].stems
+    stems[stem].solo = !stems[stem].solo
+    if (stems[stem].solo) stems[stem].mute = false
+    this.runtime[id].stems.setSolo(stem, stems[stem].solo)
+    this.emit()
+  }
+
+  setTrim(id: DeckId, value: number) {
+    this.decks[id].trim = clamp(value, 0, 1)
+    this.runtime[id].trim.gain.setTargetAtTime(trimGain(this.decks[id].trim), this.ctx!.currentTime, 0.01)
+    this.emit()
+  }
+
+  setEq(id: DeckId, band: EqBand, value: number) {
+    this.decks[id].eq[band] = clamp(value, 0, 1)
+    this.runtime[id].eq.set(band, this.decks[id].eq[band])
+    if (!this.automixing) this.emit()
+  }
+
+  toggleEqKill(id: DeckId, band: EqBand) {
+    this.decks[id].eqKill[band] = !this.decks[id].eqKill[band]
+    this.runtime[id].eq.setKill(band, this.decks[id].eqKill[band])
+    this.emit()
+  }
+
+  setFilter(id: DeckId, value: number) {
+    this.decks[id].filter = clamp(value, 0, 1)
+    this.runtime[id].filter.set(this.decks[id].filter)
+    if (!this.automixing) this.emit()
+  }
+
+  setFader(id: DeckId, value: number) {
+    this.decks[id].fader = clamp(value, 0, 1)
+    this.runtime[id].fader.gain.setTargetAtTime(faderGain(this.decks[id].fader), this.ctx!.currentTime, 0.008)
+    this.emit()
+  }
+
+  toggleChannelCue(id: DeckId) {
+    this.decks[id].cue = !this.decks[id].cue
+    this.runtime[id].cueSend.gain.setTargetAtTime(this.decks[id].cue ? 1 : 0, this.ctx!.currentTime, 0.01)
+    this.emit()
+  }
+
+  setCrossfader(value: number, fromUser = false) {
+    if (fromUser && this.automixing) this.cancelAutomix()
+    this.crossfader = clamp(value, 0, 1)
+    this.applyCrossfader()
+    if (!this.automixing) this.emit()
+  }
+
+  setCurve(curve: CrossCurve) {
+    this.curve = curve
+    this.applyCrossfader()
+    this.emit()
+  }
+
+  setHamster(on: boolean) {
+    this.hamster = on
+    this.applyCrossfader()
+    this.emit()
+  }
+
+  setMaster(value: number) {
+    this.master = clamp(value, 0, 1)
+    this.masterFader.gain.setTargetAtTime(this.master, this.ctx!.currentTime, 0.01)
+    this.emit()
+  }
+
+  setCueMaster(value: number) {
+    this.cueMaster = clamp(value, 0, 1)
+    this.applyOutput()
+    this.emit()
+  }
+
+  setCueVolume(value: number) {
+    this.cueVolume = clamp(value, 0, 1)
+    this.applyOutput()
+    this.emit()
+  }
+
+  toggleSamplerCue() {
+    this.cueSampler = !this.cueSampler
+    this.samplerCue.gain.setTargetAtTime(this.cueSampler ? 1 : 0, this.ctx!.currentTime, 0.01)
+    this.emit()
+  }
+
+  setFx(index: 0 | 1, patch: Partial<FxState>) {
+    const fx = this.fxUnits[index]
+    const state = this.fx[index]
+    const assignChanged = patch.assign != null && patch.assign !== state.assign
+    const powerChanged = patch.on != null && patch.on !== state.on
+    if (patch.type) {
+      state.type = patch.type
+      fx.setType(patch.type)
+    }
+    if (patch.mix != null) {
+      state.mix = clamp(patch.mix, 0, 1)
+      fx.setMix(state.mix)
+    }
+    if (patch.division != null) {
+      state.division = patch.division
+      fx.setDivision(state.division)
+    }
+    if (patch.assign) state.assign = patch.assign
+    if (patch.on != null) state.on = patch.on
+    fx.assign = state.assign
+    fx.setOn(state.on)
+    if (assignChanged || powerChanged) this.wireFx()
+    this.emit()
+  }
+
+  setOutputMode(mode: OutputMode) {
+    this.outputMode = mode
+    this.applyOutput()
+    void this.applySinks()
+    this.emit()
+  }
+
+  setBusSource(bus: 'master' | 'cue' | 'booth', source: BusSource) {
+    if (bus === 'master') this.masterSource = source
+    if (bus === 'cue') this.cueSource = source
+    if (bus === 'booth') this.boothSource = source
+    this.applyOutput()
+    this.emit()
+  }
+
+  async scanDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      this.routingNote = 'This browser does not list audio devices. Use Standard or Split-Cue.'
+      this.emit()
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
+    } catch {
+      this.routingNote = 'Microphone permission was skipped. Device names may be hidden, and that is fine.'
+    }
+    const list = await navigator.mediaDevices.enumerateDevices()
+    this.devices = list
+      .filter((device) => device.kind === 'audiooutput')
+      .map((device, index) => ({
+        deviceId: device.deviceId,
+        label: device.label || `Output ${index + 1}`,
+      }))
+    if (!this.sinkSupported) {
+      this.routingNote = 'This browser cannot assign separate output devices. Split-Cue still gives you master on the left and headphones on the right.'
+    } else if (!this.devices.length) {
+      this.routingNote = 'No extra outputs were found. The default device is still available.'
+    } else {
+      this.routingNote = `${this.devices.length} output device${this.devices.length === 1 ? '' : 's'} found.`
+    }
+    this.emit()
+  }
+
+  async setDevice(bus: 'master' | 'cue' | 'booth', deviceId: string) {
+    if (bus === 'master') this.masterDevice = deviceId
+    if (bus === 'cue') this.cueDevice = deviceId
+    if (bus === 'booth') this.boothDevice = deviceId
+    await this.applySinks()
+    this.emit()
+  }
+
+  preview(buffer: AudioBuffer) {
+    this.stopPreview()
+    if (!this.ctx) return
+    const src = this.ctx.createBufferSource()
+    src.buffer = buffer
+    src.connect(this.previewGain)
+    src.start()
+    this.previewSrc = src
+    src.onended = () => {
+      if (this.previewSrc === src) this.previewSrc = null
+    }
+  }
+
+  stopPreview() {
+    if (!this.previewSrc) return
+    try {
+      this.previewSrc.stop()
+    } catch {
+      /* already ended */
+    }
+    this.previewSrc = null
+  }
+
+  startAutomix() {
+    const audible = this.audiblePosition()
+    const outgoing: DeckId = audible <= 0.5 ? 'A' : 'B'
+    const incoming: DeckId = outgoing === 'A' ? 'B' : 'A'
+    if (!this.decks[incoming].loaded || !this.decks[outgoing].loaded) {
+      this.flash('Load both decks before Auto Mix.')
+      return
+    }
+    this.sync(incoming)
+    if (!this.decks[outgoing].playing) this.play(outgoing)
+    if (!this.decks[incoming].playing) this.play(incoming)
+    const started = performance.now()
+    const dur = (this.automixBeats * 60 * 1000) / Math.max(1, this.decks[outgoing].effectiveBpm)
+    const startXf = this.crossfader
+    const targetAudible = incoming === 'B' ? 1 : 0
+    const targetRaw = this.hamster ? 1 - targetAudible : targetAudible
+    const outEq = { ...this.decks[outgoing].eq }
+    const inEq = { ...this.decks[incoming].eq }
+    const outFilter = this.decks[outgoing].filter
+    const inFilter = this.decks[incoming].filter
+    this.automixRestore = () => {
+      this.setEq(outgoing, 'low', outEq.low)
+      this.setEq(outgoing, 'mid', outEq.mid)
+      this.setEq(outgoing, 'high', outEq.high)
+      this.setEq(incoming, 'low', inEq.low)
+      this.setEq(incoming, 'mid', inEq.mid)
+      this.setEq(incoming, 'high', inEq.high)
+      this.setFilter(outgoing, outFilter)
+      this.setFilter(incoming, inFilter)
+    }
+    this.automixing = true
+    const step = () => {
+      if (!this.automixing) return
+      const t = clamp((performance.now() - started) / dur, 0, 1)
+      const eased = t * t * (3 - 2 * t)
+      this.setCrossfader(startXf + (targetRaw - startXf) * eased)
+      if (this.automixStyle === 'bass') {
+        const kill = t < 0.35 ? 1 : t > 0.65 ? 0 : 1 - (t - 0.35) / 0.3
+        const bring = t < 0.35 ? 0 : t > 0.65 ? 1 : (t - 0.35) / 0.3
+        this.setEq(outgoing, 'low', 0.5 * kill)
+        this.setEq(incoming, 'low', 0.5 * bring)
+      } else if (this.automixStyle === 'filter') {
+        this.setFilter(outgoing, 0.5 + 0.48 * eased)
+        this.setFilter(incoming, 0.02 + 0.48 * eased)
+      }
+      this.automixFrame++
+      if (this.automixFrame % 3 === 0) this.emit()
+      if (t < 1) requestAnimationFrame(step)
+      else {
+        this.automixing = false
+        this.automixRestore?.()
+        this.automixRestore = null
+        this.masterDeck = incoming
+        this.decks[incoming].synced = false
+        this.flash(`Auto mix landed on Deck ${incoming}.`)
+      }
+    }
+    requestAnimationFrame(step)
+  }
+
+  cancelAutomix() {
+    if (!this.automixing) return
+    this.automixing = false
+    this.automixRestore?.()
+    this.automixRestore = null
+    this.emit()
+  }
+
+  phaseError(slave: DeckId, master: DeckId) {
+    const s = this.decks[slave]
+    const m = this.decks[master]
+    if (!s.loaded || !m.loaded) return 0
+    let diff = this.timeToBeat(s) - this.timeToBeat(m)
+    const period = Math.min(60 / Math.max(1, s.effectiveBpm), 60 / Math.max(1, m.effectiveBpm))
+    diff = ((diff % period) + period) % period
+    if (diff > period / 2) diff -= period
+    return diff
+  }
+
+  readMeters() {
+    if (!this.runtime) return this.meters
+    const next = {
+      a: this.levelOf(this.runtime.A.analyser),
+      b: this.levelOf(this.runtime.B.analyser),
+      l: this.levelOf(this.anL),
+      r: this.levelOf(this.anR),
+    }
+    this.smooth.a = Math.max(next.a, this.smooth.a * 0.82)
+    this.smooth.b = Math.max(next.b, this.smooth.b * 0.82)
+    this.smooth.l = Math.max(next.l, this.smooth.l * 0.82)
+    this.smooth.r = Math.max(next.r, this.smooth.r * 0.82)
+    this.meters = { ...this.smooth }
+    if (this.recording.active && this.ctx) {
+      this.recording.seconds = Math.max(0, this.ctx.currentTime - this.recStart)
+      this.recording.peak = Math.max(this.recording.peak * 0.96, this.meters.l, this.meters.r)
+      this.recording.bytes = this.recording.format === 'wav' ? this.recSamples * 4 : Math.floor(this.recording.seconds * 16_000)
+      if (this.recording.seconds >= 12 * 60) void this.stopRecording()
+    }
+    return this.meters
+  }
+
+  startRecording(format: 'wav' | 'compressed') {
+    if (!this.ctx || this.recording.active) return
+    this.recording.format = format
+    this.recording.active = true
+    this.recording.seconds = 0
+    this.recording.peak = 0
+    this.recording.bytes = 0
+    this.recSamples = 0
+    this.recChunks = []
+    this.recStart = this.ctx.currentTime
+    const compressed = format === 'compressed' && typeof MediaRecorder !== 'undefined'
+    const mime = compressed ? pickMime() : ''
+    if (compressed && mime) {
+      this.mediaParts = []
+      this.mediaRec = new MediaRecorder(this.recordStream.stream, { mimeType: mime })
+      this.mediaRec.ondataavailable = (event) => {
+        if (event.data.size) this.mediaParts.push(event.data)
+      }
+      this.mediaRec.start(200)
+    } else {
+      if (format === 'compressed') this.flash('Compressed capture is unavailable here. Recording WAV instead.')
+      this.recording.format = 'wav'
+      this.recActive = true
+      this.recNode?.port.postMessage({ type: 'start' })
+    }
+    this.emit()
+  }
+
+  async stopRecording() {
+    if (!this.recording.active || !this.ctx) return null
+    this.recording.active = false
+    const duration = Math.max(0, this.ctx.currentTime - this.recStart)
+    let blob: Blob
+    let mime: string
+    if (this.mediaRec && this.mediaRec.state !== 'inactive') {
+      const recorder = this.mediaRec
+      blob = await new Promise<Blob>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(this.mediaParts, { type: recorder.mimeType || 'audio/webm' }))
+        recorder.stop()
+      })
+      mime = blob.type || 'audio/webm'
+      this.mediaRec = null
+    } else {
+      this.recActive = false
+      this.recNode?.port.postMessage({ type: 'stop' })
+      const total = this.recChunks.reduce((sum, chunk) => sum + chunk.length, 0)
+      const pcm = new Int16Array(total)
+      let offset = 0
+      for (const chunk of this.recChunks) {
+        pcm.set(chunk, offset)
+        offset += chunk.length
+      }
+      blob = encodeWavFromInt16(pcm, this.sampleRate)
+      mime = 'audio/wav'
+      this.recChunks = []
+    }
+    this.emit()
+    this.onRecordingReady?.(blob, mime, duration)
+    return { blob, mime, duration }
+  }
+
+  private pushPcm(left: Float32Array, right: Float32Array) {
+    if (!this.recActive || !this.recording.active) return
+    const pcm = new Int16Array(left.length * 2)
+    for (let i = 0; i < left.length; i++) {
+      const l = clamp(left[i] || 0, -1, 1)
+      const r = clamp(right[i] || 0, -1, 1)
+      pcm[i * 2] = l < 0 ? l * 0x8000 : l * 0x7fff
+      pcm[i * 2 + 1] = r < 0 ? r * 0x8000 : r * 0x7fff
+    }
+    this.recChunks.push(pcm)
+    this.recSamples += left.length
+  }
+
+  private applyDeckGains(id: DeckId) {
+    const deck = this.decks[id]
+    const runtime = this.runtime[id]
+    const now = this.ctx!.currentTime
+    runtime.trim.gain.setTargetAtTime(trimGain(deck.trim), now, 0.01)
+    runtime.fader.gain.setTargetAtTime(faderGain(deck.fader), now, 0.01)
+    runtime.cueSend.gain.value = deck.cue ? 1 : 0
+    for (const band of EQ_BANDS) runtime.eq.set(band, deck.eq[band])
+    runtime.filter.set(deck.filter)
+    for (const stem of STEM_IDS) runtime.stems.setLevel(stem, deck.stems[stem].level)
+  }
+
+  private applyCrossfader() {
+    if (!this.ctx) return
+    let pos = this.crossfader
+    if (this.hamster) pos = 1 - pos
+    let a = 1
+    let b = 0
+    if (this.curve === 'smooth') {
+      a = Math.cos((pos * Math.PI) / 2)
+      b = Math.sin((pos * Math.PI) / 2)
+    } else if (this.curve === 'power') {
+      a = Math.pow(1 - pos, 1.75)
+      b = Math.pow(pos, 1.75)
+    } else {
+      const cut = 0.045
+      a = pos < 0.5 - cut ? 1 : pos > 0.5 + cut ? 0 : (0.5 + cut - pos) / (2 * cut)
+      b = pos > 0.5 + cut ? 1 : pos < 0.5 - cut ? 0 : (pos - (0.5 - cut)) / (2 * cut)
+    }
+    const now = this.ctx.currentTime
+    const tau = this.curve === 'sharp' ? 0.003 : 0.008
+    this.runtime.A.xf.gain.setTargetAtTime(a, now, tau)
+    this.runtime.B.xf.gain.setTargetAtTime(b, now, tau)
+  }
+
+  private applyOutput() {
+    if (!this.ctx) return
+    const blend = this.cueMaster
+    const cueAmt = (1 - blend) * this.cueVolume
+    const now = this.ctx.currentTime
+    const set = (gain: GainNode, value: number) => gain.gain.setTargetAtTime(value, now, 0.012)
+    if (this.outputMode === 'split') {
+      set(this.gMasterL, 0)
+      set(this.gMasterR, 0)
+      set(this.gMonoL, 1)
+      set(this.gMonoR, blend)
+      set(this.gCueL, 0)
+      set(this.gCueR, cueAmt)
+      set(this.toDest, 1)
+    } else if (this.outputMode === 'multi') {
+      set(this.gMasterL, 0)
+      set(this.gMasterR, 0)
+      set(this.gMonoL, 0)
+      set(this.gMonoR, 0)
+      set(this.gCueL, 0)
+      set(this.gCueR, 0)
+      set(this.toDest, 0)
+    } else {
+      set(this.gMasterL, blend)
+      set(this.gMasterR, blend)
+      set(this.gMonoL, 0)
+      set(this.gMonoR, 0)
+      set(this.gCueL, cueAmt)
+      set(this.gCueR, cueAmt)
+      set(this.toDest, 1)
+    }
+    for (const dest of ['master', 'cue', 'booth'] as const) {
+      const selected = dest === 'master' ? this.masterSource : dest === 'cue' ? this.cueSource : this.boothSource
+      for (const source of SOURCES) {
+        const gain = this.matrix.get(`${dest}:${source}`)
+        if (!gain) continue
+        const active = this.outputMode === 'multi' && selected === source ? 1 : 0
+        gain.gain.setTargetAtTime(active, now, 0.01)
+      }
+    }
+  }
+
+  private async applySinks() {
+    if (this.outputMode !== 'multi') {
+      this.masterEl.pause()
+      this.cueEl.pause()
+      this.boothEl.pause()
+      return
+    }
+    if (!this.sinkSupported) {
+      this.outputMode = 'split'
+      this.applyOutput()
+      this.routingNote = 'Separate device routing is not available on this browser. Split-Cue is on: left is master, right is cue.'
+      return
+    }
+    await this.playBus(this.masterEl, this.masterDevice)
+    await this.playBus(this.cueEl, this.cueDevice)
+    await this.playBus(this.boothEl, this.boothDevice)
+  }
+
+  private async playBus(element: HTMLAudioElement, deviceId: string) {
+    const sinkable = element as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+    try {
+      if (deviceId && sinkable.setSinkId) await sinkable.setSinkId(deviceId)
+      await element.play()
+    } catch {
+      this.routingNote = 'The selected output could not be opened. Check the device and try again.'
+    }
+  }
+
+  private setTempoFromRate(id: DeckId, rate: number) {
+    const deck = this.decks[id]
+    let pitch = (rate - 1) * 100
+    if (Math.abs(pitch) > deck.pitchRange) {
+      deck.pitchRange = PITCH_RANGES.find((range) => range >= Math.abs(pitch)) ?? 100
+    }
+    this.setPitch(id, pitch)
+  }
+
+  private updateFxBpm() {
+    const playing = (['A', 'B'] as DeckId[]).filter((id) => this.decks[id].playing)
+    const source = playing.includes(this.masterDeck) ? this.masterDeck : playing[0] || this.masterDeck
+    const bpm = this.decks[source].effectiveBpm || 124
+    this.fxUnits?.forEach((fx) => fx.setBpm(bpm))
+  }
+
+  private postLoop(id: DeckId) {
+    const deck = this.decks[id]
+    this.post(id, {
+      type: 'loop',
+      enabled: deck.loopOn,
+      start: Math.floor(deck.loopStart * this.sampleRate),
+      end: Math.floor(deck.loopEnd * this.sampleRate),
+    })
+  }
+
+  private snapBeat(deck: DeckState, time: number) {
+    const beat = 60 / Math.max(1, deck.originalBpm)
+    const rel = time - deck.gridOffset
+    return deck.gridOffset + Math.round(rel / beat) * beat
+  }
+
+  private timeToBeat(deck: DeckState) {
+    const beat = 60 / Math.max(1, deck.originalBpm)
+    const pos = deck.playhead - deck.gridOffset
+    const into = ((pos % beat) + beat) % beat
+    return ((beat - into) % beat) / Math.max(0.05, deck.tempoRate)
+  }
+
+  private audiblePosition() {
+    return this.hamster ? 1 - this.crossfader : this.crossfader
+  }
+
+  private levelOf(analyser: AnalyserNode) {
+    analyser.getFloatTimeDomainData(this.timeData)
+    let sum = 0
+    for (let i = 0; i < this.timeData.length; i++) sum += this.timeData[i] * this.timeData[i]
+    const rms = Math.sqrt(sum / this.timeData.length)
+    return clamp((Math.log10(rms + 1e-5) + 2.35) / 2.35, 0, 1)
+  }
+}
+
+function pickMime() {
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+  return types.find((type) => MediaRecorder.isTypeSupported(type)) || ''
+}
+
+export function recordingName(mime: string) {
+  const ext = mime.includes('wav') ? 'wav' : mime.includes('mp4') ? 'm4a' : 'webm'
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  return `DeckCraft-${stamp}.${ext}`
+}

@@ -14,14 +14,14 @@ module.exports = function attach({ app, io, pwOk }) {
   let store = null, catalog = [], saveTimer = null;
   const state = {
     pin: null, hostSid: null, created: 0,
-    guests: {}, // id -> { id, name, token, sid, singalong, level, admitted, keyShift, guideLevel }
+    guests: {}, // id -> { id, name, token, sid, singalong, level, admitted, keyShift, guideLevel, micStatus }
     queue: [], // { id, guestId, name, song, status }
     rotation: [], // guest ids in fair order
     now: null, // current queue item
     playing: false, playhead: 0, playheadAt: 0,
     song: null, // library item currently loaded
     mixer: { instrumental: 0.9, guide: 0.7, backing: 0.45, guideLatched: true, rescue: false, key: 0, tempo: 0 },
-    settings: { mode: 'easy', songLimit: 2, autoApprove: true, filler: true, lyricsOffset: 0, scoring: false },
+    settings: { mode: 'easy', songLimit: 2, autoApprove: false, filler: true, lyricsOffset: 0, scoring: false },
     ticker: 'Welcome to TriCity Club · Karaokee',
     nextUp: '',
     singPreset: 'lyrics',
@@ -41,16 +41,16 @@ module.exports = function attach({ app, io, pwOk }) {
 
   function snapshot() {
     const guests = {};
-    for (const [id, g] of Object.entries(state.guests)) guests[id] = { id: g.id, name: g.name, token: g.token, singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0 };
+    for (const [id, g] of Object.entries(state.guests)) guests[id] = { id: g.id, name: g.name, token: g.token, singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0, micStatus: g.micStatus || 'off' };
     return { pin: state.pin, created: state.created, guests, queue: state.queue, rotation: state.rotation, now: state.now, song: state.song, mixer: state.mixer, settings: state.settings, ticker: state.ticker, nextUp: state.nextUp, singPreset: state.singPreset, perf: state.perf, lastAward: state.lastAward, ended: state.ended, final: state.final };
   }
   function restore(s) {
     state.pin = s.pin; state.created = s.created || Date.now();
     state.guests = {};
-    for (const [id, g] of Object.entries(s.guests || {})) state.guests[id] = { ...g, sid: null, level: 0 };
+    for (const [id, g] of Object.entries(s.guests || {})) state.guests[id] = { ...g, sid: null, level: 0, micStatus: 'off' };
     state.queue = s.queue || []; state.rotation = s.rotation || []; state.now = s.now || null;
     state.song = s.song || null; state.mixer = { ...state.mixer, ...(s.mixer || {}) };
-    state.settings = { ...state.settings, ...(s.settings || {}) };
+    state.settings = { ...state.settings, ...(s.settings || {}), autoApprove: false };
     state.ticker = s.ticker || state.ticker; state.nextUp = s.nextUp || ''; state.singPreset = s.singPreset || 'lyrics';
     state.perf = s.perf || null; state.lastAward = s.lastAward || null; state.ended = !!s.ended; state.final = s.final || null;
     state.playing = false; state.playhead = 0;
@@ -60,7 +60,7 @@ module.exports = function attach({ app, io, pwOk }) {
     saveTimer = setTimeout(() => { if (store) store.save(snapshot()).catch(e => console.error('club save', e.message)); }, 200);
   }
   function newPin() { let p; do p = String(crypto.randomInt(1000, 9999)); while (p === state.pin); return p; }
-  function publicGuest(g) { return { id: g.id, name: g.name, connected: !!(g.sid && nsp.sockets.get(g.sid)), singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0 }; }
+  function publicGuest(g) { return { id: g.id, name: g.name, connected: !!(g.sid && nsp.sockets.get(g.sid)), singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0, micStatus: g.micStatus || 'off', micOn: g.micStatus === 'on' }; }
   function leaderboard() { return Score.board(state.guests); }
   function view() {
     const guests = Object.values(state.guests).map(publicGuest);
@@ -220,7 +220,7 @@ module.exports = function attach({ app, io, pwOk }) {
       if (Object.keys(state.guests).length >= MAX_GUESTS) return err(cb, 'This room is full (100 guests)');
       if (Object.values(state.guests).some(g => g.name.toLowerCase() === name.toLowerCase())) return err(cb, 'That nickname is taken — try another, or reopen the page you joined with');
       const id = 'g' + crypto.randomBytes(4).toString('hex');
-      state.guests[id] = { id, name, token: tok(), sid: s.id, singalong: false, level: 0, admitted: true, keyShift: 0, guideLevel: 0.7, score: 0, joined: Date.now() };
+      state.guests[id] = { id, name, token: tok(), sid: s.id, singalong: false, level: 0, admitted: true, keyShift: 0, guideLevel: 0.7, score: 0, joined: Date.now(), micStatus: 'off' };
       s.data.guestId = id;
       if (!state.rotation.includes(id)) state.rotation.push(id);
       ok(cb, { token: state.guests[id].token, id, name, state: view() });
@@ -232,11 +232,20 @@ module.exports = function attach({ app, io, pwOk }) {
       try {
         const mine = state.queue.filter(q => q.guestId === g.id && !['rejected', 'done', 'skipped'].includes(q.status)).length;
         if (mine >= (state.settings.songLimit || 2)) throw new Error('Song limit reached (' + state.settings.songLimit + ')');
-        const item = addRequest(g, o.song, !!state.settings.autoApprove);
+        const item = addRequest(g, o.song, false);
         ok(cb, { item }); broadcast();
       } catch (e) { err(cb, e.message); }
     });
     s.on('guest:level', (o = {}) => { const g = guestOf(s); if (g) { g.level = clamp01(o.level); nsp.emit('levels', { id: g.id, level: g.level }); } });
+    s.on('guest:mic', (o = {}, cb) => {
+      const g = guestOf(s); if (!g) return err(cb, 'Join the room first');
+      const allowed = ['off', 'on', 'muted', 'needed', 'denied'];
+      g.micStatus = allowed.includes(o.status) ? o.status : (o.on ? 'on' : 'off');
+      if (o.level != null) g.level = clamp01(o.level);
+      if (g.micStatus !== 'on') g.level = g.micStatus === 'muted' ? 0 : g.level;
+      ok(cb, { micStatus: g.micStatus, singalong: !!g.singalong });
+      broadcast();
+    });
     s.on('guest:vote', (o = {}, cb) => {
       const g = guestOf(s); if (!g) return err(cb, 'Join the room first');
       try { vote(g.id, o.stars); ok(cb); broadcast(); } catch (e) { err(cb, e.message); }
@@ -244,7 +253,7 @@ module.exports = function attach({ app, io, pwOk }) {
     s.on('stage:watch', (o = {}, cb) => { s.join('stage'); const v = view(); s.emit('state', v); ok(cb, { state: v }); });
     s.on('disconnect', () => {
       if (state.hostSid === s.id) state.hostSid = null;
-      const g = guestOf(s); if (g) { g.sid = null; g.level = 0; broadcast(); }
+      const g = guestOf(s); if (g) { g.sid = null; g.level = 0; g.micStatus = 'off'; broadcast(); }
     });
   });
 
@@ -329,7 +338,7 @@ module.exports = function attach({ app, io, pwOk }) {
     const s = {};
     if (o.mode) s.mode = o.mode === 'pro' ? 'pro' : 'easy';
     if (o.songLimit != null) s.songLimit = Math.max(1, Math.min(8, Math.round(+o.songLimit || 2)));
-    if (o.autoApprove != null) s.autoApprove = !!o.autoApprove;
+    if (o.autoApprove != null) s.autoApprove = false; // guest requests always wait for the host
     if (o.filler != null) s.filler = !!o.filler;
     if (o.lyricsOffset != null) s.lyricsOffset = Math.max(-2000, Math.min(2000, Math.round(+o.lyricsOffset || 0)));
     if (o.scoring != null) s.scoring = !!o.scoring;
