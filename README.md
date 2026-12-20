@@ -50,3 +50,12 @@ Multiplayer play-money craps on the same server (socket namespace `/craps`, same
 - Code: `craps/engine.js` (rules + payouts), `craps/bots.js`, `craps/server.js`, `public/craps/*`. Sounds: `public/craps/sfx/CREDITS.md` (CC0 + synthesized).
 - Tests: `node --test test/craps-engine.test.js` (payouts + house-edge simulation, `CRAPS_SIM_ROLLS`), `node test/craps-e2e.js <url>` (needs `TEST_HOOKS=1`), `node test/craps-load.js <url>` (20 seats; run the server with `CRAPS_ROLL_MS=600 CRAPS_REVEAL_MS=150 CRAPS_BOT_MS=50 TEST_HOOKS=1`), `node test/craps-landscape.js <url>`.
 - Icons: `node tools/make-craps-icons.js`.
+
+## TriCity Club (`/club`)
+Luxury nightclub host and guest platform. Casino and Hold'em routes are unchanged. A dedicated Render service `tricity-club` sets `APP_MODE=club` so `/` opens the club entrance; without that variable the club lives at `/club` and `/` still redirects to `/casino`.
+- Entrance: `/club` (or `/` in club mode). Host door `/host/club`, guest door `/club/play`.
+- Host lobby (host PIN): Karaokee `/host/karaoke` and host-only DJ Mixer `/host/dj`.
+- Guests: `/club/play` or `/k/<PIN>`. Stage lyrics: `/stage`.
+- Optional env: `HOST_PIN`, `CLOUDFLARE_APP_ID`, `CLOUDFLARE_APP_TOKEN`, `REPLICATE_API_TOKEN`, `YOUTUBE_API_KEY`. `DATABASE_URL` is optional and not required on the free plan.
+- The `tricity-club` Render service uses `plan: free`. Session, queue, scores, and singer key memory persist to `data/club-state.json`, or to memory if the disk is not writable. Postgres is used only when `DATABASE_URL` is already set.
+- Karaokee scoring is off until the host turns on **Scoring**. Points use the same 10–100 band and leaderboard order as Tricity Casino Team Quiz. Pitch score and 1–5 star crowd votes combine into one award after each song. The host studio, stage display, and guest phones show the live top 5, and **End night** shows the podium and full standings.

@@ -9,3 +9,23 @@ services:
     envVars:
       - key: HOST_PIN
         sync: false
+  - type: web
+    name: tricity-club
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_MODE
+        value: club
+      - key: HOST_PIN
+        sync: false
+      - key: CLOUDFLARE_APP_ID
+        sync: false
+      - key: CLOUDFLARE_APP_TOKEN
+        sync: false
+      - key: REPLICATE_API_TOKEN
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false

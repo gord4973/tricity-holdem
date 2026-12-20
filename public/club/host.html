@@ -1,0 +1,41 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#1a1208">
+<link rel=manifest href=/manifest-club-host.json?v=__V__>
+<link rel=icon type=image/png href=/icon-club-host-192.png?v=__V__>
+<link rel=apple-touch-icon href=/apple-touch-icon-club-host.png?v=__V__>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=club-v content="__V__"><title>Club Host · TriCity Club</title>
+<link rel=stylesheet href=/club/club.css></head>
+<body class=floor data-page=host>
+<canvas id=sparkle></canvas>
+<div class=wrap>
+  <div class=topbar><a class=pill href=/club>🏛 Entrance</a><span class=sp></span><button class="pill icon muteBtn" type=button>🔊</button><button class="pill a2hsBtn" type=button>📲 App</button></div>
+  <div class=floorTitle><div class=neon>HOST LOBBY<small>KARAOKEE · DJ MIXER</small></div></div>
+  <div id=login class="card loginBox">
+    <h2 style="margin-top:0">Host PIN</h2>
+    <p style="font:15px system-ui;opacity:.8">Same host PIN as the rest of Tricity. Guests never see the DJ Mixer.</p>
+    <input id=pw type=password inputmode=numeric autocomplete=current-password placeholder="Host PIN">
+    <button class=gold id=go style="width:100%;margin-top:12px">Enter host lobby</button>
+    <div id=err style="color:#ff9aa6;margin-top:8px"></div>
+  </div>
+  <div id=lobby class="hidden">
+    <div class=grid2>
+      <a class=product href=/host/karaoke><div class=in><span class=badge>FLAGSHIP</span><h2>Karaokee</h2><p>Professional digital karaoke. Guide-vocal mixer, singer key memory, stage display, and a guest song queue.</p><span class="btn gold" style="margin-top:16px">Open Karaokee Studio</span></div></a>
+      <a class=product href=/host/dj><div class=in><span class=badge>HOST ONLY</span><h2>DJ Mixer</h2><p>Dual-deck Web Audio mixer with waveforms, EQ, crossfader, cue pads, and Auto-DJ filler between singers.</p><span class="btn cyan" style="margin-top:16px">Open DJ Mixer</span></div></a>
+    </div>
+  </div>
+</div>
+<script src=/club/club.js></script>
+<script>
+const $ = id => document.getElementById(id);
+async function enter() {
+  const pw = $('pw').value;
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pw }) });
+  const j = await r.json();
+  if (!j.ok) { $('err').textContent = 'Wrong host PIN'; return; }
+  sessionStorage.setItem('clubPw', pw);
+  $('login').classList.add('hidden'); $('lobby').classList.remove('hidden');
+}
+$('go').onclick = enter;
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') enter(); });
+if (sessionStorage.getItem('clubPw')) { $('pw').value = sessionStorage.getItem('clubPw'); enter(); }
+</script>
+</body></html>
