@@ -5,12 +5,14 @@ import type { TrackRecord } from '../lib/db'
 import { sliceAudioBuffer } from '../audio/wav'
 import { useCatalogRevision, useEngineRevision } from '../hooks'
 import { catalog, engine } from '../studio'
+import { GoogleDrivePanel } from './GoogleDrivePanel'
 import { OneDrivePanel } from './OneDrivePanel'
 
 const SOURCE: Record<TrackSource, string> = {
   builtin: 'Built-in',
   local: 'Local iPad',
   'google-drive': 'Google Drive',
+  gdrive: 'Google Drive',
   onedrive: 'OneDrive',
   'onedrive-cloud': 'OneDrive Cloud',
   url: 'Cloud URL',
@@ -42,8 +44,8 @@ export function LibraryDrawer({
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [cloudOpen, setCloudOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
-  const [tab, setTab] = useState<'library' | 'onedrive'>('onedrive')
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'demos' | 'onedrive'>('all')
+  const [tab, setTab] = useState<'library' | 'onedrive' | 'gdrive'>('onedrive')
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'demos' | 'onedrive' | 'gdrive'>('all')
 
   useEffect(() => {
     if (open && loadTarget) setTab('library')
@@ -55,7 +57,7 @@ export function LibraryDrawer({
       ? engine.decks.A
       : engine.decks.B
 
-  const crateName = (id: string) => catalog.crates.find((item) => item.id === id)?.name || ({ demo: 'Demo crate', local: 'On this iPad', cloud: 'Cloud links', onedrive: 'OneDrive Music' } as Record<string, string>)[id] || id
+  const crateName = (id: string) => catalog.crates.find((item) => item.id === id)?.name || ({ demo: 'Demo crate', local: 'On this iPad', cloud: 'Cloud links', onedrive: 'OneDrive Music', gdrive: 'Music for DJ' } as Record<string, string>)[id] || id
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -63,6 +65,7 @@ export function LibraryDrawer({
       if (crate !== 'all' && track.crateId !== crate) return false
       if (sourceFilter === 'demos' && track.source !== 'builtin') return false
       if (sourceFilter === 'onedrive' && track.source !== 'onedrive' && track.source !== 'onedrive-cloud') return false
+      if (sourceFilter === 'gdrive' && track.source !== 'gdrive' && track.source !== 'google-drive') return false
       if (q && !`${track.title} ${track.artist} ${track.album} ${track.key}`.toLowerCase().includes(q)) return false
       if (bpmOnly && reference.loaded && !bpmCompatible(track.bpm, reference.effectiveBpm || reference.originalBpm)) return false
       return true
@@ -142,6 +145,7 @@ export function LibraryDrawer({
         <div className="lib-tabs" role="tablist" aria-label="Library sections">
           <button type="button" role="tab" aria-selected={tab === 'library'} className={tab === 'library' ? 'on' : ''} data-testid="library-tab" onClick={() => setTab('library')}>Library</button>
           <button type="button" role="tab" aria-selected={tab === 'onedrive'} className={tab === 'onedrive' ? 'on' : ''} data-testid="onedrive-tab" data-help="onedrive" onClick={() => setTab('onedrive')}>OneDrive Music</button>
+          <button type="button" role="tab" aria-selected={tab === 'gdrive'} className={tab === 'gdrive' ? 'on' : ''} data-testid="gdrive-tab" data-help="gdrive" onClick={() => setTab('gdrive')}>Google Drive — Music for DJ</button>
         </div>
         {tab === 'onedrive' ? (
           <>
@@ -150,6 +154,17 @@ export function LibraryDrawer({
               onNote={setNote}
               onShowCrate={() => {
                 setSourceFilter('onedrive')
+                setTab('library')
+              }}
+            />
+          </>
+        ) : tab === 'gdrive' ? (
+          <>
+            {note ? <p className="note">{note}</p> : null}
+            <GoogleDrivePanel
+              onNote={setNote}
+              onShowCrate={() => {
+                setSourceFilter('gdrive')
                 setTab('library')
               }}
             />
@@ -164,7 +179,7 @@ export function LibraryDrawer({
           </label>
           <select value={crate} aria-label="Crate" onChange={(event) => setCrate(event.target.value)}>
             <option value="all">All crates</option>
-            {Array.from(new Set(['demo', 'local', 'cloud', 'onedrive', ...catalog.crates.map((item) => item.id), ...catalog.tracks.map((track) => track.crateId)])).map((id) => (
+            {Array.from(new Set(['demo', 'local', 'cloud', 'onedrive', 'gdrive', ...catalog.crates.map((item) => item.id), ...catalog.tracks.map((track) => track.crateId)])).map((id) => (
               <option key={id} value={id}>{crateName(id)}</option>
             ))}
           </select>
@@ -178,6 +193,7 @@ export function LibraryDrawer({
           <button type="button" className={sourceFilter === 'all' ? 'on' : ''} data-testid="filter-all" onClick={() => setSourceFilter('all')}>All</button>
           <button type="button" className={sourceFilter === 'demos' ? 'on' : ''} data-testid="filter-demos" onClick={() => setSourceFilter('demos')}>Demos</button>
           <button type="button" className={sourceFilter === 'onedrive' ? 'on' : ''} data-testid="onedrive-filter" onClick={() => setSourceFilter('onedrive')}>OneDrive</button>
+          <button type="button" className={sourceFilter === 'gdrive' ? 'on' : ''} data-testid="gdrive-filter" onClick={() => setSourceFilter('gdrive')}>Google Drive</button>
         </div>
         {note ? <p className="note">{note}</p> : null}
         <div className="table-wrap">
@@ -221,7 +237,7 @@ export function LibraryDrawer({
                         value={track.crateId}
                         onChange={(event) => void catalog.moveToCrate(track.id, event.target.value)}
                       >
-                        {Array.from(new Set([track.crateId, 'demo', 'local', 'cloud', 'onedrive', ...catalog.crates.map((item) => item.id)])).map((id) => (
+                        {Array.from(new Set([track.crateId, 'demo', 'local', 'cloud', 'onedrive', 'gdrive', ...catalog.crates.map((item) => item.id)])).map((id) => (
                           <option key={id} value={id}>{crateName(id)}</option>
                         ))}
                       </select>
