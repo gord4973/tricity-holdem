@@ -1,5 +1,5 @@
 node_modules
 deckcraft-pro/node_modules
 deckcraft-pro/dist
-data/
+/data/
 screens/

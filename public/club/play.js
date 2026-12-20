@@ -8,6 +8,7 @@ if (pathPin) $('pin').value = pathPin;
 let token = localStorage.getItem('karaokeeToken') || '';
 let st = null, me = null, catalog = [], lrc = [], offset = 0;
 let micStream = null, micStatus = 'off', micCtx = null, micAnalyser = null, micLevel = 0, lastMicReport = 0;
+let guestBrowser = null, guestYt = null, guestYtId = '';
 
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
 
@@ -24,6 +25,7 @@ async function join() {
   st = r.state; $('join').classList.add('hidden'); $('room').classList.remove('hidden');
   $('status').textContent = 'PIN ' + pin;
   paintMic();
+  if (st.song) await loadLyrics(st.song);
   render();
 }
 async function rejoin() {
@@ -62,6 +64,7 @@ function render() {
     } else $('guestFinal').classList.add('hidden');
   }
   paint();
+  syncGuestYouTube();
 }
 function paint() {
   if (!st) return;
@@ -72,6 +75,29 @@ function paint() {
 async function loadLyrics(song) {
   lrc = [];
   if (song && song.lrc && String(song.lrc).startsWith('/')) { try { lrc = parseLrc(await (await fetch(song.lrc)).text()); } catch (e) {} }
+  else if (song && (song.youtubeId || song.title)) {
+    try {
+      const ly = await (await fetch('/api/club/lyrics?q=' + encodeURIComponent((song.title || '') + ' ' + (song.artist || '')))).json();
+      if (ly.synced) lrc = parseLrc(ly.synced);
+    } catch (e) {}
+  }
+}
+async function syncGuestYouTube() {
+  const box = $('guestYt');
+  if (!box) return;
+  const id = st && st.song && st.song.youtubeId;
+  if (!id) { box.classList.add('hidden'); box.innerHTML = ''; guestYt = null; guestYtId = ''; return; }
+  box.classList.remove('hidden');
+  if (guestYtId !== id) {
+    guestYtId = id;
+    guestYt = await KaraokeeYT.mount(box, id, { height: 200 });
+  }
+  try {
+    if (guestYt && guestYt.playVideo) {
+      if (st.playing) guestYt.playVideo();
+      else guestYt.pauseVideo();
+    }
+  } catch (e) {}
 }
 
 function myGuest() { return st && (st.guests || []).find(g => g.id === me); }
@@ -176,9 +202,10 @@ $('songs').onclick = async e => {
 };
 
 sock.on('state', async s => {
-  const prev = st && st.song && st.song.id;
+  const prevId = st && st.song && st.song.id;
+  const prevYt = st && st.song && st.song.youtubeId;
   st = s; st._rx = Date.now(); st._base = s.playhead || 0;
-  if (s.song && s.song.id !== prev) await loadLyrics(s.song);
+  if (s.song && (s.song.id !== prevId || s.song.youtubeId !== prevYt)) await loadLyrics(s.song);
   if (!$('room').classList.contains('hidden')) render();
 });
 sock.on('kicked', m => { $('join').classList.remove('hidden'); $('room').classList.add('hidden'); $('joinErr').textContent = (m && m.msg) || 'Removed'; });
@@ -198,7 +225,8 @@ setInterval(() => {
 
 fetch('/api/club/catalog').then(r => r.json()).then(j => {
   catalog = j.songs || [];
-  $('songs').innerHTML = catalog.map(s => '<button type=button class=ghost data-song="' + esc(s.id) + '" style="width:100%;margin:4px 0;justify-content:flex-start">' + esc(s.title) + (s.duet ? ' · Duet' : '') + '</button>').join('');
+  guestBrowser = KaraokeeBrowser.mount({ root: 'songs', actionAttr: 'data-song', searchId: 'guestSongSearch', chipsId: 'guestSongChips', listId: 'guestSongList', countId: 'guestSongCount' });
+  guestBrowser.setSongs(catalog);
 });
 if (localStorage.getItem('karaokeeName')) $('name').value = localStorage.getItem('karaokeeName');
 if (pathPin || token) rejoin();

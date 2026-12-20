@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 const sock = io('/club');
-let st = null, lrc = [], songId = '';
+let st = null, lrc = [], songId = '', stageYt = null, stageYtId = '';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function watch() { sock.emit('stage:watch', {}); }
 watch();
@@ -13,11 +13,35 @@ sock.on('state', async s => {
   document.getElementById('nextBanner').textContent = s.nextUp ? ('Next up · ' + s.nextUp) : 'Next up';
   document.getElementById('tick').textContent = s.ticker || 'Karaokee';
   paintScore(s);
-  if (s.song && s.song.id !== songId) {
+  if (s.song && (s.song.id !== songId || (s.song.youtubeId || '') !== stageYtId)) {
     songId = s.song.id; lrc = [];
     if (s.song.lrc && String(s.song.lrc).startsWith('/')) { try { lrc = parseLrc(await (await fetch(s.song.lrc)).text()); } catch (e) {} }
+    else if (s.song.youtubeId) {
+      try {
+        const ly = await (await fetch('/api/club/lyrics?q=' + encodeURIComponent((s.song.title || '') + ' ' + (s.song.artist || '')))).json();
+        if (ly.synced) lrc = parseLrc(ly.synced);
+      } catch (e) {}
+    }
+    await syncStageYouTube(s);
+  } else if (s.song && s.song.youtubeId) {
+    try { if (stageYt && stageYt.playVideo) { if (s.playing) stageYt.playVideo(); else stageYt.pauseVideo(); } } catch (e) {}
   }
 });
+async function syncStageYouTube(s) {
+  const box = document.getElementById('stageYt');
+  const id = s.song && s.song.youtubeId;
+  if (!id) {
+    box.classList.add('hidden'); box.innerHTML = ''; stageYt = null; stageYtId = '';
+    document.body.classList.remove('ytOn');
+    return;
+  }
+  document.body.classList.add('ytOn');
+  box.classList.remove('hidden');
+  if (stageYtId !== id) {
+    stageYtId = id;
+    stageYt = await KaraokeeYT.mount(box, id, { height: 360 });
+  }
+}
 function paintScore(s) {
   const board = document.getElementById('stageBoard');
   const score = document.getElementById('stageScore');
