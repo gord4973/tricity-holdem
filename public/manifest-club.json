@@ -1,0 +1,16 @@
+{
+  "id": "/club",
+  "name": "TriCity Club",
+  "short_name": "Club",
+  "description": "TriCity Club guest entrance for Karaokee.",
+  "start_url": "/club/play",
+  "scope": "/club",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07060d",
+  "theme_color": "#07060d",
+  "icons": [
+    { "src": "/icon-club-guest-192.png?v=1", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-club-guest-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

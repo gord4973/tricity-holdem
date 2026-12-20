@@ -1,0 +1,25 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#07060d">
+<link rel=manifest href=/manifest-club.json?v=__V__>
+<link rel=icon type=image/png sizes=192x192 href=/icon-club-guest-192.png?v=__V__>
+<link rel=apple-touch-icon sizes=180x180 href=/apple-touch-icon-club-guest.png?v=__V__>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-status-bar-style content=black-translucent><meta name=apple-mobile-web-app-title content="TriCity Club">
+<meta name=club-v content="__V__"><title>TriCity Club</title>
+<link rel=preload as=font type=font/woff2 href=/craps/fonts/playfair-900.woff2 crossorigin>
+<link rel=stylesheet href=/club/club.css></head>
+<body class=entrance data-page=entrance>
+<div id=stage>
+  <img class="bg wide" src=/club/art/club-entrance-wide.jpg?v=__V__ alt="" fetchpriority=high>
+  <img class="bg tall" src=/club/art/club-entrance-tall.jpg?v=__V__ alt="">
+  <a class="door host" id=doorHost href=/host/club aria-label="Enter as host"><span class=glow></span><span class=plaque><small>ENTER AS</small><b>HOST</b></span></a>
+  <a class="door guest" id=doorGuest href=/club/play aria-label="Enter as guest"><span class=glow></span><span class=plaque><small>ENTER AS</small><b>GUEST</b></span></a>
+</div>
+<canvas id=sparkle></canvas>
+<div id=sign><div class=neon>TRICITY CLUB<small>KARAOKEE · DJ</small></div></div>
+<div id=entBar>
+  <button class="pill icon muteBtn" type=button aria-label="Sound">🔊</button>
+  <button class="pill a2hsBtn" type=button>📲 Get the app</button>
+  <div class=note>KARAOKEE · TAP A DOOR TO ENTER</div>
+</div>
+<div id=fade></div>
+<script src=/club/club.js></script>
+</body></html>

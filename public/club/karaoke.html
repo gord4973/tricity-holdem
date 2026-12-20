@@ -1,0 +1,126 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#120e1c">
+<link rel=manifest href=/manifest-club-host.json?v=__V__>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=club-v content="__V__"><link rel=icon type=image/png href=/icon-club-host-192.png?v=__V__>
+<title>Karaokee Host Studio</title>
+<link rel=stylesheet href=/club/club.css></head>
+<body class="studio easy" data-page=host>
+<div id=login class="card loginBox">
+  <h2 style="margin-top:0">Karaokee Host</h2>
+  <input id=pw type=password inputmode=numeric placeholder="Host PIN" autocomplete=current-password>
+  <button class=gold id=loginGo style="width:100%;margin-top:10px">Open studio</button>
+  <div id=loginErr style="color:#ff9aa6;margin-top:8px"></div>
+  <p><a href=/host/club>Back to host lobby</a></p>
+</div>
+<div id=app class="studioWrap hidden">
+  <div class=topbar>
+    <a class=pill href=/host/club>Host lobby</a>
+    <div class=modeToggle><button type=button id=easyBtn class=on>Easy</button><button type=button id=proBtn>Pro</button></div>
+    <span class=pill id=pinPill>PIN ····</span>
+    <span class=pill id=rtcBadge>Audio: local</span>
+    <span class=sp></span>
+    <a class=pill href=/stage target=_blank>Stage</a>
+    <a class=pill href=/host/dj>DJ</a>
+    <button class="pill icon muteBtn" type=button>🔊</button>
+  </div>
+  <div id=btBanner class="banner hidden">Bluetooth or high-latency input detected. For iPad Pro, a wired mic through a USB-C audio interface stays in time with the track.</div>
+  <div class=kgrid>
+    <section class=pane>
+      <h3>ROTATION</h3>
+      <div id=queue></div>
+      <h3 style="margin-top:12px">GUESTS</h3>
+      <div class=presets id=singPresets>
+        <button type=button data-preset=solo>Solo</button>
+        <button type=button data-preset=duet>Duet</button>
+        <button type=button data-preset=group>Group</button>
+        <button type=button data-preset=all>All Sing</button>
+        <button type=button data-preset=mute>Mute All</button>
+      </div>
+      <div id=roster></div>
+    </section>
+    <section class=pane>
+      <div id=nowTitle style="font:900 28px 'Playfair Display',serif;color:#fff3c4">Pick a song</div>
+      <div id=stemBadge class=badge>STEMS</div>
+      <div class=lyrics id=lyrics><div class=cur>Lyrics appear here</div><div class=next></div></div>
+      <canvas id=cdgCanvas class=hidden style="width:100%;image-rendering:pixelated;background:#000;border-radius:8px"></canvas>
+      <div id=yt class=hidden></div>
+      <div class=transport>
+        <button class=gold id=playBtn>Play</button>
+        <button id=pauseBtn>Pause</button>
+        <button class=cyan id=nextBtn>Next Singer</button>
+        <button id=skipBtn>Skip</button>
+      </div>
+      <div class=fader><span>Key</span><input id=key type=range min=-12 max=12 value=0><b id=keyV>0</b></div>
+      <div class=fader><span>Tempo</span><input id=tempo type=range min=-25 max=25 value=0><b id=tempoV>0%</b></div>
+      <div class=proOnly>
+        <div class=fader><span>Loudness</span><input id=loud type=range min=0 max=100 value=90><b id=loudV>90</b></div>
+        <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input id=autoApprove type=checkbox checked style="width:auto"> Auto-approve phone requests</label>
+        <label>Songs per singer <input id=songLimit type=number min=1 max=8 value=2></label>
+        <div class=fader><span>Lyric offset</span><input id=offset type=range min=-1500 max=1500 value=0><b id=offV>0</b></div>
+        <div style="display:flex;gap:6px;margin-top:8px"><input id=ticker maxlength=140 placeholder="Stage ticker"><button id=tickerGo type=button>Send</button></div>
+        <button id=announce type=button style="margin-top:8px">Hold to announce</button>
+      </div>
+    </section>
+    <section class=pane>
+      <h3>GUIDE-VOCAL MIXER</h3>
+      <div class=fader><span>Instrumental</span><input id=fInst data-fader=instrumental type=range min=0 max=100 value=90><b id=vInst>90</b></div>
+      <div class=fader><span>Guide vocal</span><input id=fGuide data-fader=guide type=range min=0 max=100 value=70><b id=vGuide>70</b></div>
+      <div class=fader><span>Backing</span><input id=fBack data-fader=backing type=range min=0 max=100 value=45><b id=vBack>45</b></div>
+      <div class=latch>
+        <button type=button id=guideLatch class=on>Guide ON</button>
+        <button type=button id=rescue>Rescue</button>
+      </div>
+      <div id=noStem class="banner hidden">This track has no separate guide vocal. Key and stem faders are unavailable. Upload a file and use AI separation, or pick a demo stem song.</div>
+      <button type=button id=sepBtn class="ghost hidden">Make this song karaoke</button>
+      <h3 style="margin-top:12px">VOCAL PRESETS</h3>
+      <div class=presets id=voxPresets></div>
+      <div class=proOnly id=dspRack>
+        <h3 style="margin-top:12px">VOCAL RACK</h3>
+        <div class=fader><span>HPF</span><input id=hpf type=range min=40 max=200 value=90><b></b></div>
+        <div class=fader><span>Low</span><input id=eqLow type=range min=-12 max=12 value=0><b></b></div>
+        <div class=fader><span>Mid</span><input id=eqMid type=range min=-12 max=12 value=0><b></b></div>
+        <div class=fader><span>High</span><input id=eqHigh type=range min=-12 max=12 value=1><b></b></div>
+        <div class=fader><span>Tune</span><input id=tune type=range min=0 max=100 value=25><b></b></div>
+        <div class=fader><span>Echo</span><input id=echo type=range min=0 max=60 value=12><b></b></div>
+        <div class=fader><span>Reverb</span><input id=rev type=range min=0 max=60 value=18><b></b></div>
+        <select id=room><option>studio</option><option selected>club</option><option>arena</option><option>hall</option></select>
+        <div style="display:flex;gap:6px;margin-top:8px"><button type=button id=saveScene>Save scene</button><button type=button id=loadScene>Recall</button></div>
+        <h3 style="margin-top:12px">HYPE</h3>
+        <div class=presets id=sfx>
+          <button type=button data-sfx=applause>Applause</button>
+          <button type=button data-sfx=airhorn>Airhorn</button>
+          <button type=button data-sfx=drumroll>Drumroll</button>
+          <button type=button data-sfx=cheer>Cheer</button>
+          <button type=button data-sfx=rimshot>Rimshot</button>
+        </div>
+      </div>
+      <h3 style="margin-top:12px">LIBRARY</h3>
+      <div id=demoList></div>
+      <input id=ytq placeholder="YouTube karaoke search or link" style="margin-top:8px">
+      <button type=button id=ytGo style="margin-top:6px">Search YouTube</button>
+      <div id=ytOut></div>
+      <label class="btn ghost" style="margin-top:8px;width:100%">Import files<input id=files type=file multiple accept=".mp3,.wav,.m4a,.mp4,.cdg,.zip,.lrc,audio/*,video/*" hidden></label>
+      <div id=importOut style="font:13px system-ui;opacity:.8;margin-top:6px"></div>
+    </section>
+  </div>
+  <div class=topbar>
+    <img id=qr alt="Join QR" style="width:64px;height:64px;background:#fff;border-radius:8px">
+    <span id=joinUrl style="font-size:14px"></span>
+    <span class=sp></span>
+    <span class=meter style="width:120px"><i id=micMeter></i></span>
+  </div>
+</div>
+<div id=wizard class="wizard hidden">
+  <div class=card>
+    <div id=wizStep class=badge>STEP 1 OF 3</div>
+    <h2 id=wizTitle>Choose a microphone</h2>
+    <p id=wizBody style="font:16px/1.4 system-ui">Allow the mic when asked. A wired USB-C interface is best on iPad.</p>
+    <button class=gold id=wizNext style="width:100%;margin-top:12px">Continue</button>
+  </div>
+</div>
+<div id=toast class=toast></div>
+<script src=/socket.io/socket.io.js></script>
+<script src=/club/lrc.js></script>
+<script src=/club/cdg.js></script>
+<script src=/club/audio-engine.js></script>
+<script src=/club/karaoke.js></script>
+</body></html>

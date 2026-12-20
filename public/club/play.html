@@ -1,0 +1,36 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#07060d">
+<link rel=manifest href=/manifest-club.json?v=__V__>
+<link rel=icon type=image/png href=/icon-club-guest-192.png?v=__V__>
+<link rel=apple-touch-icon href=/apple-touch-icon-club-guest.png?v=__V__>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=club-v content="__V__"><title>Karaokee · TriCity Club</title>
+<link rel=stylesheet href=/club/club.css></head>
+<body class="guest floor" data-page=guest>
+<div class=wrap>
+  <div class=topbar><a class=pill href=/club>Entrance</a><span class=sp></span><span class=pill id=status>Karaokee</span></div>
+  <div class=floorTitle><div class=neon>KARAOKEE<small>GUEST · SONG REQUESTS</small></div></div>
+  <div id=join class="card guestCard">
+    <p style="font:15px system-ui;opacity:.85">Scan the host QR code or enter the PIN. Karaokee only — the DJ booth stays with the host.</p>
+    <input id=pin class=bigPin inputmode=numeric maxlength=4 placeholder="PIN" aria-label="Room PIN">
+    <input id=name maxlength=18 placeholder="Nickname" style="margin-top:8px" aria-label="Nickname">
+    <button class=cyan id=joinGo style="width:100%;margin-top:10px">Join the room</button>
+    <div id=joinErr style="color:#ff9aa6;margin-top:8px"></div>
+  </div>
+  <div id=room class="hidden guestCard">
+    <div class=card>
+      <div id=now style="font:900 26px 'Playfair Display',serif;color:#fff3c4">Waiting for the host</div>
+      <div class=lyrics id=lyrics style="margin-top:8px"><div class=cur></div><div class=next></div></div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id=listen type=checkbox style="width:auto"> Listen remotely (in the room, leave this off to avoid feedback)</label>
+      <div class=fader><span>Lyric sync</span><input id=lat type=range min=-800 max=800 value=0><b id=latV>0</b></div>
+      <div id=rtc class=banner>In-room lyrics are synced. Live cloud audio turns on when the host configures Cloudflare Realtime.</div>
+    </div>
+    <div class=card style="margin-top:12px">
+      <h3 style="margin-top:0">Request a song</h3>
+      <div id=songs></div>
+      <div id=mine style="margin-top:8px;opacity:.85"></div>
+    </div>
+  </div>
+</div>
+<script src=/socket.io/socket.io.js></script>
+<script src=/club/lrc.js></script>
+<script src=/club/play.js></script>
+</body></html>
