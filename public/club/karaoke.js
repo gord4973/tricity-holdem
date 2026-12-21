@@ -87,6 +87,7 @@ async function login() {
   const join = location.origin + '/k/' + st.pin;
   $('joinUrl').textContent = join;
   $('qr').src = '/api/qr?u=' + encodeURIComponent(join);
+  paintStageLink();
   if (!live) {
     live = new KaraokeeLive({
       sock, role: 'host', engine,
@@ -118,8 +119,15 @@ function renderCatalog() {
   browser.setSongs(catalog);
 }
 
+function paintStageLink() {
+  const a = $('stageLink');
+  if (!a) return;
+  a.href = (st && st.pin) ? ('/stage?pin=' + encodeURIComponent(st.pin)) : '/stage';
+}
+
 function render() {
   if (!st) return;
+  paintStageLink();
   const q = st.queue || [];
   const pending = q.filter(x => x.status === 'pending');
   $('pendingBadge').textContent = String(pending.length);

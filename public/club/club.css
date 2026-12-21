@@ -155,15 +155,33 @@ body.guest{background:radial-gradient(ellipse at 50% 0%,#1a1030,#07060d 55%)}
 #micMeterWrap{margin-top:10px;height:12px}
 
 /* stage */
-body.stage{background:#000;overflow:hidden}
-#stageLyrics{position:absolute;inset:12% 6% 18%;display:flex;flex-direction:column;justify-content:center;text-align:center}
+body.stage{background:#000;overflow:hidden;--join-w:min(292px,30vw)}
+#stageLyrics{position:absolute;inset:18% 6% 18%;display:flex;flex-direction:column;justify-content:center;text-align:center}
+body.stage.joinOn #stageLyrics{inset:18% calc(var(--join-w) + 28px) 18% 5%}
 #stageLyrics .line{font:900 clamp(36px,6.4vw,84px)/1.15 "Playfair Display",serif;color:#fff8e0;text-shadow:0 0 24px #ff4ad288,0 4px 0 #000}
 #stageLyrics .line.next{opacity:.45;font-size:.55em;margin-top:.4em}
 #stageTop{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:18px 24px;font-size:22px;color:#ffe6a8}
-#stageTicker{position:absolute;left:0;right:0;bottom:0;padding:14px 0;background:#000a;overflow:hidden;white-space:nowrap}
+#stageNow{position:absolute;left:5%;right:6%;top:118px;z-index:3;text-align:center;pointer-events:none}
+body.stage.joinOn #stageNow{right:calc(var(--join-w) + 28px)}
+#stageSong{font:800 clamp(22px,3vw,40px)/1.15 "Playfair Display",serif;color:#fff3c4;text-shadow:0 2px 0 #000}
+#stageSinger{margin-top:4px;font:700 clamp(16px,2vw,24px) Oswald,sans-serif;color:#d7fbff;letter-spacing:.06em}
+#stageTicker{position:absolute;left:0;right:0;bottom:0;padding:14px 0;background:#000a;overflow:hidden;white-space:nowrap;z-index:5}
 #stageTicker span{display:inline-block;padding-left:100%;animation:tick 18s linear infinite;font-size:22px;letter-spacing:.08em;color:#d7fbff}
 @keyframes tick{to{transform:translateX(-100%)}}
-#nextBanner{position:absolute;left:50%;top:78px;transform:translateX(-50%);background:#000a;border:1px solid #3de0ff88;border-radius:999px;padding:8px 18px;color:#d7fbff}
+#nextBanner{position:absolute;left:50%;top:78px;transform:translateX(-50%);background:#000a;border:1px solid #3de0ff88;border-radius:999px;padding:8px 18px;color:#d7fbff;z-index:3;max-width:min(70vw,720px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageJoin{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:calc(70px + env(safe-area-inset-bottom));z-index:8;width:var(--join-w);display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 12px 10px;background:#0b0a12f2;border:1px solid #ffd75a99;border-radius:18px;box-shadow:0 12px 40px #000c}
+#stageJoin .scanLabel{font:800 15px Oswald,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#ffe6a8}
+#stageJoin .qrQuiet{background:#fff;padding:12px;border-radius:10px;line-height:0}
+#stageJoin img{display:block;width:clamp(132px,15vw,220px);height:auto;background:#fff}
+#stageJoin .stagePin{font:900 clamp(26px,3.4vw,40px)/1 Oswald,sans-serif;letter-spacing:.12em;color:#fff}
+#stageJoin .stageJoinUrl{font:600 clamp(12px,1.3vw,16px)/1.25 system-ui,sans-serif;color:#d7fbff;text-align:center;word-break:break-all}
+@media (max-height:820px){
+  body.stage{--join-w:min(248px,28vw)}
+  #stageJoin{padding:8px 10px 8px;gap:6px;bottom:calc(64px + env(safe-area-inset-bottom))}
+  #stageJoin .qrQuiet{padding:10px}
+  #stageJoin img{width:clamp(112px,14vw,168px)}
+  #stageJoin .stagePin{font-size:clamp(22px,3vw,32px)}
+}
 
 /* dj */
 body.dj{background:#09080f}
@@ -196,8 +214,11 @@ body.dj{background:#09080f}
 .ytPick{margin-top:8px}
 .ytFrame,iframe.ytFrame{width:100%;min-height:200px;border:0;border-radius:10px;background:#000}
 #stageYt{position:absolute;left:6%;right:6%;top:18%;height:42%;z-index:2}
+body.stage.joinOn #stageYt{left:4%;right:calc(var(--join-w) + 28px)}
+body.stage.ytOn #stageYt{top:23%;height:36%}
 #stageYt.hidden{display:none!important}
 body.stage.ytOn #stageLyrics{inset:62% 6% 16%}
+body.stage.ytOn.joinOn #stageLyrics{inset:62% calc(var(--join-w) + 28px) 16% 4%}
 .lb .row{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:12px;background:linear-gradient(90deg,#000b,#0007);border:1px solid #ffd75a66;font:700 16px Oswald,sans-serif;margin:6px 0}
 .lb .row:nth-child(1){border-color:#ffd75a;background:linear-gradient(90deg,#6b5310cc,#000a)}
 .lb .row.me{outline:2px solid #3de0ff}
@@ -206,4 +227,5 @@ body.stage.ytOn #stageLyrics{inset:62% 6% 16%}
 .pod.p1 .blk{min-height:84px}.pod.p2 .blk{min-height:64px}.pod.p3 .blk{min-height:48px}
 .stars{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #stageBoard{position:absolute;right:18px;top:70px;width:min(340px,34vw);z-index:4}
+body.stage.joinOn #stageBoard{right:calc(var(--join-w) + 16px);width:min(300px,28vw)}
 #stageScore{position:absolute;left:18px;top:70px;z-index:4;font:700 22px Oswald,sans-serif;color:#ffe6a8}

@@ -327,7 +327,13 @@ module.exports = function attach({ app, io, pwOk }) {
         nsp.to(other.sid).emit('singer:pcm', msg);
       }
     });
-    s.on('stage:watch', (o = {}, cb) => { s.join('stage'); const v = view(); s.emit('state', v); ok(cb, { state: v }); });
+    s.on('stage:watch', async (o = {}, cb) => {
+      await ready;
+      s.join('stage');
+      const v = view();
+      s.emit('state', v);
+      ok(cb, { state: v, pin: state.pin, joinPath: state.pin ? ('/k/' + state.pin) : '' });
+    });
     s.on('disconnect', () => {
       if (state.hostSid === s.id) state.hostSid = null;
       const g = guestOf(s); if (g) { g.sid = null; g.level = 0; g.micStatus = 'off'; broadcast(); }

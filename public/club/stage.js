@@ -1,21 +1,64 @@
 'use strict';
 (() => {
 const sock = io('/club');
-let st = null, lrc = [], songId = '', stageYt = null, stageYtId = '';
+let st = null, lrc = [], songId = '', stageYt = null, stageYtId = '', roomPin = '';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function watch() { sock.emit('stage:watch', {}); }
+const qPin = String(new URLSearchParams(location.search).get('pin') || '').replace(/\D/g, '').slice(0, 4);
+if (/^\d{4}$/.test(qPin)) roomPin = qPin;
+
+function joinUrl(pin) { return location.origin + '/k/' + pin; }
+function shortJoin(pin) { return location.host + '/k/' + pin; }
+function paintJoin(pin) {
+  const badge = document.getElementById('stageJoin');
+  const img = document.getElementById('stageQr');
+  if (!/^\d{4}$/.test(pin || '')) {
+    badge.classList.add('hidden');
+    document.body.classList.remove('joinOn');
+    return;
+  }
+  roomPin = pin;
+  badge.classList.remove('hidden');
+  document.body.classList.add('joinOn');
+  document.getElementById('stagePin').textContent = 'PIN ' + pin;
+  document.getElementById('stageJoinUrl').textContent = shortJoin(pin);
+  if (img.dataset.pin !== pin) {
+    img.src = '/api/qr?u=' + encodeURIComponent(joinUrl(pin));
+    img.dataset.pin = pin;
+    img.alt = 'Join QR code for PIN ' + pin;
+  }
+  if (new URLSearchParams(location.search).get('pin') !== pin) {
+    try { history.replaceState(null, '', '/stage?pin=' + encodeURIComponent(pin)); } catch (e) {}
+  }
+}
+function paintNow(s) {
+  const box = document.getElementById('stageNow');
+  if (!s || !s.song) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  document.getElementById('stageSong').textContent = s.song.title || '';
+  document.getElementById('stageSinger').textContent = s.now ? s.now.name : '';
+}
+function watch() { sock.emit('stage:watch', roomPin ? { pin: roomPin } : {}); }
+if (roomPin) paintJoin(roomPin);
 watch();
 sock.on('connect', watch);
 sock.on('state', async s => {
   s._rx = Date.now(); s._base = s.playhead || 0;
   st = s;
+  if (s.pin && /^\d{4}$/.test(String(s.pin))) paintJoin(String(s.pin));
   document.getElementById('who').textContent = s.now ? s.now.name : 'TRICITY CLUB';
   document.getElementById('nextBanner').textContent = s.nextUp ? ('Next up · ' + s.nextUp) : 'Next up';
   document.getElementById('tick').textContent = s.ticker || 'Karaokee';
+  paintNow(s);
   paintScore(s);
-  if (s.song && (s.song.id !== songId || (s.song.youtubeId || '') !== stageYtId)) {
+  if (!s.song) {
+    songId = ''; lrc = [];
+    await syncStageYouTube(s);
+    return;
+  }
+  if (s.song.id !== songId || (s.song.youtubeId || '') !== stageYtId) {
     songId = s.song.id; lrc = [];
     if (s.song.lrc && String(s.song.lrc).startsWith('/')) { try { lrc = parseLrc(await (await fetch(s.song.lrc)).text()); } catch (e) {} }
+    else if (s.song.lrcText) lrc = parseLrc(s.song.lrcText);
     else if (s.song.youtubeId) {
       try {
         const ly = await (await fetch('/api/club/lyrics?q=' + encodeURIComponent((s.song.title || '') + ' ' + (s.song.artist || '')))).json();
@@ -23,7 +66,7 @@ sock.on('state', async s => {
       } catch (e) {}
     }
     await syncStageYouTube(s);
-  } else if (s.song && s.song.youtubeId) {
+  } else if (s.song.youtubeId) {
     try { if (stageYt) { if (stageYt.mute) stageYt.mute(); if (stageYt.playVideo) { if (s.playing) stageYt.playVideo(); else stageYt.pauseVideo(); } } } catch (e) {}
   }
 });
