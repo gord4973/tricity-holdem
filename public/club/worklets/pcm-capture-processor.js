@@ -1,11 +1,11 @@
 'use strict';
-// Downsample mic audio to 16 kHz mono and post ~50 ms Float32 chunks to the main thread.
+// Downsample mic audio to 16 kHz mono and post ~32 ms (512-sample) Float32 chunks.
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.ratio = sampleRate / 16000;
     this.acc = 0;
-    this.chunk = 800;
+    this.chunk = 512;
     this.buf = new Float32Array(this.chunk);
     this.n = 0;
     this.live = true;

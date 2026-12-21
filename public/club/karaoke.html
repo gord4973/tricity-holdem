@@ -75,9 +75,40 @@
           <div class=fader><span>Loudness</span><input id=loud type=range min=0 max=100 value=90><b id=loudV>90</b></div>
           <p class=banner>Guest song requests always wait for host approval.</p>
           <label>Songs per singer <input id=songLimit type=number min=1 max=8 value=2></label>
-          <div class=fader><span>Lyric offset</span><input id=offset type=range min=-1500 max=1500 value=0><b id=offV>0</b></div>
           <div style="display:flex;gap:6px;margin-top:8px"><input id=ticker maxlength=140 placeholder="Stage ticker"><button id=tickerGo type=button>Send</button></div>
           <button id=announce type=button style="margin-top:8px">Hold to announce</button>
+        </div>
+      </div>
+      <div class=syncPanel id=syncPanel>
+        <div class=syncHead>
+          <h3>SYNC &amp; LATENCY</h3>
+          <span class=pill id=latBadge>Singer delay: —</span>
+          <button type=button class=gold id=autoSyncBtn>Auto-Sync</button>
+        </div>
+        <p class=syncHint title="Increase (+ms) if the singer's voice sounds behind the beat on the Host.">Increase (+ms) if the singer's voice sounds behind the beat on the Host.</p>
+        <div class=syncRow>
+          <span>Singer Sync</span>
+          <input id=singerLead type=range min=-1000 max=1000 step=10 value=0 aria-label="Singer Sync">
+          <b id=singerLeadV>0 ms</b>
+        </div>
+        <div class=nudgeRow id=singerNudges>
+          <button type=button data-lead="-50">-50</button>
+          <button type=button data-lead="-10">-10</button>
+          <button type=button data-lead="0">Reset</button>
+          <button type=button data-lead="10">+10</button>
+          <button type=button data-lead="50">+50</button>
+        </div>
+        <div class=syncRow>
+          <span>Lyric Sync</span>
+          <input id=lyricOff type=range min=-2000 max=2000 step=25 value=0 aria-label="Lyric Sync">
+          <b id=lyricOffV>0 ms</b>
+        </div>
+        <div class=nudgeRow id=lyricNudges>
+          <button type=button data-lyric="-100">-100</button>
+          <button type=button data-lyric="-25">-25</button>
+          <button type=button data-lyric="0">Reset</button>
+          <button type=button data-lyric="25">+25</button>
+          <button type=button data-lyric="100">+100</button>
         </div>
       </div>
       <div class=transportDock id=transportDock>

@@ -41,6 +41,10 @@ function watch() { sock.emit('stage:watch', roomPin ? { pin: roomPin } : {}); }
 if (roomPin) paintJoin(roomPin);
 watch();
 sock.on('connect', watch);
+sock.on('karaoke:sync', m => {
+  if (!st) st = { settings: {} };
+  st.settings = { ...(st.settings || {}), ...(m || {}) };
+});
 sock.on('state', async s => {
   s._rx = Date.now(); s._base = s.playhead || 0;
   st = s;
@@ -104,7 +108,8 @@ function paintScore(s) {
 }
 setInterval(() => {
   if (!st) return;
-  const t = (st._base || 0) + (st.playing ? (Date.now() - st._rx) / 1000 : 0) + ((st.settings && st.settings.lyricsOffset) || 0) / 1000;
+  const lyricMs = (st.settings && (st.settings.lyricOffsetMs != null ? st.settings.lyricOffsetMs : st.settings.lyricsOffset)) || 0;
+  const t = (st._base || 0) + (st.playing ? (Date.now() - st._rx) / 1000 : 0) + lyricMs / 1000;
   const L = lineAt(lrc, t);
   document.getElementById('cur').textContent = L.cur ? L.cur.text : (st.song ? st.song.title : 'Welcome to the stage');
   document.getElementById('nxt').textContent = L.next ? L.next.text : '';
