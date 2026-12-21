@@ -21,22 +21,40 @@ function idFrom(s) {
   return m ? m[1] : null;
 }
 
+function wrapPlayer(player) {
+  if (!player) return null;
+  player.startSound = function () {
+    try { if (player.unMute) player.unMute(); } catch (e) {}
+    try { if (player.setVolume) player.setVolume(100); } catch (e) {}
+    try { if (player.playVideo) player.playVideo(); } catch (e) {}
+  };
+  return player;
+}
+
 async function mount(el, videoId, opts) {
   if (!el || !videoId) return null;
   el.classList.remove('hidden');
+  const muted = !!(opts && opts.muted);
   el.innerHTML = '<div class="ytFrame" id="' + (el.id || 'yt') + 'player"></div>';
   await loadApi();
   if (!(window.YT && YT.Player)) {
-    el.innerHTML = '<iframe class="ytFrame" src="https://www.youtube.com/embed/' + encodeURIComponent(videoId) + '?playsinline=1&rel=0" allow="autoplay; encrypted-media" allowfullscreen></iframe>';
-    return { iframe: true, playVideo() {}, pauseVideo() {}, seekTo() {} };
+    const muteQ = muted ? '&mute=1' : '';
+    el.innerHTML = '<iframe class="ytFrame" src="https://www.youtube.com/embed/' + encodeURIComponent(videoId) + '?playsinline=1&enablejsapi=1&rel=0' + muteQ + '" allow="autoplay; encrypted-media" allowfullscreen></iframe>';
+    return wrapPlayer({ iframe: true, playVideo() {}, pauseVideo() {}, seekTo() {}, unMute() {}, mute() {}, setVolume() {} });
   }
   return new Promise(resolve => {
     const player = new YT.Player(el.querySelector('.ytFrame'), {
       height: (opts && opts.height) || '220',
       width: '100%',
       videoId,
-      playerVars: { playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
-      events: { onReady: () => resolve(player) },
+      playerVars: { playsinline: 1, enablejsapi: 1, rel: 0, modestbranding: 1, controls: 1, origin: location.origin, mute: muted ? 1 : 0 },
+      events: {
+        onReady: () => {
+          try { if (muted) player.mute(); else { player.unMute(); player.setVolume(100); } } catch (e) {}
+          resolve(wrapPlayer(player));
+        },
+        onAutoplayBlocked: () => { if (opts && typeof opts.onAutoplayBlocked === 'function') opts.onAutoplayBlocked(); },
+      },
     });
   });
 }

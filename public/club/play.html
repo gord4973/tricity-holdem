@@ -32,7 +32,8 @@
       <div id=now style="font:900 26px 'Playfair Display',serif;color:#fff3c4">Waiting for the host</div>
       <div id=guestYt class="hidden" style="margin-top:8px"></div>
       <div class=lyrics id=lyrics style="margin-top:8px"><div class=cur></div><div class=next></div></div>
-      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id=listen type=checkbox style="width:auto"> Listen remotely (in the room, leave this off to avoid feedback)</label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id=listen type=checkbox style="width:auto" checked> Hear other singers (turn off in the room if the phone feeds back)</label>
+      <div class=banner id=liveBadge>Singer audio: idle</div>
       <div class=fader><span>Lyric sync</span><input id=lat type=range min=-800 max=800 value=0><b id=latV>0</b></div>
       <div id=rtc class=banner>In-room lyrics are synced. Live cloud audio turns on when the host configures Cloudflare Realtime.</div>
     </div>
@@ -58,5 +59,6 @@
 <script src=/club/lrc.js></script>
 <script src=/club/song-browser.js></script>
 <script src=/club/youtube-embed.js></script>
+<script src=/club/live-audio.js></script>
 <script src=/club/play.js></script>
 </body></html>

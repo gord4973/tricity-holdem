@@ -24,7 +24,7 @@ sock.on('state', async s => {
     }
     await syncStageYouTube(s);
   } else if (s.song && s.song.youtubeId) {
-    try { if (stageYt && stageYt.playVideo) { if (s.playing) stageYt.playVideo(); else stageYt.pauseVideo(); } } catch (e) {}
+    try { if (stageYt) { if (stageYt.mute) stageYt.mute(); if (stageYt.playVideo) { if (s.playing) stageYt.playVideo(); else stageYt.pauseVideo(); } } } catch (e) {}
   }
 });
 async function syncStageYouTube(s) {
@@ -39,7 +39,7 @@ async function syncStageYouTube(s) {
   box.classList.remove('hidden');
   if (stageYtId !== id) {
     stageYtId = id;
-    stageYt = await KaraokeeYT.mount(box, id, { height: 360 });
+    stageYt = await KaraokeeYT.mount(box, id, { height: 360, muted: true });
   }
 }
 function paintScore(s) {

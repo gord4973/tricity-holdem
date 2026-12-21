@@ -9,10 +9,35 @@ let token = localStorage.getItem('karaokeeToken') || '';
 let st = null, me = null, catalog = [], lrc = [], offset = 0;
 let micStream = null, micStatus = 'off', micCtx = null, micAnalyser = null, micLevel = 0, lastMicReport = 0;
 let guestBrowser = null, guestYt = null, guestYtId = '';
+let live = null;
 
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
+function unlockGuestAudio() {
+  try {
+    if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (micCtx.state === 'suspended') micCtx.resume();
+  } catch (e) {}
+  if (live) live.unlock();
+}
+function ensureLive() {
+  if (live) return live;
+  live = new KaraokeeLive({
+    sock, role: 'guest',
+    getId: () => me,
+    getState: () => st,
+    listenRemote: !$('listen') || $('listen').checked,
+    onStatus: s => { if ($('liveBadge')) $('liveBadge').textContent = s === 'webrtc' ? 'Singer audio: live WebRTC' : s === 'relay' ? 'Singer audio: live relay' : s === 'connecting' ? 'Singer audio: connecting' : 'Singer audio: waiting'; },
+  });
+  return live;
+}
+function paintLiveBadge() {
+  if (!$('rtc')) return;
+  const s = (live && live.status) || 'idle';
+  $('rtc').textContent = s === 'webrtc' ? 'Live singer audio is connected over WebRTC.' : s === 'relay' ? 'Live singer audio is using the in-room WebSocket relay.' : s === 'connecting' ? 'Connecting live singer audio…' : 'Live singer audio uses WebRTC, with a WebSocket relay if the phone and host cannot pair directly.';
+}
 
 async function join() {
+  unlockGuestAudio();
   const pin = $('pin').value.replace(/\D/g, '').slice(0, 4);
   const name = $('name').value.trim();
   const r = await emit('guest:join', { pin, name, token });
@@ -24,6 +49,7 @@ async function join() {
   token = r.token; me = r.id; localStorage.setItem('karaokeeToken', token); localStorage.setItem('karaokeePin', pin); localStorage.setItem('karaokeeName', r.name);
   st = r.state; $('join').classList.add('hidden'); $('room').classList.remove('hidden');
   $('status').textContent = 'PIN ' + pin;
+  ensureLive(); live.hello();
   paintMic();
   if (st.song) await loadLyrics(st.song);
   render();
@@ -32,14 +58,15 @@ async function rejoin() {
   const pin = localStorage.getItem('karaokeePin') || $('pin').value;
   if (!token || !pin) return;
   const r = await emit('guest:join', { pin, token, name: localStorage.getItem('karaokeeName') || '' });
-  if (!r.error) { st = r.state; me = r.id; $('join').classList.add('hidden'); $('room').classList.remove('hidden'); paintMic(); render(); }
+  if (!r.error) { st = r.state; me = r.id; $('join').classList.add('hidden'); $('room').classList.remove('hidden'); ensureLive(); live.hello(); paintMic(); render(); }
 }
 
 function render() {
   if (!st) return;
   const song = st.song;
   $('now').textContent = st.now ? (st.now.name + ' · ' + st.now.song.title) : (song ? song.title : 'Waiting for the host');
-  $('rtc').textContent = st.webrtc ? 'Cloudflare Realtime is configured. In-room guests stay on lyrics unless the host opens singalong.' : 'In-room synced lyrics + local audio. Live cloud audio badge: fallback until CLOUDFLARE_APP_ID and CLOUDFLARE_APP_TOKEN are set.';
+  paintLiveBadge();
+  if (live) { live.setListenRemote(!$('listen') || $('listen').checked); live.syncFromState(st); }
   const mine = (st.queue || []).filter(q => q.guestId === me && !['done', 'skipped'].includes(q.status));
   $('mine').innerHTML = mine.length ? mine.map(q => {
     const title = esc(q.song && q.song.title || 'song');
@@ -90,12 +117,15 @@ async function syncGuestYouTube() {
   box.classList.remove('hidden');
   if (guestYtId !== id) {
     guestYtId = id;
-    guestYt = await KaraokeeYT.mount(box, id, { height: 200 });
+    guestYt = await KaraokeeYT.mount(box, id, { height: 200, muted: true });
   }
   try {
-    if (guestYt && guestYt.playVideo) {
-      if (st.playing) guestYt.playVideo();
-      else guestYt.pauseVideo();
+    if (guestYt) {
+      if (guestYt.mute) guestYt.mute();
+      if (guestYt.playVideo) {
+        if (st.playing) guestYt.playVideo();
+        else guestYt.pauseVideo();
+      }
     }
   } catch (e) {}
 }
@@ -140,9 +170,19 @@ function startMeter() {
   try {
     if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (micCtx.state === 'suspended') micCtx.resume();
+    if (micCtx._meterSrc) try { micCtx._meterSrc.disconnect(); } catch (e) {}
     const src = micCtx.createMediaStreamSource(micStream);
+    micCtx._meterSrc = src;
     micAnalyser = micCtx.createAnalyser(); micAnalyser.fftSize = 512;
     src.connect(micAnalyser);
+    // Keep a muted HTML audio sink so Safari/WebKit keeps the local MediaStream alive.
+    if (!micCtx._sink) {
+      const a = document.createElement('audio');
+      a.muted = true; a.autoplay = true; a.setAttribute('playsinline', '');
+      a.style.display = 'none'; document.body.appendChild(a); micCtx._sink = a;
+    }
+    micCtx._sink.srcObject = micStream;
+    const p = micCtx._sink.play(); if (p && p.catch) p.catch(() => {});
   } catch (e) {}
 }
 function readMicLevel() {
@@ -162,9 +202,10 @@ async function requestMic() {
     return;
   }
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: window.KaraokeeMicConstraints || { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
     micStream.getAudioTracks().forEach(t => { t.enabled = true; });
-    micStatus = 'on'; startMeter(); paintMic(); reportMic();
+    micStatus = 'on'; startMeter(); paintMic(); await reportMic();
+    ensureLive(); await live.setLocalStream(micStream);
   } catch (e) {
     micStatus = (e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError')) ? 'denied' : 'needed';
     paintMic(); reportMic();
@@ -174,21 +215,29 @@ async function toggleMic() {
   if (micStatus === 'on') {
     if (micStream) micStream.getAudioTracks().forEach(t => { t.enabled = false; });
     micStatus = 'muted'; stopMeter(); paintMic(); reportMic();
+    if (live) live.syncPublish();
     return;
   }
   if (micStream && micStatus === 'muted') {
     micStream.getAudioTracks().forEach(t => { t.enabled = true; });
     micStatus = 'on'; if (micCtx && micCtx.state === 'suspended') micCtx.resume(); paintMic(); reportMic();
+    if (live) live.setLocalStream(micStream);
     return;
   }
   await requestMic();
 }
 
 $('joinGo').onclick = join;
-$('micBtn').onclick = toggleMic;
+$('micBtn').onclick = () => { unlockGuestAudio(); toggleMic(); };
+['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockGuestAudio, { passive: true }));
 $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\D/g, '').slice(0, 4); });
 $('lat').oninput = () => { offset = +$('lat').value; $('latV').textContent = offset; };
-$('listen').onchange = () => { $('rtc').textContent = $('listen').checked ? 'Remote listen is on. Keep the phone away from the host speakers.' : 'Speaker muted for in-room lyrics.'; };
+$('listen').onchange = () => {
+  unlockGuestAudio();
+  if (live) live.setListenRemote($('listen').checked);
+  paintLiveBadge();
+  syncGuestYouTube();
+};
 $('guestStars').onclick = async e => {
   const b = e.target.closest('[data-star]'); if (!b) return;
   const r = await emit('guest:vote', { stars: +b.dataset.star });
@@ -207,6 +256,7 @@ sock.on('state', async s => {
   st = s; st._rx = Date.now(); st._base = s.playhead || 0;
   if (s.song && (s.song.id !== prevId || s.song.youtubeId !== prevYt)) await loadLyrics(s.song);
   if (!$('room').classList.contains('hidden')) render();
+  if (live) live.syncFromState(st);
 });
 sock.on('kicked', m => { $('join').classList.remove('hidden'); $('room').classList.add('hidden'); $('joinErr').textContent = (m && m.msg) || 'Removed'; });
 sock.on('readmitted', () => rejoin());
@@ -230,4 +280,12 @@ fetch('/api/club/catalog').then(r => r.json()).then(j => {
 });
 if (localStorage.getItem('karaokeeName')) $('name').value = localStorage.getItem('karaokeeName');
 if (pathPin || token) rejoin();
+window.KaraokeeGuest = {
+  state: () => st,
+  me: () => me,
+  live: () => live,
+  micStatus: () => micStatus,
+  remoteLevel: () => live ? live.remoteLevel() : 0,
+  unlock: unlockGuestAudio,
+};
 })();
