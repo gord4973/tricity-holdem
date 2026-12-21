@@ -40,7 +40,7 @@ export async function resolveYoutubeVideoId(songId: string, query: string) {
   const saved = savedYoutubeVideoId(songId)
   if (saved) return saved
   try {
-    const response = await fetch(`/api/club/youtube-search?original=1&q=${encodeURIComponent(query)}`)
+    const response = await fetch(`/api/club/youtube-search?q=${encodeURIComponent(query)}&original=1`)
     if (!response.ok) return ''
     const data = await response.json() as unknown
     const found = videoIdFromSearch(data)
@@ -58,18 +58,31 @@ function videoKey(songId: string) {
 function videoIdFromSearch(data: unknown) {
   if (!data || typeof data !== 'object') return ''
   const row = data as Record<string, unknown>
-  const direct = [row.videoId, row.video_id, row.id].map((value) => String(value || ''))
-  for (const value of direct) if (VIDEO_ID.test(value)) return value
-  // TriCity Club's /api/club/youtube-search answers { ok, best, results: [{ id, embeddable }] }.
-  const best = String(row.best || '')
-  if (VIDEO_ID.test(best)) return best
-  const items = Array.isArray(row.items) ? row.items : Array.isArray(row.results) ? row.results : []
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue
-    const entry = item as Record<string, unknown>
-    const nested = entry.id && typeof entry.id === 'object' ? (entry.id as Record<string, unknown>).videoId : entry.id
-    const id = String(nested || entry.videoId || '')
-    if (VIDEO_ID.test(id)) return id
+  const best = videoIdFromUnknown(row.best)
+  if (best) return best
+  const direct = videoIdFromUnknown(row)
+  if (direct) return direct
+  for (const list of [row.results, row.items]) {
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      const id = videoIdFromUnknown(item)
+      if (id) return id
+    }
+  }
+  return ''
+}
+
+function videoIdFromUnknown(value: unknown) {
+  if (typeof value === 'string') return VIDEO_ID.test(value) ? value : ''
+  if (!value || typeof value !== 'object') return ''
+  const row = value as Record<string, unknown>
+  for (const key of ['videoId', 'video_id', 'id']) {
+    const nested = row[key]
+    if (typeof nested === 'string' && VIDEO_ID.test(nested)) return nested
+    if (nested && typeof nested === 'object') {
+      const id = String((nested as Record<string, unknown>).videoId || '')
+      if (VIDEO_ID.test(id)) return id
+    }
   }
   return ''
 }

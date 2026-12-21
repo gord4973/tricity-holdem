@@ -37,7 +37,7 @@ export const SECTION_INTROS: Record<string, string> = {
   channel: 'Trim, EQ, filter, and the channel fader shape one deck before it reaches the crossfader and the master.',
   crossfader: 'The crossfader is the blend. Auto Mix can perform a timed version of that blend while you listen and learn the shape.',
   fx: 'Effects are seasoning. Use a little, then turn them off.',
-  library: 'The library holds demo songs, files from this device, OneDrive, Google Drive Music for DJ, the 5,528 YouTube Songs catalog, and saved playlists. A linked local file uses the full deck. A YouTube Stream uses the official player for play, cue, loop, speed, and crossfade.',
+  library: 'The library holds demo songs, files from this device, OneDrive, Google Drive Music for DJ, the 14,093 YouTube Songs catalog, and saved playlists. A linked local file uses the full deck. A YouTube Stream uses the official player for play, cue, loop, speed, and crossfade.',
   routing: 'Routing decides what the speakers and headphones hear. Record saves the master mix on this device.',
   shortcuts: 'A desktop keyboard and mouse wheel can run the same controls as touch. Hotkeys stay out of the way while you type in a search box.',
   'video-tutorials': 'Watch every feature in order. Each clip is the real DeckCraft Pro console, with a ring showing where to tap and a caption for the move.',

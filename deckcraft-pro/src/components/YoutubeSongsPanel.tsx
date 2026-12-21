@@ -100,7 +100,7 @@ export function YoutubeSongsPanel({
         <button type="button" data-testid="youtube-sort-dir" onClick={() => setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))}>
           {sortDir === 'asc' ? 'Asc' : 'Desc'}
         </button>
-        <p data-testid="youtube-count">{songs.length ? `${rows.length} of ${songs.length} songs` : 'Loading 5,528 songs…'}</p>
+        <p data-testid="youtube-count">{songs.length ? `${rows.length.toLocaleString()} of ${songs.length.toLocaleString()} songs` : 'Loading songs…'}</p>
       </div>
       <div className="source-chips" role="group" aria-label="YouTube song filters">
         <button type="button" className={chip === 'all' && decade === 'all' && genre === 'all' && bpm === 'all' ? 'on' : ''} data-testid="youtube-filter-all" onClick={() => { setChip('all'); setDecade('all'); setGenre('all'); setBpm('all') }}>All</button>

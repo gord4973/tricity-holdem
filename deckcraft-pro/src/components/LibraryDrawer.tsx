@@ -7,7 +7,7 @@ import { useCatalogRevision, useEngineRevision } from '../hooks'
 import { catalog, engine } from '../studio'
 import { libraryPlaylistTrack, addPlaylistTrack, createPlaylist, readPlaylists } from '../lib/playlists'
 import type { PlaylistTrack } from '../lib/playlists'
-import type { YoutubeSong } from '../lib/youtubeCatalog'
+import { loadYoutubeCatalog, type YoutubeSong } from '../lib/youtubeCatalog'
 import { GoogleDrivePanel } from './GoogleDrivePanel'
 import { OneDrivePanel } from './OneDrivePanel'
 import { PlaylistsPanel } from './PlaylistsPanel'
@@ -58,6 +58,7 @@ export function LibraryDrawer({
   const [tab, setTab] = useState<'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'>('onedrive')
   const [playlistTrack, setPlaylistTrack] = useState<TrackRecord | null>(null)
   const [sourceFilter, setSourceFilter] = useState<'all' | 'demos' | 'onedrive' | 'gdrive'>('all')
+  const [youtubeCount, setYoutubeCount] = useState(0)
 
   useEffect(() => {
     if (open && loadTarget) setTab('library')
@@ -66,6 +67,11 @@ export function LibraryDrawer({
   useEffect(() => {
     if (open && startTab && !loadTarget) setTab(startTab)
   }, [open, startTab, loadTarget])
+
+  useEffect(() => {
+    if (!open) return
+    void loadYoutubeCatalog().then((songs) => setYoutubeCount(songs.length)).catch(() => setYoutubeCount(0))
+  }, [open])
 
   const reference = engine.decks[engine.masterDeck].loaded
     ? engine.decks[engine.masterDeck]
@@ -165,7 +171,7 @@ export function LibraryDrawer({
           <button type="button" role="tab" aria-selected={tab === 'library'} className={tab === 'library' ? 'on' : ''} data-testid="library-tab" onClick={() => setTab('library')}>Library</button>
           <button type="button" role="tab" aria-selected={tab === 'onedrive'} className={tab === 'onedrive' ? 'on' : ''} data-testid="onedrive-tab" data-help="onedrive" onClick={() => setTab('onedrive')}>OneDrive Music</button>
           <button type="button" role="tab" aria-selected={tab === 'gdrive'} className={tab === 'gdrive' ? 'on' : ''} data-testid="gdrive-tab" data-help="gdrive" onClick={() => setTab('gdrive')}>Google Drive — Music for DJ</button>
-          <button type="button" role="tab" aria-selected={tab === 'youtube'} className={tab === 'youtube' ? 'on' : ''} data-testid="youtube-tab" data-help="youtube-songs" onClick={() => setTab('youtube')}>YouTube Songs (5,528)</button>
+          <button type="button" role="tab" aria-selected={tab === 'youtube'} className={tab === 'youtube' ? 'on' : ''} data-testid="youtube-tab" data-help="youtube-songs" onClick={() => setTab('youtube')}>YouTube Songs{youtubeCount ? ` (${youtubeCount.toLocaleString()})` : ''}</button>
           <button type="button" role="tab" aria-selected={tab === 'playlists'} className={tab === 'playlists' ? 'on' : ''} data-testid="playlists-tab" data-help="playlists" onClick={() => setTab('playlists')}>Playlists</button>
         </div>
         {tab === 'onedrive' ? (
