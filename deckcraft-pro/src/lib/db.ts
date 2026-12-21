@@ -44,7 +44,7 @@ export type SampleRecord = {
 }
 
 const DB_NAME = 'deckcraft-pro'
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -56,6 +56,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('recordings')) db.createObjectStore('recordings', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('samples')) db.createObjectStore('samples', { keyPath: 'slot' })
       if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('youtubeLinks')) db.createObjectStore('youtubeLinks', { keyPath: 'songId' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -146,6 +147,30 @@ export async function dbPutSample(sample: SampleRecord) {
 }
 
 export type HandleRecord = { id: string; handle: FileSystemDirectoryHandle; name: string }
+export type YoutubeLinkRecord = { songId: string; name: string; blob: Blob; addedAt: number }
+
+export async function dbGetYoutubeLink(songId: string): Promise<YoutubeLinkRecord | null> {
+  const db = await openDb()
+  if (!db.objectStoreNames.contains('youtubeLinks')) return null
+  const tx = db.transaction('youtubeLinks', 'readonly')
+  const row = await requestToPromise(tx.objectStore('youtubeLinks').get(songId))
+  return (row as YoutubeLinkRecord | undefined) || null
+}
+
+export async function dbPutYoutubeLink(record: YoutubeLinkRecord) {
+  const db = await openDb()
+  const tx = db.transaction('youtubeLinks', 'readwrite')
+  tx.objectStore('youtubeLinks').put(record)
+  await txDone(tx)
+}
+
+export async function dbYoutubeLinkIds(): Promise<string[]> {
+  const db = await openDb()
+  if (!db.objectStoreNames.contains('youtubeLinks')) return []
+  const tx = db.transaction('youtubeLinks', 'readonly')
+  const keys = await requestToPromise(tx.objectStore('youtubeLinks').getAllKeys())
+  return keys.map((key) => String(key))
+}
 
 export async function dbGetHandle(id: string): Promise<HandleRecord | null> {
   const db = await openDb()

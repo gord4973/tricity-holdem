@@ -34,6 +34,21 @@ function pickBestKaraoke(results) {
   return scored[0] ? scored[0].r : null;
 }
 
+function pickBestOriginal(results) {
+  const list = results || [];
+  const scored = list.map((r, i) => {
+    const t = String(r.title || '').toLowerCase();
+    let score = 20 - i;
+    if (/\bkaraoke\b|instrumental|backing track|in the style of|made famous/.test(t)) score -= 25;
+    if (/\b(cover|remix|live|nightcore|sped up|slowed|8d|lyrics)\b/.test(t)) score -= 6;
+    if (/official (audio|video|music video)|\baudio\b|\bvevo\b|topic/.test(t)) score += 8;
+    if (/\b(topic)\b/.test(String(r.channel || '').toLowerCase())) score += 4;
+    if (r.embeddable === false) score -= 30;
+    return { r, score };
+  }).sort((a, b) => b.score - a.score);
+  return scored[0] ? scored[0].r : null;
+}
+
 async function markEmbeddable(results) {
   const out = [];
   for (const r of results || []) {
@@ -49,10 +64,10 @@ async function markEmbeddable(results) {
   return out;
 }
 
-async function withBest(payload) {
+async function withBest(payload, original) {
   const results = await markEmbeddable(payload.results);
   const embeddable = results.filter(r => r.embeddable !== false);
-  const best = pickBestKaraoke(embeddable.length ? embeddable : results);
+  const best = (original ? pickBestOriginal : pickBestKaraoke)(embeddable.length ? embeddable : results);
   return { ...payload, results, best: best ? best.id : null, bestTitle: best ? best.title : null };
 }
 
@@ -122,14 +137,16 @@ async function youtubeHtmlSearch(query) {
   return results.slice(0, 8);
 }
 
-async function youtubeSearch(q) {
+async function youtubeSearch(q, opts) {
+  const original = !!(opts && opts.original);
   const key = process.env.YOUTUBE_API_KEY;
   const query = String(q || '').trim().slice(0, 160);
   if (!query) return { ok: 0, error: 'Enter a song or artist' };
   const id = youtubeId(query);
   if (id) return await withBest({ ok: 1, fallback: !key, cached: false, q: query, results: [{ id, title: 'YouTube video ' + id, channel: 'Direct link', url: 'https://www.youtube.com/watch?v=' + id, stems: false }] });
-  const searchQ = /karaoke|lyric/i.test(query) ? query : (query + ' karaoke');
-  const cacheKey = (key ? 'api:' : 'html:') + searchQ.toLowerCase();
+  // original: DeckCraft Pro DJ booth (/host/dj) wants the original recording, not a karaoke cut.
+  const searchQ = original || /karaoke|lyric/i.test(query) ? query : (query + ' karaoke');
+  const cacheKey = (original ? 'orig:' : '') + (key ? 'api:' : 'html:') + searchQ.toLowerCase();
   const cached = ytCacheGet(cacheKey);
   if (cached) return { ...cached, cached: true };
   try {
@@ -142,7 +159,7 @@ async function youtubeSearch(q) {
       results = await youtubeHtmlSearch(searchQ);
       fallback = true;
     }
-    const payload = await withBest({ ok: 1, fallback, cached: false, q: query, results, hint: fallback ? 'Resolved from YouTube search without an API key. Paste another karaoke link if this cut is wrong.' : undefined });
+    const payload = await withBest({ ok: 1, fallback, cached: false, q: query, results, hint: fallback ? 'Resolved from YouTube search without an API key. Paste another karaoke link if this cut is wrong.' : undefined }, original);
     ytCacheSet(cacheKey, payload);
     return payload;
   } catch (e) {

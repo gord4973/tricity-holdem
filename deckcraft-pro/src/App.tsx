@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeckId } from './audio/types'
-import { emptyCues } from './audio/types'
 import { recordingName } from './audio/engine'
 import { audioBufferToWav } from './audio/wav'
 import { CenterMixer } from './components/CenterMixer'
@@ -14,12 +13,18 @@ import { RoutingModal } from './components/RoutingModal'
 import { bindHotkeys } from './hotkeys'
 import { useEngineRevision } from './hooks'
 import type { TrackRecord } from './lib/db'
+import { dbGetYoutubeLink } from './lib/db'
 import { MANUAL_SECTIONS } from './data/manualPages'
 import { completeGraphRedirect } from './lib/onedrive'
 import { catalog, engine } from './studio'
+import type { PlaylistTrack } from './lib/playlists'
+import { loadYoutubeCatalog, type YoutubeSong } from './lib/youtubeCatalog'
+import { resolveYoutubeVideoId } from './lib/youtubeIds'
+import { emptyCues } from './audio/types'
 
 type Skill = 'guided' | 'pro'
 type Panel = 'library' | 'routing' | 'recorder' | null
+type LibraryTab = 'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'
 
 export function App() {
   useEngineRevision()
@@ -37,6 +42,8 @@ export function App() {
   const [hotkeysOn, setHotkeysOn] = useState(() => localStorage.getItem('deckcraft-hotkeys') !== 'off')
   const [selected, setSelected] = useState<DeckId>('A')
   const [libraryTarget, setLibraryTarget] = useState<DeckId | null>(null)
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('onedrive')
+  const [youtubePending, setYoutubePending] = useState<Record<DeckId, YoutubeSong | null>>({ A: null, B: null })
   const hotkeysRef = useRef(hotkeysOn)
   hotkeysRef.current = hotkeysOn
   const [quantize, setQuantize] = useState(true)
@@ -190,7 +197,87 @@ export function App() {
     if (engine.decks[deck].loaded) return
     setSelected(deck)
     setLibraryTarget(deck)
+    setLibraryTab('library')
     setPanel('library')
+  }
+
+  async function loadYoutubeSong(song: YoutubeSong, deck: DeckId, videoId = '') {
+    if (!engine.ctx) {
+      engine.flash('Power on the console before loading tracks.')
+      return
+    }
+    try {
+      engine.flash(`Loading ${song.title}…`)
+      const linked = await dbGetYoutubeLink(song.id)
+      if (linked) {
+        const buffer = await engine.ctx.decodeAudioData(await linked.blob.arrayBuffer())
+        engine.loadToDeck(deck, buffer, {
+          trackId: `yt-${song.id}`,
+          title: song.title,
+          artist: song.artist,
+          album: song.genre || 'YouTube Songs',
+          bpm: song.bpm || 120,
+          key: song.key || '—',
+          gridOffset: 0,
+          hue: 28,
+          cues: emptyCues(),
+          mainCue: 0,
+          waveform: null,
+        })
+        setYoutubePending((current) => ({ ...current, [deck]: null }))
+        setSelected(deck)
+        engine.flash(`${song.title} is on Deck ${deck} from the linked file.`)
+        return
+      }
+      const resolved = videoId || await resolveYoutubeVideoId(song.id, song.youtubeQuery)
+      if (!resolved) {
+        setYoutubePending((current) => ({ ...current, [deck]: song }))
+        setSelected(deck)
+        setPanel(null)
+        engine.flash(`Paste a YouTube URL for ${song.title} on Deck ${deck}.`)
+        return
+      }
+      engine.loadYoutubeDeck(deck, {
+        trackId: `yt-${song.id}`,
+        title: song.title,
+        artist: song.artist,
+        album: 'YouTube Stream',
+        bpm: song.bpm || 120,
+        key: song.key || '—',
+        gridOffset: 0,
+        hue: 28,
+        cues: emptyCues(),
+        mainCue: 0,
+        waveform: null,
+        videoId: resolved,
+        youtubeSongId: song.id,
+        duration: song.durationSec || 0,
+      })
+      setYoutubePending((current) => ({ ...current, [deck]: null }))
+      setSelected(deck)
+      engine.flash(`${song.title} is on Deck ${deck} as a YouTube Stream.`)
+    } catch (error) {
+      engine.flash(error instanceof Error ? error.message : 'Could not load that YouTube song.')
+    }
+  }
+
+  async function loadPlaylistTrack(track: PlaylistTrack, deck: DeckId) {
+    if (track.kind === 'track') {
+      const found = catalog.tracks.find((item) => item.id === track.refId)
+      if (!found) {
+        engine.flash('That playlist song is not in this library.')
+        return
+      }
+      await loadTrack(found, deck)
+      return
+    }
+    const songs = await loadYoutubeCatalog()
+    const song = songs.find((item) => item.id === track.refId)
+    if (!song) {
+      engine.flash('That YouTube song is not in the catalog.')
+      return
+    }
+    await loadYoutubeSong(song, deck)
   }
 
   async function onFiles(files: File[]) {
@@ -237,9 +324,12 @@ export function App() {
           <button type="button" className={hotkeysOn ? 'on' : ''} data-testid="hotkeys" data-help="keys-toggle" title="Keyboard hotkeys" onClick={toggleHotkeys}>
             Keys
           </button>
-          <button type="button" title="Library (F)" data-testid="library" data-help="library" onClick={() => { setLibraryTarget(null); setPanel('library') }}>
+          <button type="button" title="Library (F)" data-testid="library" data-help="library" onClick={() => { setLibraryTarget(null); setLibraryTab('onedrive'); setPanel('library') }}>
             <span>Library</span>
             <kbd className="hotkey">F</kbd>
+          </button>
+          <button type="button" title="YouTube Songs" data-testid="youtube-songs" data-help="youtube-songs" onClick={() => { setLibraryTarget(null); setLibraryTab('youtube'); setPanel('library') }}>
+            <span>YouTube Songs</span>
           </button>
           <button type="button" data-testid="routing" data-help="routing" onClick={() => setPanel('routing')}>Routing</button>
           <button type="button" title="Record (R)" data-testid="record" data-help="record" onClick={() => setPanel('recorder')}>
@@ -279,6 +369,8 @@ export function App() {
           onRenameSample={(index, name) => void renameSample(index, name)}
           onToggleSampleLoop={(index) => void toggleSampleLoop(index)}
           onOpenLibrary={openLibraryForDeck}
+          youtubePending={youtubePending.A}
+          onYoutubePendingLoad={(song, videoId) => void loadYoutubeSong(song, 'A', videoId)}
         />
         <CenterMixer guided={skill === 'guided'} onOpenLibrary={openLibraryForDeck} />
         <DeckColumn
@@ -293,6 +385,8 @@ export function App() {
           onRenameSample={(index, name) => void renameSample(index, name)}
           onToggleSampleLoop={(index) => void toggleSampleLoop(index)}
           onOpenLibrary={openLibraryForDeck}
+          youtubePending={youtubePending.B}
+          onYoutubePendingLoad={(song, videoId) => void loadYoutubeSong(song, 'B', videoId)}
         />
       </main>
 
@@ -304,7 +398,10 @@ export function App() {
           setPanel(null)
           setLibraryTarget(null)
         }}
+        startTab={libraryTab}
         onLoad={(track, deck) => void loadTrack(track, deck)}
+        onLoadYoutube={(song, deck) => void loadYoutubeSong(song, deck)}
+        onLoadPlaylistTrack={(track, deck) => void loadPlaylistTrack(track, deck)}
       />
       <RoutingModal open={panel === 'routing'} onClose={() => setPanel(null)} />
       <RecorderDrawer open={panel === 'recorder'} onClose={() => setPanel(null)} />

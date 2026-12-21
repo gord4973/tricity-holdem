@@ -605,7 +605,7 @@ module.exports = function attach({ app, io, pwOk }) {
   });
   app.get('/club/cache/:hash/:file', (q, r) => { const p = Library.cacheFile(q.params.hash, q.params.file); if (!p) return r.status(404).end(); r.sendFile(p); });
   app.get('/api/club/youtube', async (q, r) => { try { r.json(await Library.youtubeSearch(q.query.q)); } catch (e) { r.json({ ok: 0, error: e.message }); } });
-  app.get('/api/club/youtube-search', async (q, r) => { try { r.json(await Library.youtubeSearch(q.query.q)); } catch (e) { r.json({ ok: 0, error: e.message, results: [] }); } });
+  app.get('/api/club/youtube-search', async (q, r) => { try { r.json(await Library.youtubeSearch(q.query.q, { original: /^(1|true|original)$/i.test(String(q.query.original || '')) })); } catch (e) { r.json({ ok: 0, error: e.message, results: [] }); } });
   app.get('/api/club/drive-status', async (q, r) => {
     await ready;
     r.set('Cache-Control', 'no-store');
