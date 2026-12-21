@@ -20,10 +20,11 @@ import { catalog, engine } from './studio'
 import type { PlaylistTrack } from './lib/playlists'
 import { loadYoutubeCatalog, type YoutubeSong } from './lib/youtubeCatalog'
 import { resolveYoutubeVideoId } from './lib/youtubeIds'
+import { SettingsSheet } from './components/SettingsSheet'
 import { emptyCues } from './audio/types'
 
 type Skill = 'guided' | 'pro'
-type Panel = 'library' | 'routing' | 'recorder' | null
+type Panel = 'library' | 'routing' | 'recorder' | 'settings' | null
 type LibraryTab = 'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'
 
 export function App() {
@@ -169,6 +170,7 @@ export function App() {
       engine.flash('Power on the console before loading tracks.')
       return
     }
+    if (!engine.allowLoad(deck)) return
     try {
       engine.flash(`Loading ${track.title}…`)
       const buffer = await catalog.materialize(engine.ctx, track)
@@ -206,6 +208,7 @@ export function App() {
       engine.flash('Power on the console before loading tracks.')
       return
     }
+    if (!engine.allowLoad(deck)) return
     try {
       engine.flash(`Loading ${song.title}…`)
       const linked = await dbGetYoutubeLink(song.id)
@@ -331,6 +334,7 @@ export function App() {
           <button type="button" title="YouTube Songs" data-testid="youtube-songs" data-help="youtube-songs" onClick={() => { setLibraryTarget(null); setLibraryTab('youtube'); setPanel('library') }}>
             <span>YouTube Songs</span>
           </button>
+          <button type="button" data-testid="settings" data-help="settings" onClick={() => setPanel('settings')}>Settings</button>
           <button type="button" data-testid="routing" data-help="routing" onClick={() => setPanel('routing')}>Routing</button>
           <button type="button" title="Record (R)" data-testid="record" data-help="record" onClick={() => setPanel('recorder')}>
             <span>Record</span>
@@ -403,6 +407,7 @@ export function App() {
         onLoadYoutube={(song, deck) => void loadYoutubeSong(song, deck)}
         onLoadPlaylistTrack={(track, deck) => void loadPlaylistTrack(track, deck)}
       />
+      <SettingsSheet open={panel === 'settings'} onClose={() => setPanel(null)} />
       <RoutingModal open={panel === 'routing'} onClose={() => setPanel(null)} />
       <RecorderDrawer open={panel === 'recorder'} onClose={() => setPanel(null)} />
       {quick ? (

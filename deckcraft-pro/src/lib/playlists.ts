@@ -21,6 +21,7 @@ export type SavedPlaylist = {
 export type PlaylistSort = 'custom' | 'title' | 'artist' | 'bpm' | 'year' | 'genre'
 
 const KEY = 'deckcraft-playlists'
+const BANK_KEY = 'deckcraft-playlist-bank'
 const listeners = new Set<() => void>()
 let revision = 0
 
@@ -42,6 +43,25 @@ export function readPlaylists(): SavedPlaylist[] {
   } catch {
     return []
   }
+}
+
+export function readPlaylistBank(): string[] {
+  try {
+    const raw = localStorage.getItem(BANK_KEY)
+    const data = raw ? JSON.parse(raw) as unknown : []
+    return Array.isArray(data) ? data.map((item) => String(item)).filter(Boolean).slice(0, 6) : []
+  } catch {
+    return []
+  }
+}
+
+export function togglePlaylistBank(id: string) {
+  const bank = readPlaylistBank()
+  const next = bank.includes(id) ? bank.filter((item) => item !== id) : [...bank, id].slice(-6)
+  localStorage.setItem(BANK_KEY, JSON.stringify(next))
+  revision++
+  for (const listener of listeners) listener()
+  return next
 }
 
 export function createPlaylist(name: string) {
@@ -80,6 +100,8 @@ export function duplicatePlaylist(id: string) {
 
 export function deletePlaylist(id: string) {
   writePlaylists(readPlaylists().filter((playlist) => playlist.id !== id))
+  const bank = readPlaylistBank().filter((item) => item !== id)
+  localStorage.setItem(BANK_KEY, JSON.stringify(bank))
 }
 
 export function addPlaylistTrack(playlistId: string, track: PlaylistTrack) {

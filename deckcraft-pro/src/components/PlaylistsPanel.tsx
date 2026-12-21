@@ -8,7 +8,9 @@ import {
   importPlaylists,
   movePlaylistTrack,
   playlistRevision,
+  readPlaylistBank,
   readPlaylists,
+  togglePlaylistBank,
   removePlaylistTrack,
   renamePlaylist,
   sortedPlaylistTracks,
@@ -17,6 +19,7 @@ import {
   type PlaylistTrack,
   type SavedPlaylist,
 } from '../lib/playlists'
+import { isPlayed } from '../lib/crate'
 
 export function PlaylistsPanel({
   loadTarget,
@@ -85,6 +88,17 @@ export function PlaylistsPanel({
             }}
           />
         </label>
+      </div>
+      <div className="bank-row" data-testid="playlist-bank-tiles">
+        {readPlaylistBank().map((id) => {
+          const playlist = playlists.find((item) => item.id === id)
+          if (!playlist) return null
+          return (
+            <button key={id} type="button" className={selected?.id === id ? 'on' : ''} onClick={() => { setSelectedId(id); setRename(playlist.name) }}>
+              {playlist.name}
+            </button>
+          )
+        })}
       </div>
       <div className="playlist-layout">
         <div className="playlist-list" data-testid="playlist-list">
@@ -160,6 +174,9 @@ function PlaylistDetail({
         <button type="button" data-testid="playlist-rename-save" onClick={() => { renamePlaylist(playlist.id, rename); onNote('Playlist renamed.') }}>Rename</button>
         <button type="button" data-testid="playlist-duplicate" onClick={() => { const copy = duplicatePlaylist(playlist.id); if (copy) onNote(`Duplicated ${copy.name}.`) }}>Duplicate</button>
         <button type="button" data-testid="playlist-delete" onClick={() => { deletePlaylist(playlist.id); onDeleted(); onNote('Playlist deleted.') }}>Delete</button>
+        <button type="button" data-testid="playlist-pin" className={readPlaylistBank().includes(playlist.id) ? 'on' : ''} onClick={() => togglePlaylistBank(playlist.id)}>
+          {readPlaylistBank().includes(playlist.id) ? 'Unpin Bank' : 'Pin to Bank'}
+        </button>
         <label>
           Sort
           <select data-testid="playlist-sort" value={sortKey} onChange={(event) => onSortKey(event.target.value as PlaylistSort)} aria-label="Sort playlist">
@@ -187,7 +204,7 @@ function PlaylistDetail({
           </thead>
           <tbody>
             {rows.map((track) => (
-              <tr key={track.key} data-testid={`playlist-track-${track.refId}`}>
+              <tr key={track.key} data-testid={`playlist-track-${track.refId}`} className={isPlayed(track.key) ? 'is-played' : ''}>
                 <td>{track.title}</td>
                 <td>{track.artist}</td>
                 <td className="num">{track.bpm ? track.bpm.toFixed(0) : '—'}</td>

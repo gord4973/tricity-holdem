@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { bpmCompatible, formatBeats, harmonicLabel, harmonicRelation, harmonicTone } from '../audio/camelot'
-import type { AutomixStyle, DeckId, FxType } from '../audio/types'
+import type { AutomixStyle, ColorFxId, DeckId, FxType } from '../audio/types'
 import { FX_DIVISIONS } from '../audio/types'
 import { engine } from '../studio'
+import { updateSettings } from '../lib/settings'
 import { Fader, Knob, Vu } from './controls'
 import { WaveformStack } from './WaveformStack'
 
@@ -15,6 +16,27 @@ const FX_TYPES: { id: FxType; label: string }[] = [
   { id: 'filter', label: 'Sweep' },
 ]
 
+const FX_MORE: { id: FxType; label: string }[] = [
+  { id: 'delay', label: 'Delay' },
+  { id: 'pingpong', label: 'Ping Pong' },
+  { id: 'spiral', label: 'Spiral' },
+  { id: 'trans', label: 'Trans' },
+  { id: 'pitch', label: 'Pitch' },
+  { id: 'roll', label: 'Roll' },
+  { id: 'sliproll', label: 'Slip Roll' },
+  { id: 'vinylbrake', label: 'Vinyl Brake' },
+  { id: 'helix', label: 'Helix' },
+]
+
+const COLOR_FX: { id: ColorFxId; label: string }[] = [
+  { id: 'space', label: 'Space' },
+  { id: 'dubecho', label: 'Dub Echo' },
+  { id: 'sweep', label: 'Sweep' },
+  { id: 'noise', label: 'Noise' },
+  { id: 'crush', label: 'Crush' },
+  { id: 'filter', label: 'Filter' },
+]
+
 export function CenterMixer({ guided, onOpenLibrary }: { guided: boolean; onOpenLibrary: (deck: DeckId) => void }) {
   const audibleLeft = engine.hamster ? 'B' : 'A'
   const audibleRight = engine.hamster ? 'A' : 'B'
@@ -22,6 +44,7 @@ export function CenterMixer({ guided, onOpenLibrary }: { guided: boolean; onOpen
     <section className={`center ${guided ? 'is-guided' : ''}`}>
       {guided ? <Coach /> : null}
       <WaveformStack onOpenLibrary={onOpenLibrary} />
+      {!guided ? <ColorFxBar /> : null}
       <div className="xf-block">
         <div className="xf-labels">
           <span className={audibleLeft === 'A' ? 'a' : 'b'}>{audibleLeft}</span>
@@ -38,9 +61,9 @@ export function CenterMixer({ guided, onOpenLibrary }: { guided: boolean; onOpen
           onReset={() => engine.setCrossfader(0.5, true)}
         />
         <div className="xf-options" data-help="curves">
-          {(['smooth', 'power', 'sharp'] as const).map((curve) => (
-            <button key={curve} type="button" className={engine.curve === curve ? 'on' : ''} onClick={() => engine.setCurve(curve)}>
-              {curve === 'smooth' ? 'Smooth' : curve === 'power' ? 'Power' : 'Cut'}
+          {(['smooth', 'power', 'sharp', 'thru'] as const).map((curve) => (
+            <button key={curve} type="button" className={engine.curve === curve ? 'on' : ''} data-testid={curve === 'thru' ? 'xf-thru' : undefined} data-help={curve === 'thru' ? 'crossfader-thru' : undefined} onClick={() => engine.setCurve(curve)}>
+              {curve === 'smooth' ? 'Smooth' : curve === 'power' ? 'Power' : curve === 'sharp' ? 'Cut' : 'Thru'}
             </button>
           ))}
           <button type="button" className={engine.hamster ? 'on' : ''} data-help="reverse" onClick={() => engine.setHamster(!engine.hamster)}>
@@ -49,8 +72,8 @@ export function CenterMixer({ guided, onOpenLibrary }: { guided: boolean; onOpen
         </div>
       </div>
       <div className="fx-row">
-        <FxUnit index={0} />
-        <FxUnit index={1} />
+        <FxUnit index={0} guided={guided} />
+        <FxUnit index={1} guided={guided} />
       </div>
       <div className="mix-bottom">
         <div className="cue-box" data-help="cue-pfl">
@@ -115,7 +138,29 @@ export function CenterMixer({ guided, onOpenLibrary }: { guided: boolean; onOpen
   )
 }
 
-function FxUnit({ index }: { index: 0 | 1 }) {
+function ColorFxBar() {
+  return (
+    <div className="color-fx" data-help="color-fx" data-testid="color-fx">
+      {COLOR_FX.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={engine.colorFx === item.id ? 'on' : ''}
+          onClick={() => {
+            const next = engine.colorFx === item.id ? 'none' : item.id
+            engine.setColorFx(next)
+            updateSettings({ colorFx: next })
+          }}
+        >
+          {item.label}
+        </button>
+      ))}
+      <Knob label="Param" helpId="color-param" caption={`${Math.round(engine.colorParam * 100)}`} value={engine.colorParam} onChange={(value) => { engine.setColorParam(value); updateSettings({ colorParam: value }) }} onReset={() => { engine.setColorParam(0.5); updateSettings({ colorParam: 0.5 }) }} />
+    </div>
+  )
+}
+
+function FxUnit({ index, guided }: { index: 0 | 1; guided: boolean }) {
   const fx = engine.fx[index]
   return (
     <div className={`fx ${fx.on ? 'on' : ''}`} data-help={`fx-${index + 1}`}>
@@ -136,6 +181,18 @@ function FxUnit({ index }: { index: 0 | 1 }) {
           </button>
         ))}
       </div>
+      {!guided ? (
+        <>
+          <label className="fx-more">
+            More
+            <select data-testid={`fx-more-${index + 1}`} value={FX_MORE.some((item) => item.id === fx.type) ? fx.type : ''} onChange={(event) => { if (event.target.value) engine.setFx(index, { type: event.target.value as FxType }) }}>
+              <option value="">Beat FX</option>
+              {FX_MORE.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
+            </select>
+          </label>
+          <XPad index={index} />
+        </>
+      ) : null}
       <div className="fx-bottom">
         <label>
           Time
@@ -154,6 +211,35 @@ function FxUnit({ index }: { index: 0 | 1 }) {
       </div>
     </div>
   )
+}
+
+function XPad({ index }: { index: 0 | 1 }) {
+  return (
+    <div
+      className="xpad"
+      data-testid={`xpad-${index + 1}`}
+      data-help="xpad"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        const division = divisionAt(event)
+        engine.holdFx(index, true, division)
+      }}
+      onPointerMove={(event) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+        engine.setFx(index, { division: divisionAt(event), on: true })
+      }}
+      onPointerUp={() => engine.holdFx(index, false)}
+      onPointerCancel={() => engine.holdFx(index, false)}
+    >
+      X-PAD
+    </div>
+  )
+}
+
+function divisionAt(event: React.PointerEvent<HTMLDivElement>) {
+  const rect = event.currentTarget.getBoundingClientRect()
+  const ratio = Math.max(0, Math.min(0.999, (event.clientX - rect.left) / rect.width))
+  return FX_DIVISIONS[Math.floor(ratio * FX_DIVISIONS.length)]
 }
 
 function Coach() {

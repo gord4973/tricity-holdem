@@ -111,7 +111,7 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 10px 30px rgba(0,0,0,0.25);
   padding: 6px;
 }
-.deck { display: grid; grid-template-rows: auto 30vh auto auto auto auto minmax(68px, 1fr); gap: 4px; overflow: hidden; }
+.deck { display: grid; grid-template-rows: auto minmax(0, 28vh) auto auto auto auto minmax(68px, 1fr); gap: 4px; overflow: hidden; }
 .deck[data-deck="A"] { --accent: var(--a); }
 .deck[data-deck="B"] { --accent: var(--b); }
 .deck.is-selected { box-shadow: inset 0 0 0 1px var(--accent), 0 10px 30px rgba(0,0,0,0.25); }
@@ -206,8 +206,12 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .transport button > span, .top-actions button > span, .auto-box .go > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .jumps, .loop-sizes { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+.jumps:has(.pill) { grid-template-columns: auto repeat(8, minmax(0, 1fr)); }
 .loop-sizes { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 .loop-actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; margin-top: 3px; }
+.odd-loops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; margin-top: 3px; }
+.odd-loops button { border: 1px solid var(--line); background: #0e121a; border-radius: 7px; padding: 3px 0; font-size: 10px; }
+.odd-loops button.on { color: #041016; background: var(--accent); border-color: transparent; }
 .loops { min-height: 0; }
 
 .stems { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
@@ -307,7 +311,7 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .vu i[data-on="1"][data-zone="hot"] { background: var(--hot); }
 
 .pad-bank { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 3px; }
-.pad-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pad-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); }
 .pad-modes button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
 .mode-badge {
   display: inline-flex; align-items: center; justify-content: center;
@@ -378,7 +382,7 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
   font-size: 13px; text-align: center; pointer-events: none;
 }
 
-.center { display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto; gap: 4px; }
+.center { display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto auto; gap: 4px; }
 .center.is-guided { grid-template-rows: auto minmax(0, 1fr) auto auto auto; }
 .coach {
   display: flex; gap: 8px; align-items: center; min-width: 0;
@@ -390,7 +394,23 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .coach .phase[data-tone="mute"] { color: var(--muted); }
 .coach em { color: var(--muted); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.wave-stack { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 3px; }
+.wave-stack { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) 10px auto; gap: 3px; }
+.phase-meter { width: 100%; height: 10px; border-radius: 4px; display: block; }
+.clock { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; }
+.clock.is-warn { color: var(--warn); }
+.clock.is-end { color: var(--hot); animation: end-blink 0.36s steps(2) infinite; }
+@keyframes end-blink { 50% { opacity: 0.25; } }
+.wave-tools button.on { color: #041016; background: var(--a); }
+.played td, tr.is-played td { color: #3dff9a; }
+.key-good { color: #3dff9a; }
+.mini-wave { width: 72px; height: 22px; display: block; border-radius: 4px; background: #0c1018; }
+.bank-row, .color-fx { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.xpad { display: flex; align-items: center; justify-content: center; }
+.bank-row button, .color-fx button, .settings-sheet button { border: 1px solid var(--line); background: #0e121a; border-radius: 8px; padding: 6px 8px; min-height: 32px; }
+.bank-row button.on, .color-fx button.on { color: #041016; background: var(--a); }
+.xpad { height: 28px; border-radius: 8px; background: #0c1018; border: 1px solid var(--line); touch-action: none; position: relative; }
+.xpad i { position: absolute; top: 4px; bottom: 4px; width: 8px; border-radius: 4px; background: var(--a); }
+.settings-sheet { display: grid; gap: 8px; padding: 8px; }
 .wave-tools, .xf-labels { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
 .wave-tools button, .fx-bottom button { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line); background: #0e121a; }
 .zoom { flex: 1; accent-color: var(--a); }
@@ -402,7 +422,7 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .xf-labels .a { color: var(--a); }
 .xf-labels .b { color: var(--b2); }
 .xf-labels em { flex: 1; text-align: center; font-style: normal; }
-.xf-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.xf-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 .fx-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; min-height: 0; }
 .fx { background: #0e121a; border-radius: 10px; padding: 4px; display: grid; gap: 3px; min-width: 0; }

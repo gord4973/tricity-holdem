@@ -1,6 +1,6 @@
 import type { FxAssign, FxType } from './types'
 
-const FX_TYPES: FxType[] = ['echo', 'reverb', 'flanger', 'phaser', 'bitcrush', 'filter']
+const FX_TYPES: FxType[] = ['echo', 'reverb', 'flanger', 'phaser', 'bitcrush', 'filter', 'delay', 'pingpong', 'spiral', 'trans', 'pitch', 'roll', 'sliproll', 'vinylbrake', 'helix']
 
 function makeImpulse(ctx: AudioContext, seconds: number) {
   const length = Math.max(1, Math.floor(ctx.sampleRate * seconds))
@@ -53,6 +53,20 @@ export class FXUnit {
   private sweep: BiquadFilterNode
   private sweepLfo: OscillatorNode
   private sweepDepth: GainNode
+  private ping: DelayNode
+  private pong: DelayNode
+  private pingFb: GainNode
+  private pongFb: GainNode
+  private pingMerge: ChannelMergerNode
+  private spiral: DelayNode
+  private spiralFb: GainNode
+  private spiralShift: DelayNode
+  private trans: GainNode
+  private transLfo: OscillatorNode
+  private pitchDelay: DelayNode
+  private pitchLfo: OscillatorNode
+  private roll: DelayNode
+  private rollFb: GainNode
   private currentTap: AudioNode | null = null
   private bpm = 124
 
@@ -141,6 +155,55 @@ export class FXUnit {
     this.sweepDepth.connect(this.sweep.frequency)
     this.sweepLfo.start()
 
+    this.ping = ctx.createDelay(4)
+    this.pong = ctx.createDelay(4)
+    this.pingFb = ctx.createGain()
+    this.pongFb = ctx.createGain()
+    this.pingFb.gain.value = 0.45
+    this.pongFb.gain.value = 0.45
+    this.ping.connect(this.pingFb)
+    this.pingFb.connect(this.pong)
+    this.pong.connect(this.pongFb)
+    this.pongFb.connect(this.ping)
+    this.pingMerge = ctx.createChannelMerger(2)
+    this.ping.connect(this.pingMerge, 0, 0)
+    this.pong.connect(this.pingMerge, 0, 1)
+
+    this.spiral = ctx.createDelay(4)
+    this.spiralFb = ctx.createGain()
+    this.spiralFb.gain.value = 0.5
+    this.spiralShift = ctx.createDelay(0.04)
+    this.spiralShift.delayTime.value = 0.012
+    this.spiral.connect(this.spiralShift)
+    this.spiralShift.connect(this.spiralFb)
+    this.spiralFb.connect(this.spiral)
+
+    this.trans = ctx.createGain()
+    this.transLfo = ctx.createOscillator()
+    this.transLfo.type = 'square'
+    const transDepth = ctx.createGain()
+    transDepth.gain.value = 0.5
+    this.trans.gain.value = 0.5
+    this.transLfo.connect(transDepth)
+    transDepth.connect(this.trans.gain)
+    this.transLfo.start()
+
+    this.pitchDelay = ctx.createDelay(0.08)
+    this.pitchDelay.delayTime.value = 0.02
+    this.pitchLfo = ctx.createOscillator()
+    this.pitchLfo.type = 'sawtooth'
+    const pitchDepth = ctx.createGain()
+    pitchDepth.gain.value = 0.012
+    this.pitchLfo.connect(pitchDepth)
+    pitchDepth.connect(this.pitchDelay.delayTime)
+    this.pitchLfo.start()
+
+    this.roll = ctx.createDelay(4)
+    this.rollFb = ctx.createGain()
+    this.rollFb.gain.value = 0.98
+    this.roll.connect(this.rollFb)
+    this.rollFb.connect(this.roll)
+
     this.assign = index === 0 ? 'A' : 'B'
     this.type = index === 0 ? 'echo' : 'filter'
     this.applyMix()
@@ -158,6 +221,7 @@ export class FXUnit {
     this.type = type
     this.connectWet()
     this.applyTime()
+    this.applyMix()
   }
 
   setMix(mix: number) {
@@ -178,7 +242,7 @@ export class FXUnit {
   private applyMix() {
     const now = this.ctx.currentTime
     const wet = this.on ? this.mix : 0
-    const dry = this.on ? 1 - this.mix : 1
+    const dry = this.on ? (this.type === 'sliproll' || this.type === 'trans' ? 0.08 : 1 - this.mix) : 1
     this.wet.gain.setTargetAtTime(wet, now, 0.01)
     this.dry.gain.setTargetAtTime(dry, now, 0.01)
   }
@@ -188,6 +252,12 @@ export class FXUnit {
     const time = Math.max(0.01, Math.min(3.8, beat * this.division))
     const now = this.ctx.currentTime
     this.delay.delayTime.setTargetAtTime(time, now, 0.02)
+    this.ping.delayTime.setTargetAtTime(time, now, 0.02)
+    this.pong.delayTime.setTargetAtTime(time, now, 0.02)
+    this.spiral.delayTime.setTargetAtTime(time, now, 0.02)
+    this.roll.delayTime.setTargetAtTime(Math.max(0.04, time), now, 0.02)
+    this.transLfo.frequency.setTargetAtTime(Math.max(0.5, 1 / Math.max(0.05, time)), now, 0.03)
+    this.pitchLfo.frequency.setTargetAtTime(Math.max(2, 8 + this.mix * 18), now, 0.03)
     this.predelay.delayTime.setTargetAtTime(Math.min(0.08, time * 0.25), now, 0.02)
     const lfo = Math.max(0.05, Math.min(12, 1 / Math.max(0.05, time)))
     this.flangerLfo.frequency.setTargetAtTime(lfo, now, 0.03)
@@ -216,7 +286,33 @@ export class FXUnit {
         /* tap was not connected */
       }
     }
-    if (this.type === 'echo') {
+    this.feedback.gain.value = this.type === 'delay' ? 0.08 : 0.42
+    this.rollFb.gain.value = this.type === 'helix' ? 0.72 : 0.98
+    if (this.type === 'echo' || this.type === 'delay') {
+      this.wetIn.connect(this.delay)
+      this.delayFilter.connect(this.wet)
+      this.currentTap = this.delayFilter
+    } else if (this.type === 'pingpong') {
+      this.wetIn.connect(this.ping)
+      this.pingMerge.connect(this.wet)
+      this.currentTap = this.pingMerge
+    } else if (this.type === 'spiral') {
+      this.wetIn.connect(this.spiral)
+      this.spiralShift.connect(this.wet)
+      this.currentTap = this.spiralShift
+    } else if (this.type === 'trans') {
+      this.wetIn.connect(this.trans)
+      this.trans.connect(this.wet)
+      this.currentTap = this.trans
+    } else if (this.type === 'pitch') {
+      this.wetIn.connect(this.pitchDelay)
+      this.pitchDelay.connect(this.wet)
+      this.currentTap = this.pitchDelay
+    } else if (this.type === 'roll' || this.type === 'sliproll' || this.type === 'helix') {
+      this.wetIn.connect(this.roll)
+      this.roll.connect(this.wet)
+      this.currentTap = this.roll
+    } else if (this.type === 'vinylbrake') {
       this.wetIn.connect(this.delay)
       this.delayFilter.connect(this.wet)
       this.currentTap = this.delayFilter

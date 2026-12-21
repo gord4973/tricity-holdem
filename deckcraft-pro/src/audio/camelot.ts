@@ -72,6 +72,8 @@ export function musicalTargetBpm(desired: number, original: number): number {
 }
 
 export function formatBeats(beats: number): string {
+  if (beats === 0.75) return '3/4'
+  if (beats === 1.5) return '3/2'
   if (beats >= 1) return Number.isInteger(beats) ? String(beats) : beats.toFixed(2)
   const denom = Math.round(1 / beats)
   return `1/${denom}`
