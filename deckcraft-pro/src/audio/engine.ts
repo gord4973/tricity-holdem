@@ -19,6 +19,16 @@ import type {
 } from './types'
 import { emptyCues, EQ_BANDS, STEM_IDS } from './types'
 import { encodeWavFromInt16, sliceAudioBuffer } from './wav'
+import {
+  onYoutubeTick,
+  onYoutubeReady,
+  pauseYoutubeDeck,
+  playYoutubeDeck,
+  rateYoutubeDeck,
+  seekYoutubeDeck,
+  stopYoutubeDeck,
+  volumeYoutubeDeck,
+} from '../lib/youtubePlayer'
 
 export type DeckState = {
   loaded: boolean
@@ -58,6 +68,9 @@ export type DeckState = {
   waveform: Waveform | null
   playhead: number
   sliphead: number
+  youtube: boolean
+  videoId: string
+  youtubeSongId: string
 }
 
 export type FxState = { type: FxType; mix: number; division: number; on: boolean; assign: FxAssign }
@@ -160,6 +173,9 @@ function emptyDeck(hue: number): DeckState {
     waveform: null,
     playhead: 0,
     sliphead: 0,
+    youtube: false,
+    videoId: '',
+    youtubeSongId: '',
   }
 }
 
@@ -573,9 +589,70 @@ export class Engine {
     node.connect(this.masterFader)
   }
 
+  private youtubeBound = false
+
+  private bindYoutubeTicks() {
+    if (this.youtubeBound) return
+    this.youtubeBound = true
+    onYoutubeReady((id) => {
+      if (!this.decks[id].youtube) return
+      rateYoutubeDeck(id, this.decks[id].tempoRate)
+      this.syncYoutubeVolumes()
+    })
+    onYoutubeTick((id, time, duration, playing, ended) => {
+      const deck = this.decks[id]
+      if (!deck.youtube) return
+      if (duration) this.noteYoutubeDuration(id, duration)
+      if (deck.loopOn && deck.loopEnd > deck.loopStart && time >= deck.loopEnd - 0.05) {
+        seekYoutubeDeck(id, deck.loopStart)
+        deck.playhead = deck.loopStart
+        this.emit()
+        return
+      }
+      const moved = Math.abs(deck.playhead - time) >= 0.12
+      deck.playhead = time
+      deck.sliphead = time
+      if (ended && deck.playing) {
+        deck.playing = false
+        this.emit()
+        return
+      }
+      if (playing && !deck.playing) deck.playing = true
+      if (moved || ended) this.emit()
+    })
+  }
+
+  private syncYoutubeVolumes() {
+    for (const id of ['A', 'B'] as DeckId[]) {
+      if (!this.decks[id].youtube) continue
+      volumeYoutubeDeck(id, this.youtubeVolume(id))
+    }
+  }
+
+  private youtubeVolume(id: DeckId) {
+    let pos = this.crossfader
+    if (this.hamster) pos = 1 - pos
+    let a = 1
+    let b = 0
+    if (this.curve === 'smooth') {
+      a = Math.cos((pos * Math.PI) / 2)
+      b = Math.sin((pos * Math.PI) / 2)
+    } else if (this.curve === 'power') {
+      a = Math.pow(1 - pos, 1.75)
+      b = Math.pow(pos, 1.75)
+    } else {
+      const cut = 0.045
+      a = pos < 0.5 - cut ? 1 : pos > 0.5 + cut ? 0 : (0.5 + cut - pos) / (2 * cut)
+      b = pos > 0.5 + cut ? 1 : pos < 0.5 - cut ? 0 : (pos - (0.5 - cut)) / (2 * cut)
+    }
+    const xf = id === 'A' ? a : b
+    return faderGain(this.decks[id].fader) * xf * this.master * 100
+  }
+
   private post(id: DeckId, msg: Record<string, unknown>) {
     const runtime = this.runtime?.[id]
     if (!runtime) return
+    if (this.decks[id]?.youtube) return
     if (runtime.node) runtime.node.port.postMessage(msg)
     else runtime.voice?.handle(msg)
   }
@@ -716,8 +793,60 @@ export class Engine {
     }
   }
 
+  loadYoutubeDeck(id: DeckId, info: LoadInfo & { videoId: string; youtubeSongId: string; duration: number }) {
+    const deck = this.decks[id]
+    const runtime = this.runtime[id]
+    if (runtime) runtime.buffer = null
+    this.post(id, { type: 'playing', value: false })
+    stopYoutubeDeck(id)
+    deck.loaded = true
+    deck.youtube = true
+    deck.videoId = info.videoId
+    deck.youtubeSongId = info.youtubeSongId
+    deck.trackId = info.trackId
+    deck.title = info.title
+    deck.artist = info.artist
+    deck.album = info.album
+    deck.hue = info.hue
+    deck.duration = info.duration || 0
+    deck.originalBpm = info.bpm || 120
+    deck.key = info.key || '—'
+    deck.gridOffset = 0
+    deck.cues = info.cues.map((cue) => cue) as CueSlots
+    deck.mainCue = info.mainCue || 0
+    deck.waveform = null
+    deck.loopOn = false
+    deck.loopBeats = null
+    deck.loopIn = null
+    deck.loopOut = null
+    deck.loopStart = 0
+    deck.loopEnd = 0
+    deck.playing = false
+    deck.braking = false
+    deck.synced = false
+    deck.playhead = 0
+    deck.sliphead = 0
+    this.setPitch(id, 0)
+    this.bindYoutubeTicks()
+    this.syncYoutubeVolumes()
+    this.emit()
+  }
+
+  noteYoutubeDuration(id: DeckId, duration: number) {
+    const deck = this.decks[id]
+    if (!deck.youtube || !duration || Math.abs(deck.duration - duration) < 0.2) return
+    deck.duration = duration
+    this.emit()
+  }
+
   loadToDeck(id: DeckId, buffer: AudioBuffer, info: LoadInfo) {
     const deck = this.decks[id]
+    if (deck.youtube) {
+      stopYoutubeDeck(id)
+      deck.youtube = false
+      deck.videoId = ''
+      deck.youtubeSongId = ''
+    }
     const runtime = this.runtime[id]
     runtime.buffer = buffer
     const left = buffer.getChannelData(0)
@@ -759,6 +888,26 @@ export class Engine {
 
   cloneDeck(from: DeckId, to: DeckId, syncPlayhead: boolean) {
     const source = this.decks[from]
+    if (source.youtube && source.loaded) {
+      this.loadYoutubeDeck(to, {
+        trackId: source.trackId || '',
+        title: source.title,
+        artist: source.artist,
+        album: source.album,
+        bpm: source.originalBpm,
+        key: source.key,
+        gridOffset: source.gridOffset,
+        hue: source.hue,
+        cues: source.cues.map((cue) => cue) as CueSlots,
+        mainCue: source.mainCue,
+        waveform: null,
+        videoId: source.videoId,
+        youtubeSongId: source.youtubeSongId,
+        duration: source.duration,
+      })
+      this.flash(`Cloned ${source.title} onto Deck ${to}.`)
+      return
+    }
     const buffer = this.runtime[from].buffer
     if (!buffer || !source.loaded) {
       this.flash('Load a track before cloning.')
@@ -801,6 +950,11 @@ export class Engine {
     this.post(id, { type: 'brake', value: false })
     this.post(id, { type: 'tempo', value: deck.tempoRate })
     this.post(id, { type: 'playing', value: true })
+    if (deck.youtube) {
+      playYoutubeDeck(id)
+      rateYoutubeDeck(id, deck.tempoRate)
+      this.syncYoutubeVolumes()
+    }
     if (!this.decks[this.masterDeck].playing) this.masterDeck = id
     this.updateFxBpm()
     this.emit()
@@ -812,6 +966,7 @@ export class Engine {
     deck.braking = false
     this.post(id, { type: 'playing', value: false })
     this.post(id, { type: 'brake', value: false })
+    if (deck.youtube) pauseYoutubeDeck(id)
     this.emit()
   }
 
@@ -829,12 +984,14 @@ export class Engine {
     }
     this.heldCue[id] = -1
     this.post(id, { type: 'playing', value: true })
+    if (deck.youtube) playYoutubeDeck(id)
   }
 
   cueUp(id: DeckId) {
     if (this.heldCue[id] !== -1) return
     this.heldCue[id] = null
     this.post(id, { type: 'playing', value: false })
+    if (this.decks[id].youtube) pauseYoutubeDeck(id)
     this.seek(id, this.decks[id].mainCue)
   }
 
@@ -852,10 +1009,15 @@ export class Engine {
     deck.playhead = sec
     deck.sliphead = sec
     this.post(id, { type: 'seek', sample: Math.floor(sec * this.sampleRate) })
+    if (deck.youtube) seekYoutubeDeck(id, sec)
   }
 
   scratch(id: DeckId, rate: number) {
     if (!this.decks[id].loaded) return
+    if (this.decks[id].youtube) {
+      this.flash('Scratch needs a linked MP3. YouTube Stream can play, cue, loop, and change speed.')
+      return
+    }
     this.scratching[id] = true
     this.post(id, { type: 'scratch', active: true, rate })
   }
@@ -881,6 +1043,7 @@ export class Engine {
     deck.effectiveBpm = deck.originalBpm * deck.tempoRate
     deck.synced = false
     this.post(id, { type: 'tempo', value: deck.tempoRate })
+    if (deck.youtube) rateYoutubeDeck(id, deck.tempoRate)
     this.updateFxBpm()
     if (!this.automixing) this.emit()
   }
@@ -1188,6 +1351,7 @@ export class Engine {
   setFader(id: DeckId, value: number) {
     this.decks[id].fader = clamp(value, 0, 1)
     this.runtime[id].fader.gain.setTargetAtTime(faderGain(this.decks[id].fader), this.ctx!.currentTime, 0.008)
+    this.syncYoutubeVolumes()
     this.emit()
   }
 
@@ -1201,24 +1365,28 @@ export class Engine {
     if (fromUser && this.automixing) this.cancelAutomix()
     this.crossfader = clamp(value, 0, 1)
     this.applyCrossfader()
+    this.syncYoutubeVolumes()
     if (!this.automixing) this.emit()
   }
 
   setCurve(curve: CrossCurve) {
     this.curve = curve
     this.applyCrossfader()
+    this.syncYoutubeVolumes()
     this.emit()
   }
 
   setHamster(on: boolean) {
     this.hamster = on
     this.applyCrossfader()
+    this.syncYoutubeVolumes()
     this.emit()
   }
 
   setMaster(value: number) {
     this.master = clamp(value, 0, 1)
     this.masterFader.gain.setTargetAtTime(this.master, this.ctx!.currentTime, 0.01)
+    this.syncYoutubeVolumes()
     this.emit()
   }
 

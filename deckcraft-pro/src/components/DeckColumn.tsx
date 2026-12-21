@@ -6,6 +6,8 @@ import { performanceMode, samplerPlay } from '../hotkeys'
 import { engine } from '../studio'
 import { Fader, Knob, Vu } from './controls'
 import { JogWheel } from './JogWheel'
+import { YoutubeDeckChrome } from './YoutubeDeckChrome'
+import type { YoutubeSong } from '../lib/youtubeCatalog'
 
 const STEM_LABEL: Record<StemId, string> = { drums: 'Drums', bass: 'Bass', vocals: 'Vocals', inst: 'Inst' }
 const RANGES: { id: PitchRange; label: string }[] = [
@@ -27,6 +29,8 @@ export function DeckColumn({
   onRenameSample,
   onToggleSampleLoop,
   onOpenLibrary,
+  youtubePending,
+  onYoutubePendingLoad,
 }: {
   id: DeckId
   pro: boolean
@@ -39,6 +43,8 @@ export function DeckColumn({
   onRenameSample: (index: number, name: string) => void
   onToggleSampleLoop: (index: number) => void
   onOpenLibrary: (deck: DeckId) => void
+  youtubePending: YoutubeSong | null
+  onYoutubePendingLoad: (song: YoutubeSong, videoId: string) => void
 }) {
   const deck = engine.decks[id]
   const other: DeckId = id === 'A' ? 'B' : 'A'
@@ -106,6 +112,7 @@ export function DeckColumn({
         <div className="readout-sub">
           <Clock id={id} />
           {engine.masterDeck === id && deck.loaded ? <i className="pill">Master</i> : null}
+          {deck.youtube ? <i className="pill on">YouTube</i> : null}
           {deck.synced ? <i className="pill on">Sync</i> : null}
           {pro ? (
             <span className="pro-toggles" data-help={`pitch-range-${id.toLowerCase()}`}>
@@ -132,6 +139,8 @@ export function DeckColumn({
           ) : null}
         </div>
       </header>
+
+      <YoutubeDeckChrome id={id} pending={youtubePending} onPendingLoad={onYoutubePendingLoad} />
 
       <div className={`platter side-${id.toLowerCase()}`}>
         <div className="pitch-slot"><Pitch id={id} /></div>

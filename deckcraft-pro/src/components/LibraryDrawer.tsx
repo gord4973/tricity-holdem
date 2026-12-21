@@ -5,8 +5,13 @@ import type { TrackRecord } from '../lib/db'
 import { sliceAudioBuffer } from '../audio/wav'
 import { useCatalogRevision, useEngineRevision } from '../hooks'
 import { catalog, engine } from '../studio'
+import { libraryPlaylistTrack, addPlaylistTrack, createPlaylist, readPlaylists } from '../lib/playlists'
+import type { PlaylistTrack } from '../lib/playlists'
+import type { YoutubeSong } from '../lib/youtubeCatalog'
 import { GoogleDrivePanel } from './GoogleDrivePanel'
 import { OneDrivePanel } from './OneDrivePanel'
+import { PlaylistsPanel } from './PlaylistsPanel'
+import { YoutubeSongsPanel } from './YoutubeSongsPanel'
 
 const SOURCE: Record<TrackSource, string> = {
   builtin: 'Built-in',
@@ -24,14 +29,20 @@ export function LibraryDrawer({
   open,
   selected,
   loadTarget,
+  startTab,
   onClose,
   onLoad,
+  onLoadYoutube,
+  onLoadPlaylistTrack,
 }: {
   open: boolean
   selected: DeckId
   loadTarget: DeckId | null
+  startTab?: 'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'
   onClose: () => void
   onLoad: (track: TrackRecord, deck: DeckId) => void
+  onLoadYoutube: (song: YoutubeSong, deck: DeckId) => void
+  onLoadPlaylistTrack: (track: PlaylistTrack, deck: DeckId) => void
 }) {
   useCatalogRevision()
   useEngineRevision()
@@ -44,12 +55,17 @@ export function LibraryDrawer({
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [cloudOpen, setCloudOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
-  const [tab, setTab] = useState<'library' | 'onedrive' | 'gdrive'>('onedrive')
+  const [tab, setTab] = useState<'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'>('onedrive')
+  const [playlistTrack, setPlaylistTrack] = useState<TrackRecord | null>(null)
   const [sourceFilter, setSourceFilter] = useState<'all' | 'demos' | 'onedrive' | 'gdrive'>('all')
 
   useEffect(() => {
     if (open && loadTarget) setTab('library')
   }, [open, loadTarget])
+
+  useEffect(() => {
+    if (open && startTab && !loadTarget) setTab(startTab)
+  }, [open, startTab, loadTarget])
 
   const reference = engine.decks[engine.masterDeck].loaded
     ? engine.decks[engine.masterDeck]
@@ -140,12 +156,17 @@ export function LibraryDrawer({
               </p>
             ) : null}
           </div>
-          <button type="button" onClick={onClose}>Close</button>
+          <div className="pair">
+            <button type="button" data-testid="library-playlists" onClick={() => setTab('playlists')}>Playlists</button>
+            <button type="button" onClick={onClose}>Close</button>
+          </div>
         </header>
         <div className="lib-tabs" role="tablist" aria-label="Library sections">
           <button type="button" role="tab" aria-selected={tab === 'library'} className={tab === 'library' ? 'on' : ''} data-testid="library-tab" onClick={() => setTab('library')}>Library</button>
           <button type="button" role="tab" aria-selected={tab === 'onedrive'} className={tab === 'onedrive' ? 'on' : ''} data-testid="onedrive-tab" data-help="onedrive" onClick={() => setTab('onedrive')}>OneDrive Music</button>
           <button type="button" role="tab" aria-selected={tab === 'gdrive'} className={tab === 'gdrive' ? 'on' : ''} data-testid="gdrive-tab" data-help="gdrive" onClick={() => setTab('gdrive')}>Google Drive — Music for DJ</button>
+          <button type="button" role="tab" aria-selected={tab === 'youtube'} className={tab === 'youtube' ? 'on' : ''} data-testid="youtube-tab" data-help="youtube-songs" onClick={() => setTab('youtube')}>YouTube Songs (5,528)</button>
+          <button type="button" role="tab" aria-selected={tab === 'playlists'} className={tab === 'playlists' ? 'on' : ''} data-testid="playlists-tab" data-help="playlists" onClick={() => setTab('playlists')}>Playlists</button>
         </div>
         {tab === 'onedrive' ? (
           <>
@@ -168,6 +189,16 @@ export function LibraryDrawer({
                 setTab('library')
               }}
             />
+          </>
+        ) : tab === 'youtube' ? (
+          <>
+            {note ? <p className="note">{note}</p> : null}
+            <YoutubeSongsPanel loadTarget={loadTarget} onLoad={onLoadYoutube} onNote={setNote} />
+          </>
+        ) : tab === 'playlists' ? (
+          <>
+            {note ? <p className="note">{note}</p> : null}
+            <PlaylistsPanel loadTarget={loadTarget} onLoadTrack={onLoadPlaylistTrack} onNote={setNote} />
           </>
         ) : (
         <>
@@ -245,6 +276,7 @@ export function LibraryDrawer({
                     <td className="actions">
                       <button type="button" className={loadTarget === 'A' ? 'is-target' : ''} data-testid={`load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>A</button>
                       <button type="button" className={loadTarget === 'B' ? 'is-target deck-b' : ''} data-testid={`load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>B</button>
+                      <button type="button" data-testid={`playlist-add-${track.id}`} onClick={() => setPlaylistTrack(track)}>+ Playlist</button>
                       <button type="button" onClick={() => void preview(track)}>{previewId === track.id ? 'Stop' : 'Preview'}</button>
                       {href ? (
                         <a href={href} target="_blank" rel="noopener noreferrer">Open link</a>
@@ -264,10 +296,51 @@ export function LibraryDrawer({
         </div>
         {cloudOpen ? <CloudForm onClose={() => setCloudOpen(false)} onNote={setNote} /> : null}
         {listOpen ? <ListForm onClose={() => setListOpen(false)} onNote={setNote} /> : null}
+        {playlistTrack ? <LibraryPlaylistPick track={playlistTrack} onClose={() => setPlaylistTrack(null)} onNote={setNote} /> : null}
         </>
         )}
       </div>
     </div>
+  )
+}
+
+function LibraryPlaylistPick({ track, onClose, onNote }: { track: TrackRecord; onClose: () => void; onNote: (note: string) => void }) {
+  const [name, setName] = useState('')
+  const playlists = readPlaylists()
+  return (
+    <form
+      className="modal"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const playlist = createPlaylist(name)
+        addPlaylistTrack(playlist.id, libraryPlaylistTrack(track))
+        onNote(`Added ${track.title} to ${playlist.name}.`)
+        onClose()
+      }}
+    >
+      <h3>Add to playlist</h3>
+      <p>{track.title} · {track.artist}</p>
+      <div className="od-actions">
+        {playlists.map((playlist) => (
+          <button
+            key={playlist.id}
+            type="button"
+            onClick={() => {
+              addPlaylistTrack(playlist.id, libraryPlaylistTrack(track))
+              onNote(`Added ${track.title} to ${playlist.name}.`)
+              onClose()
+            }}
+          >
+            {playlist.name}
+          </button>
+        ))}
+      </div>
+      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="New playlist name" aria-label="New playlist name" />
+      <div className="pair">
+        <button type="submit">Create and add</button>
+        <button type="button" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
   )
 }
 
