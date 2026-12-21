@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FEATURE_CATALOG, type FeatureHelp } from '../data/featureCatalog'
-import { publicAsset } from '../lib/assets'
+import { assetUrl } from '../lib/assetUrl'
 
 export function tutorialFeatures() {
   const seen = new Set<string>()
@@ -27,7 +27,7 @@ export function ShowMeModal({
   const videoRef = useRef<HTMLVideoElement>(null)
   const [missing, setMissing] = useState(false)
   const [picker, setPicker] = useState(false)
-  const src = publicAsset(`manual/videos/${videoId}.mp4`)
+  const src = assetUrl(`manual/videos/${videoId}.mp4`)
   const index = Math.max(0, topics.findIndex((item) => item.videoTopicId === videoId))
   const next = topics[(index + 1) % topics.length]
 

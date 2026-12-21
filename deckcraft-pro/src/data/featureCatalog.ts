@@ -1,3 +1,5 @@
+import { FEATURE_GUIDANCE } from './featureGuidance'
+
 export type FeatureCategory =
   | 'topbar'
   | 'deck'
@@ -14,7 +16,10 @@ export type FeatureHelp = {
   name: string
   category: FeatureCategory
   shortSummary: string
+  whatItDoes: string
   howToUse: string[]
+  proTips: string
+  rookieMistake: string
   beginnerTip: string
   controls: { touch: string; pointer: string; keyboard: string }
   manualSectionId: string
@@ -22,8 +27,15 @@ export type FeatureHelp = {
   helpTarget: string
 }
 
-function feature(entry: FeatureHelp): FeatureHelp {
-  return entry
+type FeatureDraft = Omit<FeatureHelp, 'whatItDoes' | 'proTips' | 'rookieMistake'>
+
+function feature(entry: FeatureDraft): FeatureHelp {
+  return {
+    ...entry,
+    whatItDoes: entry.shortSummary,
+    proTips: entry.beginnerTip,
+    rookieMistake: entry.beginnerTip,
+  }
 }
 
 export const FEATURE_CATALOG: FeatureHelp[] = [
@@ -1334,7 +1346,83 @@ export const FEATURE_CATALOG: FeatureHelp[] = [
     videoTopicId: 'video-guided-mode',
     helpTarget: 'settings',
   }),
+  feature({
+    id: 'gate-cue',
+    calloutNumber: 78,
+    name: 'Gate Cue',
+    category: 'pads',
+    shortSummary: 'Gate Cue plays a hot cue only while the pad is held.',
+    howToUse: ['Switch to Pro, tap Hot Cue, then tap Gate Cue.'],
+    beginnerTip: 'Turn Gate Cue off for a normal hot-cue jump.',
+    controls: { touch: 'Tap Gate Cue, then hold a hot cue pad', pointer: 'Click Gate Cue, then hold a hot cue pad', keyboard: 'Number keys follow the pad mode.' },
+    manualSectionId: 'pads',
+    videoTopicId: 'video-pads',
+    helpTarget: 'gate-cue',
+  }),
+  feature({
+    id: 'reverse-play',
+    calloutNumber: 79,
+    name: 'Reverse and Slip Reverse',
+    category: 'deck',
+    shortSummary: 'Rev plays the deck backward. With Slip on, reverse returns after 8 beats.',
+    howToUse: ['Switch to Pro and tap Rev.'],
+    beginnerTip: 'Link a local file before reversing a YouTube song.',
+    controls: { touch: 'Tap Rev', pointer: 'Click Rev', keyboard: 'Shift+R reverses Deck A.' },
+    manualSectionId: 'turntables',
+    videoTopicId: 'video-slip',
+    helpTarget: 'reverse-play-a',
+  }),
+  feature({
+    id: 'sampler-play',
+    calloutNumber: 80,
+    name: 'Sampler S and Sampler C',
+    category: 'pads',
+    shortSummary: 'Sampler S plays once. Sampler C loops until you tap the pad again.',
+    howToUse: ['Tap Sampler for S, then tap Sampler again for C.'],
+    beginnerTip: 'Tap a looping Sampler C pad again to stop it.',
+    controls: { touch: 'Tap Sampler to switch S and C', pointer: 'Click Sampler to switch S and C', keyboard: 'Number keys fire the pads.' },
+    manualSectionId: 'pads',
+    videoTopicId: 'video-pads',
+    helpTarget: 'sampler-play-a',
+  }),
+  feature({
+    id: 'history',
+    calloutNumber: 81,
+    name: 'History',
+    category: 'library',
+    shortSummary: 'History lists songs that played, and played songs turn green.',
+    howToUse: ['Open Library, then History.'],
+    beginnerTip: 'Green rows help you avoid an accidental repeat.',
+    controls: { touch: 'Tap History', pointer: 'Click History', keyboard: 'F opens the library.' },
+    manualSectionId: 'library',
+    videoTopicId: 'video-library',
+    helpTarget: 'history',
+  }),
+  feature({
+    id: 'empty-deck-load',
+    calloutNumber: 82,
+    name: 'Empty deck tap-to-load',
+    category: 'library',
+    shortSummary: 'Tap an empty platter or empty waveform to open the library for that deck.',
+    howToUse: ['Tap the empty platter center or the empty waveform.'],
+    beginnerTip: 'Use this on the quiet deck, not on the song the room hears.',
+    controls: { touch: 'Tap an empty platter or waveform', pointer: 'Click an empty platter or waveform', keyboard: 'F opens the library.' },
+    manualSectionId: 'library',
+    videoTopicId: 'video-library',
+    helpTarget: 'library',
+  }),
 ]
+
+for (const item of FEATURE_CATALOG) {
+  const guide = FEATURE_GUIDANCE[item.id]
+  if (!guide) throw new Error(`Missing rookie guidance for ${item.id}`)
+  item.whatItDoes = guide.whatItDoes
+  item.shortSummary = guide.whatItDoes
+  item.howToUse = guide.howToUse
+  item.proTips = guide.proTips
+  item.rookieMistake = guide.rookieMistake
+  item.beginnerTip = guide.rookieMistake
+}
 
 export const FEATURE_BY_ID = Object.fromEntries(FEATURE_CATALOG.map((item) => [item.id, item])) as Record<string, FeatureHelp>
 

@@ -681,7 +681,10 @@ th .sort { background: none; border: 0; padding: 0; color: var(--muted); letter-
 .manual-section.is-flash { animation: manual-flash 1.4s ease; }
 .manual-section h2 { margin: 8px 0; }
 .manual-section p, .feature-help p, .drill li { color: #d5dbe8; line-height: 1.45; }
-.manual-steps, .feature-help ol, .drill ol { padding-left: 20px; }
+.manual-steps, .feature-help ol, .drill ol, .playbook-recipe ol, .help-card ol, .help-video-steps {
+  list-style: decimal;
+  padding-left: 22px;
+}
 .feature-help, .drill { background: #121722; border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 10px; }
 .feature-help h3 { margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
 .feature-help h3 span, .callout-legend b, .callout-pin {
@@ -689,6 +692,9 @@ th .sort { background: none; border: 0; padding: 0; color: var(--muted); letter-
   background: var(--a); color: #041016; font-size: 11px; font-weight: 700;
 }
 .tip { color: var(--muted); }
+.rookie-mistake { color: #ffd7a8; }
+.playbook-recipe { background: #121722; border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 10px; }
+.playbook-recipe h3 { margin: 0 0 6px; }
 .feature-help dl { display: grid; gap: 4px; margin: 8px 0 0; }
 .feature-help dl div { display: grid; grid-template-columns: 72px 1fr; gap: 8px; font-size: 13px; }
 .feature-help dt { color: var(--muted); }
@@ -748,7 +754,7 @@ th .sort { background: none; border: 0; padding: 0; color: var(--muted); letter-
 .help-lit { box-shadow: 0 0 0 2px #00e5ff, 0 0 16px rgba(0, 229, 255, 0.7) !important; border-radius: 8px; }
 .help-card {
   position: fixed; z-index: 28; width: min(340px, calc(100vw - 16px));
-  max-height: min(460px, calc(100vh - 16px)); overflow: auto;
+  max-height: min(560px, calc(100vh - 16px)); overflow: auto;
   background: #141a26; border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 14px;
   padding: 10px; box-shadow: 0 16px 40px rgba(0,0,0,0.45);
 }
@@ -763,7 +769,7 @@ th .sort { background: none; border: 0; padding: 0; color: var(--muted); letter-
   display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: 999px;
   background: var(--a); color: #041016; font-size: 12px; font-weight: 700;
 }
-.help-card ol { margin: 6px 0; padding-left: 18px; }
+.help-card ol { margin: 6px 0; }
 .help-card p, .help-card li { font-size: 12px; line-height: 1.4; }
 .help-hint, .help-tip { color: var(--muted); margin: 4px 0; }
 .help-actions { display: flex; gap: 6px; margin-top: 8px; }
