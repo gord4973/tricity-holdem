@@ -13,12 +13,12 @@ let live = null;
 let guestTrack = { ctx: null, buf: null, src: null, gain: null, startedAt: 0, offset: 0, playing: false, songKey: '', loading: null };
 
 function clampSingerLeadMs(v) {
-  const n = Math.round((+v || 0) / 10) * 10;
+  const n = Math.round(+v);
   if (!Number.isFinite(n)) return 0;
   return Math.max(-5000, Math.min(5000, n));
 }
 function clampLyricOffsetMs(v) {
-  const n = Math.round((+v || 0) / 25) * 25;
+  const n = Math.round(+v);
   if (!Number.isFinite(n)) return 0;
   return Math.max(-10000, Math.min(10000, n));
 }
@@ -44,9 +44,7 @@ function paintSyncBadge() {
   if (isActiveSinger() && lead !== 0) {
     el.classList.remove('hidden');
     const sign = lead > 0 ? '+' : '-';
-    const abs = Math.abs(lead);
-    const label = abs >= 1000 ? sign + (abs / 1000).toFixed(2) + 's' : sign + abs + ' ms';
-    el.textContent = 'Sync: ' + label;
+    el.textContent = 'Sync: ' + sign + Math.abs(lead) + ' ms';
   } else el.classList.add('hidden');
 }
 

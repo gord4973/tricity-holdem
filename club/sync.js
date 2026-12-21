@@ -7,13 +7,13 @@ const LYRIC_OFFSET_MIN_MS = -10000;
 const LYRIC_OFFSET_MAX_MS = 10000;
 
 function clampSingerLeadMs(v) {
-  const n = Math.round((+v || 0) / 10) * 10;
+  const n = Math.round(+v);
   if (!Number.isFinite(n)) return 0;
   return Math.max(SINGER_LEAD_MIN_MS, Math.min(SINGER_LEAD_MAX_MS, n));
 }
 
 function clampLyricOffsetMs(v) {
-  const n = Math.round((+v || 0) / 25) * 25;
+  const n = Math.round(+v);
   if (!Number.isFinite(n)) return 0;
   return Math.max(LYRIC_OFFSET_MIN_MS, Math.min(LYRIC_OFFSET_MAX_MS, n));
 }
