@@ -2,13 +2,20 @@
 const test = require('node:test'), { describe } = require('node:test'), assert = require('node:assert'), { spawn } = require('node:child_process'), path = require('node:path'), crypto = require('node:crypto');
 const { io } = require('socket.io-client');
 const PORT = 4700 + Math.floor(Math.random() * 80), B = 'http://127.0.0.1:' + PORT, PIN = String(crypto.randomInt(100000, 999999));
-let srv;
+let srv, catalogSongs = [];
 const STATE = path.join('/tmp', 'club-audio-' + PORT + '-' + process.pid + '.json');
 
 test.before(async () => {
   try { require('node:fs').unlinkSync(STATE); } catch (e) {}
   srv = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, CLUB_STATE_PATH: STATE }, stdio: ['ignore', 'pipe', 'pipe'] });
-  for (let i = 0; i < 120; i++) { try { const r = await fetch(B + '/healthz'); if (r.ok) return; } catch (e) {} await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 120; i++) { try { const r = await fetch(B + '/healthz'); if (r.ok) break; } catch (e) {} await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 80; i++) {
+    try {
+      const cat = await (await fetch(B + '/api/club/catalog')).json();
+      if (cat.songs && cat.songs.length >= 5537) { catalogSongs = cat.songs; return; }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 100));
+  }
   throw new Error('server did not start');
 });
 test.after(() => { srv && srv.kill(); });
@@ -48,7 +55,7 @@ describe('karaoke live audio routing', { concurrency: 1 }, () => {
       const joined = await emit(guest, 'guest:join', { pin: auth.pin, name: 'Arm' + PORT });
       assert.equal(joined.ok, 1, joined.error);
       assert.equal(joined.state.guests.find(g => g.id === joined.id).singalong, false);
-      const req = await emit(guest, 'guest:request', { song: auth.catalog[0] });
+      const req = await emit(guest, 'guest:request', { song: catalogSongs[0] });
       assert.equal(req.ok, 1);
       const approved = await emit(host, 'host:queue:approve', { id: req.item.id });
       assert.equal(approved.ok, 1);
@@ -69,15 +76,15 @@ describe('karaoke live audio routing', { concurrency: 1 }, () => {
       const auth = await emit(host, 'host:auth', { pw: PIN });
       const ga = await emit(a, 'guest:join', { pin: auth.pin, name: 'CueA' + PORT });
       const gb = await emit(b, 'guest:join', { pin: auth.pin, name: 'CueB' + PORT });
-      const ra = await emit(a, 'guest:request', { song: auth.catalog[0] });
-      const rb = await emit(b, 'guest:request', { song: auth.catalog[1] || auth.catalog[0] });
+      const ra = await emit(a, 'guest:request', { song: catalogSongs[0] });
+      const rb = await emit(b, 'guest:request', { song: catalogSongs[1] || catalogSongs[0] });
       await emit(host, 'host:queue:approve', { id: ra.item.id });
       await emit(host, 'host:queue:approve', { id: rb.item.id });
       const cued = await emit(host, 'host:queue:cue', { id: rb.item.id });
       assert.equal(cued.ok, 1, cued.error);
       assert.equal(cued.state.now.id, rb.item.id);
       assert.equal(cued.state.now.guestId, gb.id);
-      assert.equal(cued.state.song.id, (auth.catalog[1] || auth.catalog[0]).id);
+      assert.equal(cued.state.song.id, (catalogSongs[1] || catalogSongs[0]).id);
       assert.equal(cued.state.guests.find(g => g.id === gb.id).singalong, true);
       assert.equal(ga.ok, 1);
     } finally { host.close(); a.close(); b.close(); }
@@ -113,7 +120,7 @@ describe('karaoke live audio routing', { concurrency: 1 }, () => {
       const a = await emit(singer, 'guest:join', { pin: auth.pin, name: 'Sing' + PORT });
       const b = await emit(listener, 'guest:join', { pin: auth.pin, name: 'Hear' + PORT });
       assert.equal(a.ok, 1, a.error); assert.equal(b.ok, 1, b.error);
-      const req = await emit(singer, 'guest:request', { song: auth.catalog[0] });
+      const req = await emit(singer, 'guest:request', { song: catalogSongs[0] });
       await emit(host, 'host:queue:approve', { id: req.item.id });
       await emit(host, 'host:next', {});
       await emit(singer, 'guest:mic', { status: 'on', on: true, level: 0.5 });
@@ -160,7 +167,7 @@ describe('karaoke live audio routing', { concurrency: 1 }, () => {
     try {
       const auth = await emit(host, 'host:auth', { pw: PIN });
       const joined = await emit(guest, 'guest:join', { pin: auth.pin, name: 'Yt' + PORT });
-      const top = auth.catalog.find(s => s.source === 'drive-catalog');
+      const top = catalogSongs.find(s => s.source === 'drive-catalog');
       assert.ok(top && top.youtubeQuery);
       const req = await emit(guest, 'guest:request', { song: top });
       assert.equal(req.ok, 1, req.error);

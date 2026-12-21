@@ -1,8 +1,9 @@
 'use strict';
-// Karaokee catalog: 4 studio multi-tracks, 500 Top North American songs, then synth demos.
+// Karaokee catalog: 4 studio multi-tracks, 500 Top North American songs, Billboard Year-End Hot 100 (1970-2026), then synth demos.
 const fs = require('fs'), path = require('path');
 
-const DRIVE_JSON = path.join(__dirname, 'data', 'karaokee-drive-500.json');
+const LIBRARY_JSON = path.join(__dirname, 'data', 'karaokee-catalog-1970-2026.json');
+const DRIVE_JSON = LIBRARY_JSON;
 const SONGS_DIR = path.join(__dirname, '..', 'public', 'club', 'songs');
 const DEFAULT_DRIVE_FOLDER_ID = '1bDYLrU2vQ7sBy1zT284Uu1xCdUb_fak9';
 
@@ -39,26 +40,39 @@ function studioFile(songId, file) {
   return fs.existsSync(p) ? p : null;
 }
 
+function librarySource(s) {
+  if (s && s.source === 'billboard') return 'billboard';
+  return 'drive-catalog';
+}
+
 function loadDriveLibrary() {
-  const raw = JSON.parse(fs.readFileSync(DRIVE_JSON, 'utf8'));
-  const songs = (raw.songs || []).map(s => ({
-    id: String(s.id),
-    rank: s.rank,
-    title: s.title,
-    artist: s.artist,
-    decade: s.decade,
-    genre: s.genre,
-    duet: !!s.duet,
-    crowdPleaser: !!s.crowdPleaser,
-    key: s.key,
-    bpm: s.bpm,
-    duration: s.durationSec || s.duration || null,
-    youtubeQuery: s.youtubeQuery || ((s.title || '') + ' ' + (s.artist || '') + ' karaoke lyrics'),
-    youtubeId: s.youtubeId || undefined,
-    driveFileId: s.driveFileId || undefined,
-    source: 'drive-catalog',
-    stems: false,
-  }));
+  const raw = JSON.parse(fs.readFileSync(LIBRARY_JSON, 'utf8'));
+  const songs = (raw.songs || []).map(s => {
+    const source = librarySource(s);
+    const song = {
+      id: String(s.id),
+      rank: s.rank,
+      title: s.title,
+      artist: s.artist,
+      decade: s.decade,
+      genre: s.genre,
+      duet: !!s.duet,
+      crowdPleaser: !!s.crowdPleaser,
+      key: s.key,
+      bpm: s.bpm,
+      duration: s.durationSec || s.duration || null,
+      youtubeQuery: s.youtubeQuery || ((s.title || '') + ' ' + (s.artist || '') + ' karaoke lyrics'),
+      youtubeId: s.youtubeId || undefined,
+      driveFileId: s.driveFileId || undefined,
+      source,
+      stems: false,
+      top500: source === 'drive-catalog' || !!s.top500,
+    };
+    if (s.chartYear != null) song.chartYear = s.chartYear;
+    if (s.chartRank != null) song.chartRank = s.chartRank;
+    if (Array.isArray(s.chartYears) && s.chartYears.length) song.chartYears = s.chartYears;
+    return song;
+  });
   return {
     driveFolderId: process.env.GOOGLE_DRIVE_FOLDER_ID || raw.driveFolderId || DEFAULT_DRIVE_FOLDER_ID,
     driveFolderUrl: raw.driveFolderUrl || ('https://drive.google.com/drive/folders/' + (raw.driveFolderId || DEFAULT_DRIVE_FOLDER_ID)),
@@ -66,6 +80,10 @@ function loadDriveLibrary() {
     sheetUrl: raw.sheetUrl,
     catalogFileId: raw.catalogFileId,
     catalogFileUrl: raw.catalogFileUrl,
+    title: raw.title,
+    billboardYears: raw.billboardYears,
+    top500Count: raw.top500Count,
+    billboardAddedCount: raw.billboardAddedCount,
     count: songs.length,
     songs,
   };
@@ -81,7 +99,7 @@ function filterSongs(songs, query) {
   const crowd = q.crowd;
   return (songs || []).filter(s => {
     if (needle) {
-      const hay = [s.title, s.artist, s.genre, s.decade, s.source, s.id].join(' ').toLowerCase();
+      const hay = [s.title, s.artist, s.genre, s.decade, s.source, s.id, s.chartYear, s.chartRank].join(' ').toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     if (genre && String(s.genre || '').toLowerCase() !== genre) return false;
@@ -90,9 +108,10 @@ function filterSongs(songs, query) {
       const src = String(s.source || '').toLowerCase();
       if (source === 'studio' && src !== 'studio') return false;
       if ((source === 'drive-catalog' || source === 'top500' || source === 'top-500') && src !== 'drive-catalog') return false;
+      if ((source === 'billboard' || source === 'billboard-top-100' || source === 'hot100') && src !== 'billboard') return false;
       if ((source === 'drive' || source === 'drive-file') && src !== 'drive' && src !== 'drive-file') return false;
       if ((source === 'demo' || source === 'synth') && src !== 'demo') return false;
-      if (!['studio', 'drive-catalog', 'top500', 'top-500', 'drive', 'drive-file', 'demo', 'synth'].includes(source) && src !== source) return false;
+      if (!['studio', 'drive-catalog', 'top500', 'top-500', 'billboard', 'billboard-top-100', 'hot100', 'drive', 'drive-file', 'demo', 'synth'].includes(source) && src !== source) return false;
     }
     if (duet === '1' || duet === 'true' || duet === true) { if (!s.duet) return false; }
     if (crowd === '1' || crowd === 'true' || crowd === true) { if (!s.crowdPleaser) return false; }
@@ -105,6 +124,7 @@ function sourceBadge(song) {
   if (src === 'studio') return 'Studio Multi-Track';
   if (src === 'drive' || src === 'drive-file') return 'Google Drive';
   if (src === 'drive-catalog') return 'Top 500';
+  if (src === 'billboard') return 'Billboard';
   if (src === 'demo') return 'Synth Demo';
   if (src === 'youtube') return 'YouTube';
   if (src === 'import' || src === 'separated') return 'Local Upload';
@@ -113,5 +133,5 @@ function sourceBadge(song) {
 
 module.exports = {
   STUDIO_SONGS, studioSongs, studioFile, loadDriveLibrary, filterSongs, sourceBadge,
-  DRIVE_JSON, SONGS_DIR, DEFAULT_DRIVE_FOLDER_ID,
+  DRIVE_JSON, LIBRARY_JSON, SONGS_DIR, DEFAULT_DRIVE_FOLDER_ID,
 };

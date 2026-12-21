@@ -1,13 +1,29 @@
 // TriCity Club smoke: routes, casino untouched, socket queue, guide-vocal latch.
-const test = require('node:test'), { describe } = require('node:test'), assert = require('node:assert'), { spawn } = require('node:child_process'), path = require('node:path'), crypto = require('node:crypto');
+const test = require('node:test'), { describe } = require('node:test'), assert = require('node:assert'), { spawn } = require('node:child_process'), path = require('node:path'), crypto = require('node:crypto'), http = require('node:http'), zlib = require('node:zlib');
 const { io } = require('socket.io-client');
 const PORT = 4500 + Math.floor(Math.random() * 80), B = 'http://127.0.0.1:' + PORT, PIN = String(crypto.randomInt(100000, 999999));
-let srv;
+let srv, catalogSongs = [];
 const STATE = path.join('/tmp', 'club-state-' + PORT + '-' + process.pid + '.json');
+function rawGet(urlPath, headers) {
+  return new Promise((resolve, reject) => {
+    http.get(B + urlPath, { headers: headers || {} }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    }).on('error', reject);
+  });
+}
 test.before(async () => {
   try { require('node:fs').unlinkSync(STATE); } catch (e) {}
   srv = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, RENDER_GIT_COMMIT: 'abc1234567', CLUB_STATE_PATH: STATE }, stdio: ['ignore', 'pipe', 'pipe'] });
-  for (let i = 0; i < 120; i++) { try { const r = await fetch(B + '/healthz'); if (r.ok) return; } catch (e) {} await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 120; i++) { try { const r = await fetch(B + '/healthz'); if (r.ok) break; } catch (e) {} await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 80; i++) {
+    try {
+      const cat = await (await fetch(B + '/api/club/catalog')).json();
+      if (cat.songs && cat.songs.length >= 5537) { catalogSongs = cat.songs; return; }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 100));
+  }
   throw new Error('server did not start');
 });
 test.after(() => { srv && srv.kill(); });
@@ -64,13 +80,46 @@ test('casino root and club routes', async () => {
   assert.equal((await get('/club/art/club-entrance-wide.jpg')).status, 200);
   assert.equal((await get('/club/art/club-entrance-tall.jpg')).status, 200);
   const cat = await (await get('/api/club/catalog')).json();
-  assert.ok(cat.songs.length >= 509, 'catalog should include studio, Top 500, and demo songs');
+  assert.ok(cat.songs.length >= 5537, 'catalog should include studio, 5,528 library songs, and demo songs');
   assert.equal(cat.songs[0].id, 'south-of-the-water');
   assert.equal(cat.songs[0].source, 'studio');
   assert.equal(cat.songs[0].stems, true);
   assert.equal(cat.songs[3].id, 'over-the-top');
+  assert.equal(cat.songs.filter(s => s.source === 'studio').length, 4);
   assert.equal(cat.songs.filter(s => s.source === 'drive-catalog').length, 500);
+  assert.equal(cat.songs.filter(s => s.source === 'billboard').length, 5028);
   assert.equal(cat.songs.filter(s => s.source === 'demo').length, 5);
+  const billboard = cat.songs.filter(s => s.source === 'billboard');
+  assert.ok(billboard.every(s => s.chartYear && s.chartRank && s.decade && s.genre && s.youtubeQuery));
+  const years = new Set(billboard.map(s => s.chartYear));
+  assert.equal(Math.min(...years), 1970);
+  assert.equal(Math.max(...years), 2026);
+  assert.equal(years.size, 57);
+  const yearHits = y => cat.songs.filter(s => s.chartYear === y || (s.chartYears || []).includes(y)).length;
+  assert.equal(yearHits(1970), 100);
+  assert.equal(yearHits(2026), 100);
+  assert.ok(billboard.some(s => s.chartYear === 1970 && s.id.startsWith('bb-1970-')));
+  assert.ok(billboard.some(s => s.chartYear === 2026 && s.id.startsWith('bb-2026-')));
+  const decade = await (await get('/api/club/catalog?decade=1980s')).json();
+  assert.ok(decade.songs.length >= 1);
+  assert.ok(decade.songs.every(s => s.decade === '1980s'));
+  const hot = await (await get('/api/club/catalog?source=billboard')).json();
+  assert.equal(hot.songs.length, 5028);
+  const plain = await rawGet('/api/club/catalog', { 'Accept-Encoding': 'identity' });
+  assert.equal(plain.status, 200);
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.match(String(plain.headers.vary || ''), /Accept-Encoding/i);
+  assert.ok(plain.headers.etag);
+  const gz = await rawGet('/api/club/catalog', { 'Accept-Encoding': 'gzip' });
+  assert.equal(gz.status, 200);
+  assert.equal(gz.headers['content-encoding'], 'gzip');
+  assert.match(String(gz.headers.vary || ''), /Accept-Encoding/i);
+  assert.equal(gz.headers.etag, plain.headers.etag);
+  assert.ok(gz.body.length < plain.body.length * 0.4, 'gzip catalog should be far smaller than raw JSON');
+  const inflated = JSON.parse(zlib.gunzipSync(gz.body).toString('utf8'));
+  assert.equal(inflated.songs.length, cat.songs.length);
+  const cached = await rawGet('/api/club/catalog', { 'Accept-Encoding': 'gzip', 'If-None-Match': gz.headers.etag });
+  assert.equal(cached.status, 304);
   assert.equal((await get(cat.songs[0].guide)).status, 200);
   for (const id of ['south-of-the-water', 'milk-cow-blues', 'im-alright', 'over-the-top']) {
     for (const file of ['instrumental.mp3', 'vocals.mp3', 'lyrics.lrc']) {
@@ -107,7 +156,7 @@ test('socket room, queue, rotation, singalong', async () => {
   try {
     const auth = await new Promise(res => host.emit('host:auth', { pw: PIN }, res));
     assert.equal(auth.ok, 1); assert.match(auth.pin, /^\d{4}$/);
-    const song = auth.catalog[0];
+    const song = catalogSongs[0];
     const joined = await new Promise(res => guest.emit('guest:join', { pin: auth.pin, name: 'Ada' + PORT }, res));
     assert.equal(joined.ok, 1, joined.error);
     const req = await new Promise(res => guest.emit('guest:request', { song }, res));
@@ -159,7 +208,7 @@ test('karaoke scoring uses the casino quiz point band and leaderboard', async ()
     const off = await new Promise(res => voter.emit('guest:vote', { stars: 5 }, res));
     assert.ok(off.error);
     await new Promise(res => host.emit('host:settings', { scoring: true }, res));
-    const scoredReq = await new Promise(res => singer.emit('guest:request', { song: auth.catalog[0] }, res));
+    const scoredReq = await new Promise(res => singer.emit('guest:request', { song: catalogSongs[0] }, res));
     assert.equal(scoredReq.ok, 1);
     assert.equal(scoredReq.item.status, 'pending');
     await new Promise(res => host.emit('host:queue:approve', { id: scoredReq.item.id }, res));
@@ -189,10 +238,10 @@ test('guest song requests stay pending until the host approves or declines', asy
     assert.equal(auth.ok, 1);
     const joined = await new Promise(res => guest.emit('guest:join', { pin: auth.pin, name: 'Req' + PORT }, res));
     assert.equal(joined.ok, 1, joined.error);
-    const pendingReq = await new Promise(res => guest.emit('guest:request', { song: auth.catalog[0] }, res));
+    const pendingReq = await new Promise(res => guest.emit('guest:request', { song: catalogSongs[0] }, res));
     assert.equal(pendingReq.ok, 1, pendingReq.error);
     assert.equal(pendingReq.item.status, 'pending');
-    assert.equal(pendingReq.item.song.artist, auth.catalog[0].artist);
+    assert.equal(pendingReq.item.song.artist, catalogSongs[0].artist);
     assert.equal(pendingReq.item.song.source, 'studio');
     const afterRequest = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'pending-check' }, () => {}); });
     assert.ok(afterRequest.queue.some(q => q.id === pendingReq.item.id && q.status === 'pending'));
@@ -201,11 +250,11 @@ test('guest song requests stay pending until the host approves or declines', asy
     const afterNext = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'next-check' }, () => {}); });
     assert.ok(!afterNext.now || afterNext.now.id !== pendingReq.item.id);
     assert.ok(afterNext.queue.some(q => q.id === pendingReq.item.id && q.status === 'pending'));
-    const hostAdd = await new Promise(res => host.emit('host:queue:add', { song: auth.catalog[1] || auth.catalog[0] }, res));
+    const hostAdd = await new Promise(res => host.emit('host:queue:add', { song: catalogSongs[1] || catalogSongs[0] }, res));
     assert.equal(hostAdd.ok, 1, hostAdd.error);
     const afterHostAdd = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'host-add' }, () => {}); });
     assert.ok(afterHostAdd.queue.some(q => q.name === 'Host' && q.status === 'approved'));
-    const topSong = auth.catalog.find(s => s.source === 'drive-catalog');
+    const topSong = catalogSongs.find(s => s.source === 'drive-catalog');
     const declined = await new Promise(res => guest.emit('guest:request', { song: topSong }, res));
     assert.equal(declined.ok, 1, declined.error);
     assert.equal(declined.item.status, 'pending');

@@ -1,6 +1,6 @@
 'use strict';
 // TriCity Club / Karaokee: socket namespace /club, host PIN, guest join, queue, stage sync, persistence.
-const crypto = require('crypto'), fs = require('fs'), path = require('path');
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const { openStore } = require('./persist');
 const Demo = require('./demo');
 const Library = require('./library');
@@ -14,6 +14,7 @@ module.exports = function attach({ app, io, pwOk }) {
   const nsp = io.of('/club');
   const tok = () => crypto.randomBytes(16).toString('hex');
   let store = null, catalog = [], driveSongs = [], libraryMeta = null, saveTimer = null;
+  let catalogWire = { key: '', json: '', gzip: null, etag: '' };
   const state = {
     pin: null, hostSid: null, created: 0,
     guests: {}, // id -> { id, name, token, sid, singalong, level, admitted, keyShift, guideLevel, micStatus, transport }
@@ -115,7 +116,7 @@ module.exports = function attach({ app, io, pwOk }) {
       await ready;
       ensureSession();
       state.hostSid = s.id; s.data.host = true;
-      ok(cb, { pin: state.pin, state: view(), catalog });
+      ok(cb, { pin: state.pin, state: view(), songs: catalog.length });
       nsp.emit('rtc:hello', { id: 'host', role: 'host' });
       broadcast();
     });
@@ -124,7 +125,7 @@ module.exports = function attach({ app, io, pwOk }) {
       await ready;
       ensureSession();
       state.hostSid = s.id; s.data.host = true;
-      ok(cb, { pin: state.pin, state: view(), catalog });
+      ok(cb, { pin: state.pin, state: view(), songs: catalog.length });
       nsp.emit('rtc:hello', { id: 'host', role: 'host' });
       broadcast();
     });
@@ -476,6 +477,7 @@ module.exports = function attach({ app, io, pwOk }) {
       instrumental: merged.instrumental, guide: merged.guide, backing: merged.backing, lrc: merged.lrc, lrcText: merged.lrcText,
       key: merged.key, bpm: merged.bpm, duration: merged.duration, duet: !!merged.duet,
       crowdPleaser: !!merged.crowdPleaser, rank: merged.rank,
+      chartYear: merged.chartYear, chartRank: merged.chartRank, top500: !!merged.top500,
     };
   }
   function rebuildCatalog() {
@@ -498,13 +500,51 @@ module.exports = function attach({ app, io, pwOk }) {
 
   // ---- HTTP ----
   app.get('/api/club/status', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, pin: state.pin, guests: Object.keys(state.guests).length, webrtc: !!(process.env.CLOUDFLARE_APP_ID && process.env.CLOUDFLARE_APP_TOKEN), store: store && store.kind, songs: catalog.length, driveFolderId: Drive.folderId() }); });
-  app.get('/api/club/catalog', async (q, r) => {
-    await ready; r.set('Cache-Control', 'no-store');
-    const songs = Catalog.filterSongs(catalog, q.query || {});
-    r.json({
+  function catalogVersion() {
+    return [catalog.length, driveSongs.length, libraryMeta && libraryMeta.count, driveSongs.map(s => s.id).join(',')].join('|');
+  }
+  function wantsGzip(req) {
+    const ae = String(req.headers['accept-encoding'] || '');
+    if (!/\bgzip\b/i.test(ae)) return false;
+    return !/\bgzip\s*;\s*q=0(?:\.0+)?\b/i.test(ae);
+  }
+  function catalogPayload(query) {
+    const songs = Catalog.filterSongs(catalog, query || {});
+    return {
       ok: 1, songs, total: catalog.length, filtered: songs.length,
       library: libraryMeta ? { driveFolderId: Drive.folderId(), driveFolderUrl: libraryMeta.driveFolderUrl, sheetUrl: libraryMeta.sheetUrl, sheetId: libraryMeta.sheetId, count: libraryMeta.count } : null,
-    });
+    };
+  }
+  function sendCatalog(req, res, payload, cacheable) {
+    const key = catalogVersion() + (cacheable ? '|full' : '|' + JSON.stringify(req.query || {}));
+    let json, gzip, etag;
+    if (cacheable && catalogWire.key === key && catalogWire.gzip) {
+      json = catalogWire.json; gzip = catalogWire.gzip; etag = catalogWire.etag;
+    } else {
+      json = JSON.stringify(payload);
+      gzip = zlib.gzipSync(Buffer.from(json), { level: 6 });
+      etag = '"' + crypto.createHash('sha1').update(cacheable ? catalogVersion() : json).digest('hex') + '"';
+      if (cacheable) catalogWire = { key, json, gzip, etag };
+    }
+    res.set('Vary', 'Accept-Encoding');
+    res.set('ETag', etag);
+    res.set('Cache-Control', 'private, max-age=30, must-revalidate');
+    const inm = String(req.headers['if-none-match'] || '');
+    if (inm && inm === etag) return res.status(304).end();
+    if (wantsGzip(req)) {
+      res.set('Content-Encoding', 'gzip');
+      res.set('Content-Type', 'application/json; charset=utf-8');
+      res.set('Content-Length', String(gzip.length));
+      return res.end(gzip);
+    }
+    res.set('Content-Type', 'application/json; charset=utf-8');
+    return res.send(json);
+  }
+  app.get('/api/club/catalog', async (q, r) => {
+    await ready;
+    const query = q.query || {};
+    const cacheable = !query.q && !query.genre && !query.decade && !query.source && query.duet == null && query.crowd == null;
+    sendCatalog(q, r, catalogPayload(query), cacheable);
   });
   app.get('/club/songs/:song/:file', (q, r) => {
     const p = Catalog.studioFile(q.params.song, q.params.file);

@@ -4,7 +4,7 @@ const express = require('express'), http = require('http'), fs = require('fs'), 
 const { Table, blindsFor, rankPlayers } = require('./engine');
 const Bots = require('./bots');
 const Stats = require('./stats');
-const app = express(), srv = http.createServer(app), io = require('socket.io')(srv, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 30000 });
+const app = express(), srv = http.createServer(app), io = require('socket.io')(srv, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 30000, maxHttpBufferSize: 8e6 });
 const PWF = path.join(__dirname, 'data/host_password.txt');
 fs.mkdirSync(path.dirname(PWF), { recursive: true });
 if (!process.env.HOST_PIN && !fs.existsSync(PWF)) fs.writeFileSync(PWF, String(crypto.randomInt(100000, 999999)), { mode: 0o600 });
