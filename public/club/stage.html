@@ -4,11 +4,18 @@
 <body class=stage>
 <div id=stageTop><span id=who>TRICITY CLUB</span><span id=clock>KARAOKEE</span></div>
 <div id=nextBanner>Next up</div>
+<div id=stageNow class=hidden><div id=stageSong></div><div id=stageSinger></div></div>
 <div id=stageYt class=hidden></div>
 <div id=stageLyrics><div class="line" id=cur>Welcome to the stage</div><div class="line next" id=nxt></div></div>
 <div id=stageScore></div>
 <div id=stageBoard class=lb></div>
 <div id=stageFinal class="hidden" style="position:absolute;inset:12% 8%;z-index:6;background:#000d;border-radius:20px;padding:20px;overflow:auto"></div>
+<aside id=stageJoin class=hidden aria-label="Scan to join">
+  <div class=scanLabel>Scan to Join</div>
+  <div class=qrQuiet><img id=stageQr alt="Join QR code" width=220 height=220></div>
+  <div id=stagePin class=stagePin>PIN ····</div>
+  <div id=stageJoinUrl class=stageJoinUrl></div>
+</aside>
 <div id=stageTicker><span id=tick>Welcome to TriCity Club · Karaokee</span></div>
 <script src=/socket.io/socket.io.js></script>
 <script src=/club/lrc.js></script>

@@ -31,7 +31,7 @@ const get = (p, o) => fetch(B + p, { redirect: 'manual', ...o });
 
 test('casino root and club routes', async () => {
   const root = await get('/'); assert.equal(root.status, 302); assert.equal(root.headers.get('location'), '/casino');
-  for (const p of ['/casino', '/club', '/host/club', '/club/play', '/host/karaoke', '/host/dj', '/stage', '/k/1234']) {
+  for (const p of ['/casino', '/club', '/host/club', '/club/play', '/host/karaoke', '/host/dj', '/stage', '/stage?pin=1234', '/k/1234']) {
     const r = await get(p); assert.equal(r.status, 200, p); assert.match(r.headers.get('cache-control') || '', /no-store/);
   }
   const club = await (await get('/club')).text();
@@ -46,6 +46,15 @@ test('casino root and club routes', async () => {
   assert.ok(dj.includes('/host/dj/assets/') && dj.includes('host-gate'));
   const karaokeHtml = await (await get('/host/karaoke')).text();
   assert.ok(karaokeHtml.includes('SONG REQUESTS') && karaokeHtml.includes('pendingRequests'));
+  assert.ok(karaokeHtml.includes('id=stageLink') && karaokeHtml.includes('href=/stage'));
+  const karaokeJs = await (await get('/club/karaoke.js')).text();
+  assert.ok(karaokeJs.includes('/stage?pin='), 'Host Studio Stage button should pass the active room PIN');
+  const stageHtml = await (await get('/stage')).text();
+  assert.ok(stageHtml.includes('id=stageJoin') && stageHtml.includes('Scan to Join'));
+  assert.ok(stageHtml.includes('id=stageQr') && stageHtml.includes('id=stagePin') && stageHtml.includes('id=stageJoinUrl'));
+  const stageJs = await (await get('/club/stage.js')).text();
+  assert.ok(stageJs.includes('stage:watch') && stageJs.includes('/api/qr?u=') && stageJs.includes('/k/'));
+  assert.ok(stageJs.includes("get('pin')") && stageJs.includes('s.pin'));
   assert.ok(!dj.includes('/club/dj.js'), 'legacy custom mixer is not served at /host/dj');
   for (const w of ['deck-processor.js', 'bitcrush-processor.js', 'recorder-processor.js']) {
     const wr = await get('/host/dj/worklets/' + w);
@@ -150,6 +159,32 @@ test('casino root and club routes', async () => {
 });
 
 describe('club session', { concurrency: 1 }, () => {
+test('stage receives the room PIN and join QR target', async () => {
+  const host = io(B + '/club', { transports: ['websocket'] });
+  const stage = io(B + '/club', { transports: ['websocket'] });
+  try {
+    const auth = await new Promise(res => host.emit('host:auth', { pw: PIN }, res));
+    assert.equal(auth.ok, 1); assert.match(auth.pin, /^\d{4}$/);
+    const watched = await new Promise(res => stage.emit('stage:watch', {}, res));
+    assert.equal(watched.ok, 1, watched.error);
+    assert.equal(watched.state.pin, auth.pin);
+    assert.equal(watched.pin, auth.pin);
+    assert.equal(watched.joinPath, '/k/' + auth.pin);
+    const live = await new Promise(res => { stage.once('state', res); host.emit('host:ticker', { text: 'stage-join' }, () => {}); });
+    assert.equal(live.pin, auth.pin);
+    const join = B + '/k/' + auth.pin;
+    const qr = await get('/api/qr?u=' + encodeURIComponent(join));
+    assert.equal(qr.status, 200);
+    assert.match(qr.headers.get('content-type') || '', /svg/);
+    const svg = await qr.text();
+    assert.match(svg, /<svg/i);
+    const pinPage = await get('/stage?pin=' + auth.pin);
+    assert.equal(pinPage.status, 200);
+    const guestJoin = await get('/k/' + auth.pin);
+    assert.equal(guestJoin.status, 200);
+  } finally { host.close(); stage.close(); }
+});
+
 test('socket room, queue, rotation, singalong', async () => {
   const host = io(B + '/club', { transports: ['websocket'] });
   const guest = io(B + '/club', { transports: ['websocket'] });
