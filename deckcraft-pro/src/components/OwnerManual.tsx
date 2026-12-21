@@ -3,6 +3,7 @@ import { FEATURE_BY_ID, FEATURE_CATALOG, featuresForSection } from '../data/feat
 import { MANUAL_DIAGRAMS } from '../data/manualPins'
 import { MANUAL_SECTIONS, PLAYBOOK_RECIPES, QUICK_START_STEPS, SECTION_INTROS, TRAINING_DRILLS } from '../data/manualPages'
 import { assetUrl } from '../lib/assetUrl'
+import { downloadOperatorGuide } from '../lib/operatorGuide'
 import { ShowMeModal, tutorialFeatures } from './ShowMeModal'
 
 export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -57,7 +58,8 @@ export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => v
             {tocOpen ? 'Hide contents' : 'Contents'}
           </button>
           <button type="button" data-testid="manual-videos" onClick={() => go('video-tutorials')}>Video Tutorials</button>
-          <button type="button" data-testid="manual-print" onClick={() => window.print()}>Print / Save as PDF</button>
+          <button type="button" data-testid="manual-print" onClick={() => window.print()}>Print / Save PDF</button>
+          <button type="button" data-testid="manual-download" onClick={() => downloadOperatorGuide()}>Download Guide</button>
           <button type="button" data-testid="manual-close" onClick={onClose}>Close</button>
         </div>
       </header>

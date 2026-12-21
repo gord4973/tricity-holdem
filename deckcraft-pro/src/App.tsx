@@ -6,6 +6,7 @@ import { CenterMixer } from './components/CenterMixer'
 import { DeckColumn } from './components/DeckColumn'
 import { HelpMode } from './components/HelpMode'
 import { LibraryDrawer } from './components/LibraryDrawer'
+import { OperatorGuide } from './components/OperatorGuide'
 import { OwnerManual } from './components/OwnerManual'
 import { PowerGate, QuickStart } from './components/Overlays'
 import { RecorderDrawer } from './components/RecorderDrawer'
@@ -294,6 +295,7 @@ export function App() {
   }
 
   return (
+    <>
     <div
       className="app"
       onDragOver={(event) => event.preventDefault()}
@@ -439,6 +441,8 @@ export function App() {
       {!ready && !manualOpen ? <PowerGate booting={booting} progress={progress} onPower={() => void power()} /> : null}
       <span className="sr-only" data-testid="boot-state">{ready ? 'ready' : 'off'}</span>
     </div>
+    {manualOpen ? <OperatorGuide /> : null}
+    </>
   )
 }
 

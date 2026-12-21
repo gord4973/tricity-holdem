@@ -722,17 +722,30 @@ th .sort { background: none; border: 0; padding: 0; color: var(--muted); letter-
   .manual-toc { position: static; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
   .manual-toc.is-collapsed { display: none; }
 }
+.operator-guide-root { display: none; }
 @media print {
-  body, .app, .manual-shell, .manual-pages { background: white !important; color: #111 !important; height: auto !important; overflow: visible !important; }
-  .topbar, .console, .power-gate, .overlay, .manual-bar-actions, .toc-toggle, .back-diagrams, .help-video, .manual-show-me, .status-toast { display: none !important; }
-  .manual-shell { position: static; }
-  .manual-body { display: block; }
-  .manual-toc { display: none; }
-  .manual-pages { overflow: visible; padding: 0; }
-  .manual-section, .feature-help, .drill { break-inside: avoid; background: white; color: #111; border-color: #ccc; }
-  .manual-section p, .feature-help p, .drill li, .tip { color: #222; }
-  .callout-pin { box-shadow: none; }
-  a { color: #111; }
+  html, body, #root, .app, .manual-shell, .manual-body, .manual-pages, .console, .overlay {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    display: block !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .app, .topbar, .console, .power-gate, .overlay, .manual-shell, .help-banner, .help-dots, .help-card, .help-video, .status-toast {
+    display: none !important;
+  }
+  .operator-guide-root, .operator-guide {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
 }
 
 .topbar button.help-on {
