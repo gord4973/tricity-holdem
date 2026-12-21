@@ -10,22 +10,40 @@ let ytPlayer = null, ytMountedId = '', browser = null, libraryMeta = null, lastY
 let live = null, loadedSongId = '', loadWait = Promise.resolve();
 let measuredLatency = { ms: 0, path: 'idle' };
 const ytPrefetch = new Map();
+const SINGER_LEAD_MIN_MS = -5000, SINGER_LEAD_MAX_MS = 5000;
+const LYRIC_OFFSET_MIN_MS = -10000, LYRIC_OFFSET_MAX_MS = 10000;
+function clampSingerLeadMs(v) {
+  const n = Math.round((+v || 0) / 10) * 10;
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(SINGER_LEAD_MIN_MS, Math.min(SINGER_LEAD_MAX_MS, n));
+}
+function clampLyricOffsetMs(v) {
+  const n = Math.round((+v || 0) / 25) * 25;
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(LYRIC_OFFSET_MIN_MS, Math.min(LYRIC_OFFSET_MAX_MS, n));
+}
 function lyricOffsetMs() {
   const s = st && st.settings || {};
-  if (s.lyricOffsetMs != null) return +s.lyricOffsetMs || 0;
-  return +s.lyricsOffset || 0;
+  if (s.lyricOffsetMs != null) return clampLyricOffsetMs(s.lyricOffsetMs);
+  return clampLyricOffsetMs(s.lyricsOffset || 0);
 }
-function singerLeadMs() { return (st && st.settings && +st.settings.singerLeadMs) || 0; }
+function singerLeadMs() { return clampSingerLeadMs(st && st.settings && st.settings.singerLeadMs); }
+function formatSyncMs(ms) {
+  ms = Math.round(+ms || 0);
+  if (!ms) return '0 ms';
+  const sign = ms > 0 ? '+' : '-';
+  const abs = Math.abs(ms);
+  if (abs >= 1000) return sign + (abs / 1000).toFixed(2) + 's';
+  return sign + abs + ' ms';
+}
 function formatLead(ms) {
   ms = Math.round(+ms || 0);
-  if (ms > 0) return '+' + ms + ' ms (singer earlier)';
-  if (ms < 0) return ms + ' ms (singer later)';
+  if (ms > 0) return formatSyncMs(ms) + ' (singer earlier)';
+  if (ms < 0) return formatSyncMs(ms) + ' (singer later)';
   return '0 ms';
 }
 function formatLyric(ms) {
-  ms = Math.round(+ms || 0);
-  if (ms > 0) return '+' + ms + ' ms';
-  return ms + ' ms';
+  return formatSyncMs(ms);
 }
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.className = 'toast show'; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 2400); }
@@ -524,16 +542,16 @@ $('key').oninput = () => { $('keyV').textContent = $('key').value; engine.setKey
 $('tempo').oninput = () => { $('tempoV').textContent = $('tempo').value + '%'; engine.setTempo(+$('tempo').value); emit('host:mixer', { tempo: +$('tempo').value }); };
 $('loud').oninput = () => { $('loudV').textContent = $('loud').value; if (engine.musicBus) engine.musicBus.gain.value = $('loud').value / 100; };
 $('songLimit').onchange = () => emit('host:settings', { songLimit: +$('songLimit').value });
-$('singerLead').oninput = () => { $('singerLeadV').textContent = formatLead(+$('singerLead').value); sendSync({ singerLeadMs: +$('singerLead').value }); };
-$('lyricOff').oninput = () => { $('lyricOffV').textContent = formatLyric(+$('lyricOff').value); sendSync({ lyricOffsetMs: +$('lyricOff').value }); };
+$('singerLead').oninput = () => { const v = clampSingerLeadMs(+$('singerLead').value); $('singerLead').value = String(v); $('singerLeadV').textContent = formatLead(v); sendSync({ singerLeadMs: v }); };
+$('lyricOff').oninput = () => { const v = clampLyricOffsetMs(+$('lyricOff').value); $('lyricOff').value = String(v); $('lyricOffV').textContent = formatLyric(v); sendSync({ lyricOffsetMs: v }); };
 $('singerNudges').onclick = e => {
   const b = e.target.closest('[data-lead]'); if (!b) return;
-  const next = b.dataset.lead === '0' ? 0 : singerLeadMs() + (+b.dataset.lead);
+  const next = b.dataset.lead === '0' ? 0 : clampSingerLeadMs(singerLeadMs() + (+b.dataset.lead));
   sendSync({ singerLeadMs: next });
 };
 $('lyricNudges').onclick = e => {
   const b = e.target.closest('[data-lyric]'); if (!b) return;
-  const next = b.dataset.lyric === '0' ? 0 : lyricOffsetMs() + (+b.dataset.lyric);
+  const next = b.dataset.lyric === '0' ? 0 : clampLyricOffsetMs(lyricOffsetMs() + (+b.dataset.lyric));
   sendSync({ lyricOffsetMs: next });
 };
 $('autoSyncBtn').onclick = async () => {
@@ -666,6 +684,10 @@ window.KaraokeeHost = {
   toggleHostMic,
   singerLeadMs,
   lyricOffsetMs,
+  clampSingerLeadMs,
+  clampLyricOffsetMs,
+  formatLead,
+  formatLyric,
   measuredLatency: () => measuredLatency,
   refreshLatency,
 };

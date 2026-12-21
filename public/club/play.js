@@ -12,12 +12,22 @@ let guestBrowser = null, guestYt = null, guestYtId = '';
 let live = null;
 let guestTrack = { ctx: null, buf: null, src: null, gain: null, startedAt: 0, offset: 0, playing: false, songKey: '', loading: null };
 
+function clampSingerLeadMs(v) {
+  const n = Math.round((+v || 0) / 10) * 10;
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-5000, Math.min(5000, n));
+}
+function clampLyricOffsetMs(v) {
+  const n = Math.round((+v || 0) / 25) * 25;
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-10000, Math.min(10000, n));
+}
 function lyricOffsetMs() {
   const s = st && st.settings || {};
-  if (s.lyricOffsetMs != null) return +s.lyricOffsetMs || 0;
-  return +s.lyricsOffset || 0;
+  if (s.lyricOffsetMs != null) return clampLyricOffsetMs(s.lyricOffsetMs);
+  return clampLyricOffsetMs(s.lyricsOffset || 0);
 }
-function singerLeadMs() { return (st && st.settings && +st.settings.singerLeadMs) || 0; }
+function singerLeadMs() { return clampSingerLeadMs(st && st.settings && st.settings.singerLeadMs); }
 function isActiveSinger() { return !!(st && st.now && st.now.guestId === me); }
 function hostPlayhead() {
   if (!st) return 0;
@@ -33,7 +43,10 @@ function paintSyncBadge() {
   const lead = singerLeadMs();
   if (isActiveSinger() && lead !== 0) {
     el.classList.remove('hidden');
-    el.textContent = 'Sync: ' + (lead > 0 ? '+' : '') + lead + ' ms';
+    const sign = lead > 0 ? '+' : '-';
+    const abs = Math.abs(lead);
+    const label = abs >= 1000 ? sign + (abs / 1000).toFixed(2) + 's' : sign + abs + ' ms';
+    el.textContent = 'Sync: ' + label;
   } else el.classList.add('hidden');
 }
 
