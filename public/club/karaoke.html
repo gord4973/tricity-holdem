@@ -17,12 +17,14 @@
     <div class=modeToggle><button type=button id=easyBtn class=on>Easy</button><button type=button id=proBtn>Pro</button></div>
     <span class=pill id=pinPill>PIN ····</span>
     <span class=pill id=rtcBadge>Audio: local</span>
+    <button type=button id=hostMicBtn class="hostMicBtn off" aria-pressed="false">Host Mic: OFF</button>
     <span class=sp></span>
     <a class=pill href=/stage target=_blank>Stage</a>
     <a class=pill href=/host/dj>DJ</a>
     <button class="pill icon muteBtn" type=button>🔊</button>
     <label class=pill style="gap:8px"><input id=scoringToggle type=checkbox style="width:auto"> Scoring</label>
   </div>
+  <button type=button id=audioUnlock class="banner audioUnlock hidden">Tap to Enable Host Audio</button>
   <div id=btBanner class="banner hidden">Bluetooth or high-latency input detected. For iPad Pro, a wired mic through a USB-C audio interface stays in time with the track.</div>
   <div class=kgrid>
     <section class=pane>
@@ -53,43 +55,60 @@
         <div id=finalStand class="hidden"></div>
       </div>
     </section>
-    <section class=pane>
-      <div id=nowTitle style="font:900 28px 'Playfair Display',serif;color:#fff3c4">Pick a song</div>
-      <div id=stemBadge class=badge>STEMS</div>
-      <div class=lyrics id=lyrics><div class=cur>Lyrics appear here</div><div class=next></div></div>
-      <canvas id=cdgCanvas class=hidden style="width:100%;image-rendering:pixelated;background:#000;border-radius:8px"></canvas>
-      <div id=yt class=hidden></div>
-      <div id=ytPick class="ytPick hidden">
-        <div class=banner id=ytNow>YouTube karaoke track</div>
-        <div id=ytAlts></div>
-        <div style="display:flex;gap:6px;margin-top:6px"><input id=ytPaste placeholder="Paste a YouTube karaoke URL"><button type=button id=ytPasteGo>Use link</button></div>
+    <section class="pane stagePane">
+      <div class=stageScroll>
+        <div id=nowTitle style="font:900 28px 'Playfair Display',serif;color:#fff3c4">Pick a song</div>
+        <div id=stemBadge class=badge>STEMS</div>
+        <div class=lyrics id=lyrics><div class=cur>Lyrics appear here</div><div class=next></div></div>
+        <canvas id=cdgCanvas class=hidden style="width:100%;image-rendering:pixelated;background:#000;border-radius:8px"></canvas>
+        <div id=yt class=hidden></div>
+        <div id=ytTapHint class="banner hidden">Tap video to start sound on iPad</div>
+        <div id=ytPick class="ytPick hidden">
+          <div class=ytHead>
+            <div class=banner id=ytNow>YouTube karaoke track</div>
+            <label class=ytSwitch>Switch Video <select id=ytSelect aria-label="Switch YouTube video"></select></label>
+          </div>
+          <div id=ytAlts class=hidden></div>
+          <div class=ytPasteRow><input id=ytPaste placeholder="Paste a YouTube karaoke URL"><button type=button id=ytPasteGo>Use link</button></div>
+        </div>
+        <div class=proOnly>
+          <div class=fader><span>Loudness</span><input id=loud type=range min=0 max=100 value=90><b id=loudV>90</b></div>
+          <p class=banner>Guest song requests always wait for host approval.</p>
+          <label>Songs per singer <input id=songLimit type=number min=1 max=8 value=2></label>
+          <div class=fader><span>Lyric offset</span><input id=offset type=range min=-1500 max=1500 value=0><b id=offV>0</b></div>
+          <div style="display:flex;gap:6px;margin-top:8px"><input id=ticker maxlength=140 placeholder="Stage ticker"><button id=tickerGo type=button>Send</button></div>
+          <button id=announce type=button style="margin-top:8px">Hold to announce</button>
+        </div>
       </div>
-      <div class=transport>
-        <button class=gold id=playBtn>Play</button>
-        <button id=pauseBtn>Pause</button>
-        <button class=cyan id=nextBtn>Next Singer</button>
-        <button id=skipBtn>Skip</button>
-      </div>
-      <div class=fader><span>Key</span><input id=key type=range min=-12 max=12 value=0><b id=keyV>0</b></div>
-      <div class=fader><span>Tempo</span><input id=tempo type=range min=-25 max=25 value=0><b id=tempoV>0%</b></div>
-      <div class=proOnly>
-        <div class=fader><span>Loudness</span><input id=loud type=range min=0 max=100 value=90><b id=loudV>90</b></div>
-        <p class=banner>Guest song requests always wait for host approval.</p>
-        <label>Songs per singer <input id=songLimit type=number min=1 max=8 value=2></label>
-        <div class=fader><span>Lyric offset</span><input id=offset type=range min=-1500 max=1500 value=0><b id=offV>0</b></div>
-        <div style="display:flex;gap:6px;margin-top:8px"><input id=ticker maxlength=140 placeholder="Stage ticker"><button id=tickerGo type=button>Send</button></div>
-        <button id=announce type=button style="margin-top:8px">Hold to announce</button>
+      <div class=transportDock id=transportDock>
+        <div class=transport>
+          <button class=gold id=playBtn>Play</button>
+          <button id=pauseBtn>Pause</button>
+          <button id=restartBtn>Restart</button>
+          <button class=cyan id=nextBtn>Next Singer ⏭</button>
+          <button id=skipBtn>Skip</button>
+        </div>
+        <div class=dockMix>
+          <div class=latch>
+            <button type=button id=guideLatch class=on>Guide ON</button>
+            <button type=button id=rescue>Rescue</button>
+          </div>
+          <div class=fader><span>Guide</span><input id=fGuide data-fader=guide type=range min=0 max=100 value=70><b id=vGuide>70</b></div>
+          <div class=fader><span>Key</span><input id=key type=range min=-12 max=12 value=0><b id=keyV>0</b></div>
+          <div class=fader><span>Tempo</span><input id=tempo type=range min=-25 max=25 value=0><b id=tempoV>0%</b></div>
+        </div>
       </div>
     </section>
     <section class=pane>
       <h3>GUIDE-VOCAL MIXER</h3>
-      <div class=fader><span>Instrumental</span><input id=fInst data-fader=instrumental type=range min=0 max=100 value=90><b id=vInst>90</b></div>
-      <div class=fader><span>Guide vocal</span><input id=fGuide data-fader=guide type=range min=0 max=100 value=70><b id=vGuide>70</b></div>
-      <div class=fader><span>Backing</span><input id=fBack data-fader=backing type=range min=0 max=100 value=45><b id=vBack>45</b></div>
-      <div class=latch>
-        <button type=button id=guideLatch class=on>Guide ON</button>
-        <button type=button id=rescue>Rescue</button>
+      <div class=hostMicBar>
+        <button type=button id=hostMicBtnMixer class="hostMicBtn off" aria-pressed="false">Host Mic: OFF</button>
+        <span id=hostMicStatus class=hostMicStatus>Host Mic OFF</span>
+        <span class=meter style="width:90px"><i id=hostMicMeter></i></span>
       </div>
+      <div class=fader><span>Host mic</span><input id=hostMicSlider type=range min=0 max=100 value=90><b id=hostMicSliderV>90</b></div>
+      <div class=fader><span>Instrumental</span><input id=fInst data-fader=instrumental type=range min=0 max=100 value=90><b id=vInst>90</b></div>
+      <div class=fader><span>Backing</span><input id=fBack data-fader=backing type=range min=0 max=100 value=45><b id=vBack>45</b></div>
       <div id=noStem class="banner hidden">This track has no separate guide vocal. Key and stem faders are unavailable. Upload a file and use AI separation, or pick a demo stem song.</div>
       <button type=button id=sepBtn class="ghost hidden">Make this song karaoke</button>
       <h3 style="margin-top:12px">VOCAL PRESETS</h3>
@@ -133,14 +152,19 @@
     <img id=qr alt="Join QR" style="width:64px;height:64px;background:#fff;border-radius:8px">
     <span id=joinUrl style="font-size:14px"></span>
     <span class=sp></span>
+    <span class=meterLabel>Singer mic</span>
     <span class=meter style="width:120px"><i id=micMeter></i></span>
+    <span class=meterLabel>Host mic</span>
+    <span class=meter style="width:90px"><i id=hostMicMeterBar></i></span>
+    <span class=pill id=hostMicPill>Host Mic OFF</span>
+    <span class=pill id=liveBadge>Singer audio: idle</span>
   </div>
 </div>
 <div id=wizard class="wizard hidden">
   <div class=card>
     <div id=wizStep class=badge>STEP 1 OF 3</div>
     <h2 id=wizTitle>Choose a microphone</h2>
-    <p id=wizBody style="font:16px/1.4 system-ui">Allow the mic when asked. A wired USB-C interface is best on iPad.</p>
+    <p id=wizBody style="font:16px/1.4 system-ui">Allow the mic when asked. Host Mic stays OFF until you turn it on. A wired USB-C interface is best on iPad.</p>
     <button class=gold id=wizNext style="width:100%;margin-top:12px">Continue</button>
   </div>
 </div>
@@ -149,6 +173,7 @@
 <script src=/club/lrc.js></script>
 <script src=/club/cdg.js></script>
 <script src=/club/audio-engine.js></script>
+<script src=/club/live-audio.js></script>
 <script src=/club/song-browser.js></script>
 <script src=/club/youtube-embed.js></script>
 <script src=/club/karaoke.js></script>

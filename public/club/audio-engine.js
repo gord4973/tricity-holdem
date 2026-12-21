@@ -1,9 +1,17 @@
 'use strict';
-// Karaokee Web Audio engine: stem mixer, guide latch/rescue, pitch/tempo, vocal DSP.
+// Karaokee Web Audio engine: stem mixer, guide latch/rescue, pitch/tempo, vocal DSP, iOS unlock, remote singers.
 (() => {
 const RAMP = 0.05; // 50 ms guide fade
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAAA';
 
 function midiRatio(semi) { return Math.pow(2, semi / 12); }
+
+function rmsFromAnalyser(analyser) {
+  if (!analyser) return 0;
+  const a = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(a);
+  let s = 0; for (let i = 0; i < a.length; i++) { const v = (a[i] - 128) / 128; s += v * v; }
+  return Math.min(1, Math.sqrt(s / a.length) * 3);
+}
 
 class GuideMixer {
   constructor() {
@@ -36,26 +44,87 @@ class KaraokeEngine {
     this.nodesReady = false;
     this.youtube = null;
     this.mode = 'stems';
+    this.remoteSingers = {};
+    this.relayPlayers = {};
+    this.unlockAudio = null;
+    this.workletsReady = false;
+    this.hostMicOn = false;
+    this.hostMicSlider = 0.9;
   }
-  async ensure() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') await this.ctx.resume(); return; }
+  audioState() { return this.ctx ? this.ctx.state : 'closed'; }
+  // Must run synchronously inside a click / pointerdown / touchend on iPadOS Safari.
+  unlock() {
     const AC = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new AC();
+    if (!AC) return null;
+    if (!this.ctx) {
+      this.ctx = new AC();
+      this.buildGraph();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.playSilentUnlock();
+    this.unlockHtmlAudio();
+    this.loadWorklets();
+    return this.ctx;
+  }
+  playSilentUnlock() {
+    if (!this.ctx) return;
+    try {
+      const buf = this.ctx.createBuffer(1, 1, this.ctx.sampleRate || 22050);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch (e) {}
+  }
+  unlockHtmlAudio() {
+    try {
+      if (!this.unlockAudio) {
+        const a = document.createElement('audio');
+        a.setAttribute('playsinline', '');
+        a.setAttribute('webkit-playsinline', '');
+        a.preload = 'auto';
+        a.src = SILENT_WAV;
+        a.style.display = 'none';
+        (document.body || document.documentElement).appendChild(a);
+        this.unlockAudio = a;
+      }
+      const p = this.unlockAudio.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  }
+  buildGraph() {
     this.master = this.ctx.createGain();
     this.musicBus = this.ctx.createGain();
     this.duck = this.ctx.createGain(); this.duck.gain.value = 1;
     this.limiter = this.ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -1.5; this.limiter.knee.value = 0; this.limiter.ratio.value = 20; this.limiter.attack.value = 0.003; this.limiter.release.value = 0.12;
     this.musicBus.connect(this.duck).connect(this.master).connect(this.limiter).connect(this.ctx.destination);
+    this.musicAnalyser = this.ctx.createAnalyser(); this.musicAnalyser.fftSize = 512;
+    this.musicBus.connect(this.musicAnalyser);
+    this.musicProbe = this.ctx.createGain(); this.musicProbe.gain.value = 0;
+    this.musicAnalyser.connect(this.musicProbe).connect(this.ctx.destination);
     for (const k of ['instrumental', 'guide', 'backing']) {
       const g = this.ctx.createGain(); g.gain.value = k === 'guide' ? this.mixer.effectiveGuide() : this.mixer.faders[k];
       g.connect(this.musicBus); this.gains[k] = g;
     }
     this.guideGate = this.gains.guide; // guide gain node holds fader * latch
-    await this.buildVocalRack();
+    this.buildVocalRack();
     this.nodesReady = true;
   }
-  async buildVocalRack() {
+  async ensure() {
+    this.unlock();
+    if (this.ctx && this.ctx.state === 'suspended') { try { await this.ctx.resume(); } catch (e) {} }
+    await this.loadWorklets();
+  }
+  async loadWorklets() {
+    if (!this.ctx || this.workletsReady || !this.ctx.audioWorklet) return;
+    try {
+      await this.ctx.audioWorklet.addModule('/club/worklets/pcm-play-processor.js');
+      await this.ctx.audioWorklet.addModule('/club/worklets/pcm-capture-processor.js');
+      this.workletsReady = true;
+    } catch (e) { this.workletsReady = false; }
+  }
+  buildVocalRack() {
     const c = this.ctx;
     this.micIn = c.createGain();
     this.gate = c.createDynamicsCompressor(); // gentle gate-like compression; threshold raised when quiet via worklet fallback
@@ -83,6 +152,12 @@ class KaraokeEngine {
     this.tune.connect(this.reverb).connect(this.revWet).connect(this.voxOut);
     this.voxOut.connect(this.notch).connect(this.master);
     this.analyser = c.createAnalyser(); this.analyser.fftSize = 512; this.voxOut.connect(this.analyser);
+    this.singerAnalyser = c.createAnalyser(); this.singerAnalyser.fftSize = 512;
+    this.singerBus = c.createGain(); this.singerBus.connect(this.singerAnalyser); this.singerBus.connect(this.micIn);
+    this.hostMicGain = c.createGain(); this.hostMicGain.gain.value = 0;
+    this.hostMicAnalyser = c.createAnalyser(); this.hostMicAnalyser.fftSize = 512;
+    this.hostMicGain.connect(this.hostMicAnalyser);
+    this.hostMicGain.connect(this.micIn);
   }
   impulse(kind) {
     const c = this.ctx, secs = kind === 'arena' ? 2.8 : kind === 'hall' ? 2.2 : kind === 'studio' ? 0.6 : 1.4;
@@ -119,14 +194,139 @@ class KaraokeEngine {
     if (p.mic != null) this.voxOut.gain.value = p.mic;
     if (p.notchHz != null) { this.notch.frequency.value = p.notchHz; this.notch.gain.value = p.notchDb == null ? -12 : p.notchDb; }
   }
+  makeSinkAudio(stream, muted) {
+    const audio = document.createElement('audio');
+    audio.autoplay = true;
+    audio.playsInline = true;
+    audio.setAttribute('playsinline', '');
+    audio.setAttribute('webkit-playsinline', '');
+    audio.muted = !!muted;
+    audio.srcObject = stream;
+    audio.style.display = 'none';
+    (document.body || document.documentElement).appendChild(audio);
+    const p = audio.play();
+    if (p && p.catch) p.catch(() => {});
+    return audio;
+  }
+  attachRemoteSinger(id, stream, opts) {
+    this.unlock();
+    this.detachRemoteSinger(id);
+    if (!stream || !this.ctx) return;
+    // Safari/WebKit stays silent unless the remote MediaStream is also attached to a real audio element.
+    const playDirect = !!(opts && opts.playDirect);
+    const audio = this.makeSinkAudio(stream, !playDirect);
+    let src = null, analyser = this.ctx.createAnalyser();
+    analyser.fftSize = 512;
+    try {
+      src = this.ctx.createMediaStreamSource(stream);
+      src.connect(analyser);
+      if (!playDirect && this.singerBus) src.connect(this.singerBus);
+    } catch (e) {}
+    this.remoteSingers[id] = { audio, src, analyser, stream };
+  }
+  detachRemoteSinger(id) {
+    const row = this.remoteSingers[id];
+    if (!row) return;
+    try { if (row.src) row.src.disconnect(); } catch (e) {}
+    if (row.audio) { try { row.audio.pause(); } catch (e) {} row.audio.srcObject = null; row.audio.remove(); }
+    delete this.remoteSingers[id];
+  }
+  playRemoteHtmlAudio() {
+    for (const row of Object.values(this.remoteSingers)) {
+      if (row.audio) { const p = row.audio.play(); if (p && p.catch) p.catch(() => {}); }
+    }
+  }
+  async ensureRelayPlayer(id) {
+    this.unlock();
+    if (this.relayPlayers[id]) return this.relayPlayers[id];
+    await this.loadWorklets();
+    const analyser = this.ctx.createAnalyser(); analyser.fftSize = 512;
+    let node;
+    if (this.workletsReady) {
+      node = new AudioWorkletNode(this.ctx, 'karaokee-pcm-play');
+    } else {
+      node = this.makeScriptPlayNode();
+    }
+    node.connect(analyser);
+    if (this.singerBus) node.connect(this.singerBus);
+    const mute = this.ctx.createGain(); mute.gain.value = 0;
+    node.connect(mute).connect(this.ctx.destination);
+    const player = { node, analyser, mute };
+    this.relayPlayers[id] = player;
+    return player;
+  }
+  makeScriptPlayNode() {
+    const node = this.ctx.createScriptProcessor(2048, 1, 1);
+    const queue = [];
+    let primed = false, cur = 0, next = 0, frac = 0, qi = 0;
+    const pull = () => {
+      while (queue.length) {
+        const frame = queue[0];
+        if (qi < frame.length) return frame[qi++];
+        queue.shift(); qi = 0;
+      }
+      return 0;
+    };
+    node.onaudioprocess = e => {
+      const out = e.outputBuffer.getChannelData(0);
+      if (!primed) {
+        let n = 0; for (const f of queue) n += f.length;
+        if (n < 1600) { out.fill(0); return; }
+        primed = true; cur = pull(); next = pull();
+      }
+      const step = 16000 / this.ctx.sampleRate;
+      for (let i = 0; i < out.length; i++) {
+        out[i] = cur + (next - cur) * frac;
+        frac += step;
+        while (frac >= 1) { frac -= 1; cur = next; next = pull(); }
+      }
+    };
+    node._push = pcm => { queue.push(pcm); while (queue.length > 16) queue.shift(); };
+    return node;
+  }
+  pushRelayPcm(id, pcm) {
+    const player = this.relayPlayers[id];
+    if (!player || !pcm) return;
+    if (player.node.port) player.node.port.postMessage({ pcm });
+    else if (player.node._push) player.node._push(pcm);
+  }
+  stopRelayPlayer(id) {
+    const player = this.relayPlayers[id];
+    if (!player) return;
+    try { player.node.disconnect(); player.mute.disconnect(); } catch (e) {}
+    delete this.relayPlayers[id];
+  }
+  applyHostMicGate() {
+    const on = !!this.hostMicOn;
+    if (this.micStream) this.micStream.getAudioTracks().forEach(t => { t.enabled = on; });
+    if (this.hostMicGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.hostMicGain.gain.cancelScheduledValues(now);
+      this.hostMicGain.gain.setValueAtTime(on ? this.hostMicSlider : 0, now);
+    }
+  }
+  setHostMicGain(v) {
+    this.hostMicSlider = Math.max(0, Math.min(1, +v || 0));
+    this.applyHostMicGate();
+  }
+  setHostMic(on) {
+    this.hostMicOn = !!on;
+    this.applyHostMicGate();
+    if (!on && this.micStream) {
+      this.micStream.getTracks().forEach(t => { t.enabled = false; try { t.stop(); } catch (e) {} });
+    }
+    return this.hostMicOn;
+  }
   async enableMic(deviceId) {
     await this.ensure();
     if (this.micStream) this.micStream.getTracks().forEach(t => t.stop());
-    const audio = deviceId ? { deviceId: { exact: deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : { echoCancellation: true, noiseSuppression: true, autoGainControl: false };
+    const audio = deviceId ? { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
     this.micStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
     if (this.micNode) try { this.micNode.disconnect(); } catch (e) {}
     this.micNode = this.ctx.createMediaStreamSource(this.micStream);
-    this.micNode.connect(this.micIn);
+    this.micNode.connect(this.hostMicGain || this.micIn);
+    // Never leave the host mic hot after permission: default remains OFF until the Host toggle.
+    this.applyHostMicGate();
     const track = this.micStream.getAudioTracks()[0];
     const label = (track && track.label) || '';
     const settings = track && track.getSettings ? track.getSettings() : {};
@@ -134,11 +334,20 @@ class KaraokeEngine {
     const latency = this.ctx.baseLatency || 0;
     return { label, bluetooth: bt, latency, sampleRate: settings.sampleRate || this.ctx.sampleRate };
   }
-  micLevel() {
-    if (!this.analyser) return 0;
-    const a = new Uint8Array(this.analyser.fftSize); this.analyser.getByteTimeDomainData(a);
-    let s = 0; for (let i = 0; i < a.length; i++) { const v = (a[i] - 128) / 128; s += v * v; }
-    return Math.min(1, Math.sqrt(s / a.length) * 3);
+  hostMicLevel() {
+    if (!this.hostMicOn) return 0;
+    return rmsFromAnalyser(this.hostMicAnalyser);
+  }
+  hostMicTrackLive() {
+    return !!(this.hostMicOn && this.micStream && this.micStream.getAudioTracks().some(t => t.enabled && t.readyState === 'live'));
+  }
+  micLevel() { return this.hostMicLevel(); }
+  songLevel() { return rmsFromAnalyser(this.musicAnalyser); }
+  singerLevel() {
+    let peak = rmsFromAnalyser(this.singerAnalyser);
+    for (const row of Object.values(this.remoteSingers)) peak = Math.max(peak, rmsFromAnalyser(row.analyser));
+    for (const row of Object.values(this.relayPlayers)) peak = Math.max(peak, rmsFromAnalyser(row.analyser));
+    return peak;
   }
   duckMusic(on) { if (this.duck) this.duck.gain.setTargetAtTime(on ? 0.22 : 1, this.ctx.currentTime, 0.05); }
   setFader(name, v) {
@@ -168,6 +377,8 @@ class KaraokeEngine {
   async loadStems(urls) {
     await this.ensure();
     this.stopSources();
+    this.playing = false;
+    this.offset = 0;
     this.mode = 'stems';
     const load = async url => { const r = await fetch(url); const b = await r.arrayBuffer(); return this.ctx.decodeAudioData(b.slice(0)); };
     this.buffers.instrumental = urls.instrumental ? await load(urls.instrumental) : null;
@@ -175,17 +386,17 @@ class KaraokeEngine {
     this.buffers.backing = urls.backing ? await load(urls.backing) : null;
     const d = this.buffers.instrumental || this.buffers.guide || this.buffers.backing;
     this.duration = d ? d.duration : 0;
-    this.offset = 0; this.playing = false;
     return this.duration;
   }
   async loadSingle(url) {
     await this.ensure();
     this.stopSources();
+    this.playing = false;
+    this.offset = 0;
     this.mode = 'single';
     const r = await fetch(url); const b = await r.arrayBuffer();
     this.buffers = { instrumental: await this.ctx.decodeAudioData(b.slice(0)), guide: null, backing: null };
     this.duration = this.buffers.instrumental.duration;
-    this.offset = 0; this.playing = false;
     return this.duration;
   }
   playhead() {
@@ -214,7 +425,11 @@ class KaraokeEngine {
     this.startedAt = when;
     this.playing = true;
   }
-  async play() { await this.ensure(); if (!this.buffers.instrumental && !this.buffers.guide) return; this.startSources(); }
+  play() {
+    this.unlock();
+    if (!this.buffers.instrumental && !this.buffers.guide) return;
+    this.startSources();
+  }
   pause() { if (!this.playing) return; this.offset = this.playhead(); this.playing = false; this.stopSources(); }
   seek(t) { const was = this.playing; this.offset = Math.max(0, t || 0); if (was) this.startSources(); }
   setKey(semi) { this.key = Math.max(-12, Math.min(12, Math.round(semi || 0))); if (this.playing) { this.offset = this.playhead(); this.startSources(); } }

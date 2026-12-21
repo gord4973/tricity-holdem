@@ -6,12 +6,69 @@ const engine = new KaraokeEngine();
 const sock = io('/club');
 let pw = sessionStorage.getItem('clubPw') || '';
 let st = null, catalog = [], lrc = [], mode = 'easy', wiz = 0, localSongs = [];
-let ytPlayer = null, browser = null, libraryMeta = null, lastYtResults = [];
+let ytPlayer = null, ytMountedId = '', browser = null, libraryMeta = null, lastYtResults = [];
+let live = null, loadedSongId = '', loadWait = Promise.resolve();
+const ytPrefetch = new Map();
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.className = 'toast show'; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 2400); }
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
+function unlockHostAudio() {
+  engine.unlock();
+  if (live) live.unlock();
+  paintAudioBanner();
+}
+function paintAudioBanner() {
+  const banner = $('audioUnlock');
+  if (!banner) return;
+  const running = engine.audioState() === 'running';
+  banner.classList.toggle('hidden', running);
+}
+function paintHostMic() {
+  const on = !!(engine && engine.hostMicOn);
+  const label = on ? 'Host Mic: ON' : 'Host Mic: OFF';
+  ['hostMicBtn', 'hostMicBtnMixer'].forEach(id => {
+    const b = $(id); if (!b) return;
+    b.textContent = label;
+    b.classList.toggle('on', on);
+    b.classList.toggle('off', !on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const status = on ? 'Host Mic ON' : 'Host Mic OFF';
+  if ($('hostMicStatus')) { $('hostMicStatus').textContent = status; $('hostMicStatus').classList.toggle('on', on); }
+  if ($('hostMicPill')) $('hostMicPill').textContent = status;
+  const level = on ? engine.hostMicLevel() : 0;
+  if ($('hostMicMeter')) $('hostMicMeter').style.width = Math.round(level * 100) + '%';
+  if ($('hostMicMeterBar')) $('hostMicMeterBar').style.width = Math.round(level * 100) + '%';
+}
+async function toggleHostMic() {
+  unlockHostAudio();
+  if (engine.hostMicOn) {
+    engine.setHostMic(false);
+    paintHostMic();
+    return;
+  }
+  try {
+    if (!engine.micStream || engine.micStream.getAudioTracks().every(t => t.readyState !== 'live')) {
+      const info = await engine.enableMic();
+      if (info.bluetooth || info.latency > 0.04) $('btBanner').classList.remove('hidden');
+    }
+    engine.setHostMic(true);
+  } catch (e) {
+    engine.setHostMic(false);
+    toast('Mic permission is needed to turn Host Mic ON');
+  }
+  paintHostMic();
+}
+function paintLiveBadge() {
+  const el = $('liveBadge');
+  if (!el) return;
+  const s = (live && live.status) || 'idle';
+  el.textContent = s === 'webrtc' ? 'Singer audio: live WebRTC' : s === 'relay' ? 'Singer audio: live relay' : s === 'connecting' ? 'Singer audio: connecting' : 'Singer audio: waiting';
+  if ($('rtcBadge') && st) $('rtcBadge').textContent = s === 'relay' ? 'Audio: WebSocket relay' : s === 'webrtc' ? 'Audio: WebRTC live' : (st.cloudflare ? 'Audio: Cloudflare ready' : 'Audio: WebRTC + relay');
+}
 
 async function login() {
+  unlockHostAudio();
   pw = $('pw').value || pw;
   const r = await emit('host:auth', { pw });
   if (r.error) { $('loginErr').textContent = r.error; return; }
@@ -30,8 +87,19 @@ async function login() {
   const join = location.origin + '/k/' + st.pin;
   $('joinUrl').textContent = join;
   $('qr').src = '/api/qr?u=' + encodeURIComponent(join);
-  $('rtcBadge').textContent = st.webrtc ? 'Audio: Cloudflare ready' : 'Audio: in-room fallback';
+  if (!live) {
+    live = new KaraokeeLive({
+      sock, role: 'host', engine,
+      getId: () => 'host',
+      getState: () => st,
+      onStatus: paintLiveBadge,
+    });
+  }
+  live.hello();
+  paintLiveBadge();
+  paintHostMic();
   renderCatalog(); render();
+  prefetchQueueYouTube();
   if (mode === 'easy' && !sessionStorage.getItem('karaokeeEasyDone')) showWizard();
 }
 
@@ -61,7 +129,9 @@ function render() {
   ).join('') || '<div style="opacity:.6">No pending song requests.</div>';
   $('queue').innerHTML = q.filter(x => x.status !== 'done' && x.status !== 'rejected' && x.status !== 'skipped' && x.status !== 'pending').map(x =>
     '<div class=queueItem><span class=sp>' + esc(x.name) + ' · ' + esc(x.song.title) + '<br><small>' + esc(x.status) + '</small></span>' +
-    '<button data-up="' + x.id + '">↑</button></div>'
+    '<button class="queuePlay gold" data-cue="' + x.id + '">▶ Play</button>' +
+    '<button data-up="' + x.id + '">↑</button>' +
+    '<button data-remove="' + x.id + '">✕</button></div>'
   ).join('') || '<div style="opacity:.6">No approved singers yet. Approve a song request to fill the rotation.</div>';
   const micLabel = { off: 'guest mic off', on: 'guest mic on', muted: 'guest muted', needed: 'mic permission needed', denied: 'mic denied' };
   $('roster').innerHTML = (st.guests || []).map(g =>
@@ -73,6 +143,9 @@ function render() {
     '</div>'
   ).join('') || '<div style="opacity:.6">Waiting for guests</div>';
   if (st.song) $('nowTitle').textContent = (st.now ? st.now.name + ' · ' : '') + st.song.title;
+  if (live) live.syncFromState(st);
+  prefetchQueueYouTube();
+  maybeMountQueuedYouTube();
   renderScore();
   const stems = !st.song || st.song.stems !== false;
   $('stemBadge').textContent = stems ? 'STEMS · KEY CONTROL' : 'NO STEM / KEY CONTROL';
@@ -110,14 +183,34 @@ async function resolveCatalogYouTube(song) {
   if (song.youtubeId) return song;
   if (song.source !== 'drive-catalog' && !song.youtubeQuery) return song;
   const q = song.youtubeQuery || ((song.title || '') + ' ' + (song.artist || '') + ' karaoke lyrics');
+  if (ytPrefetch.has(q)) return Object.assign(song, await ytPrefetch.get(q));
   toast('Finding a YouTube karaoke track…');
-  const j = await (await fetch('/api/club/youtube-search?q=' + encodeURIComponent(q))).json();
-  song._ytResults = j.results || [];
-  lastYtResults = song._ytResults;
-  if (j.best) { song.youtubeId = j.best; song.youtubeTitle = j.bestTitle; song.stems = false; }
-  else if (j.results && j.results[0]) { song.youtubeId = j.results[0].id; song.youtubeTitle = j.results[0].title; song.stems = false; }
-  else toast(j.error || 'No YouTube karaoke track found. Paste a link below.');
-  return song;
+  const pending = (async () => {
+    const j = await (await fetch('/api/club/youtube-search?q=' + encodeURIComponent(q))).json();
+    song._ytResults = j.results || [];
+    lastYtResults = song._ytResults;
+    if (j.best) { song.youtubeId = j.best; song.youtubeTitle = j.bestTitle; song.stems = false; }
+    else if (j.results && j.results[0]) { song.youtubeId = j.results[0].id; song.youtubeTitle = j.results[0].title; song.stems = false; }
+    else toast(j.error || 'No YouTube karaoke track found. Paste a link below.');
+    return { youtubeId: song.youtubeId, youtubeTitle: song.youtubeTitle, stems: false, _ytResults: song._ytResults };
+  })();
+  ytPrefetch.set(q, pending);
+  return Object.assign(song, await pending);
+}
+function prefetchQueueYouTube() {
+  const songs = [];
+  if (st && st.song) songs.push(st.song);
+  for (const item of (st && st.queue) || []) if (item.song) songs.push(item.song);
+  for (const song of songs) {
+    if (!song || song.youtubeId || (song.source !== 'drive-catalog' && !song.youtubeQuery)) continue;
+    resolveCatalogYouTube({ ...song }).catch(() => {});
+  }
+}
+async function maybeMountQueuedYouTube() {
+  const song = st && st.song;
+  if (!song || !song.youtubeId) return;
+  if (ytMountedId === song.youtubeId && ytPlayer) return;
+  try { await loadYouTube(song.youtubeId); paintYtPicker(song); loadedSongId = song.id || song.youtubeId; } catch (e) {}
 }
 
 function paintYtPicker(song) {
@@ -126,16 +219,30 @@ function paintYtPicker(song) {
   box.classList.remove('hidden');
   $('ytNow').textContent = 'YouTube karaoke · ' + (song.youtubeTitle || song.title || song.youtubeId);
   const alts = (song._ytResults || lastYtResults || []).filter(v => v.embeddable !== false);
-  $('ytAlts').innerHTML = (alts.length ? alts : (song._ytResults || lastYtResults || [])).map(v => '<button type=button class=ghost data-yt="' + esc(v.id) + '" data-title="' + esc(v.title) + '" style="width:100%;margin:4px 0">' + esc(v.title) + '</button>').join('');
+  const list = alts.length ? alts : (song._ytResults || lastYtResults || []);
+  const options = list.length ? list : [{ id: song.youtubeId, title: song.youtubeTitle || song.title || song.youtubeId }];
+  if ($('ytSelect')) {
+    $('ytSelect').innerHTML = options.map(v => '<option value="' + esc(v.id) + '"' + (v.id === song.youtubeId ? ' selected' : '') + '>' + esc(v.title) + '</option>').join('');
+    const sw = $('ytSelect').closest('.ytSwitch');
+    if (sw) sw.childNodes[0].textContent = 'Switch Video (' + options.length + ' option' + (options.length === 1 ? '' : 's') + ') ';
+  }
+  if ($('ytAlts')) $('ytAlts').innerHTML = '';
 }
 
 async function loadSong(song) {
+  const run = loadSongNow(song);
+  loadWait = run.catch(() => {});
+  return run;
+}
+async function loadSongNow(song) {
+  unlockHostAudio();
   await engine.ensure();
   lrc = [];
-  ytPlayer = null;
-  $('cdgCanvas').classList.add('hidden'); $('yt').classList.add('hidden'); $('lyrics').classList.remove('hidden');
+  loadedSongId = song.id || song.youtubeId || '';
+  $('cdgCanvas').classList.add('hidden'); $('lyrics').classList.remove('hidden');
   $('ytPick').classList.add('hidden');
-  if (song.source === 'drive-catalog' || (!song.instrumental && song.youtubeQuery)) song = await resolveCatalogYouTube(song);
+  if ($('ytTapHint')) $('ytTapHint').classList.add('hidden');
+  if (song.source === 'drive-catalog' || (!song.instrumental && song.youtubeQuery) || song.youtubeId) song = await resolveCatalogYouTube(song);
   if (song.youtubeId) {
     await loadYouTube(song.youtubeId);
     paintYtPicker(song);
@@ -143,11 +250,15 @@ async function loadSong(song) {
       const ly = await (await fetch('/api/club/lyrics?q=' + encodeURIComponent((song.title || '') + ' ' + (song.artist || '')))).json();
       if (ly.synced) { lrc = parseLrc(ly.synced); $('lyrics').classList.remove('hidden'); }
     } catch (e) {}
-  } else if (song.instrumental) {
-    if (song.guide) await engine.loadStems(song);
-    else await engine.loadSingle(song.instrumental);
-    if (song.lrc && String(song.lrc).startsWith('/')) { try { lrc = parseLrc(await (await fetch(song.lrc)).text()); } catch (e) {} }
-    else if (song.lrcText) lrc = parseLrc(song.lrcText);
+  } else {
+    ytPlayer = null; ytMountedId = '';
+    $('yt').classList.add('hidden');
+    if (song.instrumental) {
+      if (song.guide) await engine.loadStems(song);
+      else await engine.loadSingle(song.instrumental);
+      if (song.lrc && String(song.lrc).startsWith('/')) { try { lrc = parseLrc(await (await fetch(song.lrc)).text()); } catch (e) {} }
+      else if (song.lrcText) lrc = parseLrc(song.lrcText);
+    }
   }
   if (song.bpm) engine.setBpmDelay(song.bpm);
   const singer = st && st.now && st.guests.find(g => g.id === st.now.guestId);
@@ -158,13 +269,43 @@ async function loadSong(song) {
 
 async function loadYouTube(id) {
   $('yt').classList.remove('hidden');
-  ytPlayer = await KaraokeeYT.mount($('yt'), id, { height: 220 });
+  if (ytMountedId === id && ytPlayer) return ytPlayer;
+  ytMountedId = id;
+  ytPlayer = await KaraokeeYT.mount($('yt'), id, {
+    height: 220,
+    onAutoplayBlocked: () => { if ($('ytTapHint')) $('ytTapHint').classList.remove('hidden'); },
+  });
+  return ytPlayer;
 }
 
-async function play() {
-  await engine.ensure();
-  if (ytPlayer && ytPlayer.playVideo) ytPlayer.playVideo();
-  else await engine.play();
+function play() {
+  unlockHostAudio();
+  const startYt = () => {
+    if (!ytPlayer) return false;
+    if (ytPlayer.startSound) ytPlayer.startSound();
+    else {
+      try { if (ytPlayer.unMute) ytPlayer.unMute(); } catch (e) {}
+      try { if (ytPlayer.setVolume) ytPlayer.setVolume(100); } catch (e) {}
+      try { if (ytPlayer.playVideo) ytPlayer.playVideo(); } catch (e) {}
+    }
+    setTimeout(() => {
+      try {
+        const state = ytPlayer.getPlayerState && ytPlayer.getPlayerState();
+        if (state !== 1 && $('ytTapHint')) $('ytTapHint').classList.remove('hidden');
+      } catch (e) { if ($('ytTapHint')) $('ytTapHint').classList.remove('hidden'); }
+    }, 700);
+    return true;
+  };
+  if (ytPlayer && ytMountedId) startYt();
+  else if (st && st.song && st.song.youtubeId) {
+    loadYouTube(st.song.youtubeId).then(() => startYt());
+  } else {
+    if (!(engine.buffers && (engine.buffers.instrumental || engine.buffers.guide))) {
+      Promise.resolve(loadWait).then(() => {
+        if (!(engine.buffers && (engine.buffers.instrumental || engine.buffers.guide)) && st && st.song) return loadSong({ ...st.song });
+      }).then(() => { unlockHostAudio(); engine.play(); });
+    } else engine.play();
+  }
   emit('host:play', { on: true, playhead: engine.playhead() });
 }
 function pause() {
@@ -173,11 +314,29 @@ function pause() {
   emit('host:play', { on: false, playhead: engine.playhead() });
 }
 
-async function nextSinger() {
+async function cueSong(id, autoplay) {
+  unlockHostAudio();
   pause();
-  if (mode === 'easy' || (st && st.settings && st.settings.filler)) await playFiller();
+  const r = await emit('host:queue:cue', { id });
+  if (r.error) { toast(r.error); return; }
+  const song = (r.state && r.state.song) || (st && st.song);
+  if (song) await loadSong(song);
+  if (autoplay) play();
+}
+async function nextSinger() {
+  unlockHostAudio();
+  pause();
+  const skipFiller = new URLSearchParams(location.search).get('test') === '1';
+  if (!skipFiller && (mode === 'easy' || (st && st.settings && st.settings.filler))) await playFiller();
   const r = await emit('host:next', {});
-  if (st && st.song) await loadSong(st.song);
+  const song = (r && r.state && r.state.song) || (st && st.song);
+  if (song) await loadSong(song);
+}
+function restartSong() {
+  unlockHostAudio();
+  if (ytPlayer && ytPlayer.seekTo) { try { ytPlayer.seekTo(0, true); } catch (e) {} }
+  engine.seek(0);
+  play();
 }
 async function playFiller() {
   try { await engine.loadSingle('/club/demo/filler/filler.wav'); await engine.play(); await new Promise(r => setTimeout(r, 2500)); engine.pause(); } catch (e) {}
@@ -186,12 +345,13 @@ async function playFiller() {
 function showWizard() { wiz = 1; $('wizard').classList.remove('hidden'); paintWiz(); }
 function paintWiz() {
   $('wizStep').textContent = 'STEP ' + wiz + ' OF 3';
-  if (wiz === 1) { $('wizTitle').textContent = 'Choose a microphone'; $('wizBody').textContent = 'Tap Continue and allow the microphone. Wired USB-C is best on iPad Pro.'; }
-  if (wiz === 2) { $('wizTitle').textContent = 'Quick level test'; $('wizBody').textContent = 'Sing a line. The meter at the bottom should move. Then continue.'; }
+  if (wiz === 1) { $('wizTitle').textContent = 'Choose a microphone'; $('wizBody').textContent = 'Tap Continue and allow the microphone. Host Mic stays OFF until you turn it on. Wired USB-C is best on iPad Pro.'; }
+  if (wiz === 2) { $('wizTitle').textContent = 'Host Mic stays OFF'; $('wizBody').textContent = 'Permission is saved, but the host mic is muted. Use Host Mic: OFF in the top bar when you want to announce or sing.'; }
   if (wiz === 3) { $('wizTitle').textContent = 'Show the QR code'; $('wizBody').textContent = 'Guests scan the code at the bottom, enter a nickname, and request songs. Then tap Play.'; }
 }
 $('wizNext').onclick = async () => {
-  if (wiz === 1) { try { const info = await engine.enableMic(); if (info.bluetooth || info.latency > 0.04) $('btBanner').classList.remove('hidden'); } catch (e) { toast('Mic permission is needed to sing'); } }
+  unlockHostAudio();
+  if (wiz === 1) { try { const info = await engine.enableMic(); engine.setHostMic(false); paintHostMic(); if (info.bluetooth || info.latency > 0.04) $('btBanner').classList.remove('hidden'); } catch (e) { toast('Mic permission is needed later when you turn Host Mic ON'); } }
   wiz++;
   if (wiz > 3) { $('wizard').classList.add('hidden'); sessionStorage.setItem('karaokeeEasyDone', '1'); return; }
   paintWiz();
@@ -276,6 +436,8 @@ async function importFiles(fileList) {
 
 $('loginGo').onclick = login;
 $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+$('audioUnlock').onclick = () => { unlockHostAudio(); if (ytPlayer && ytPlayer.startSound) ytPlayer.startSound(); };
+['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, () => { unlockHostAudio(); }, { passive: true }));
 if (pw) { $('pw').value = pw; }
 $('scoringToggle').onchange = () => emit('host:settings', { scoring: $('scoringToggle').checked });
 $('pitchScore').oninput = () => { $('pitchV').textContent = $('pitchScore').value; };
@@ -286,6 +448,7 @@ $('easyBtn').onclick = () => setMode('easy');
 $('proBtn').onclick = () => setMode('pro');
 $('playBtn').onclick = play;
 $('pauseBtn').onclick = pause;
+$('restartBtn').onclick = restartSong;
 $('nextBtn').onclick = nextSinger;
 $('skipBtn').onclick = async () => { pause(); await emit('host:skip', {}); };
 $('guideLatch').onclick = () => {
@@ -317,9 +480,16 @@ $('room').onchange = () => engine.setReverb($('room').value);
 ['hpf', 'eqLow', 'eqMid', 'eqHigh', 'tune', 'echo', 'rev'].forEach(id => $(id) && $(id).addEventListener('input', () => engine.setDsp({ hpf: +$('hpf').value, low: +$('eqLow').value, mid: +$('eqMid').value, high: +$('eqHigh').value, tune: $('tune').value / 100, delay: $('echo').value / 100, reverb: $('rev').value / 100 })));
 $('saveScene').onclick = () => { localStorage.setItem('karaokeeScene', JSON.stringify({ hpf: $('hpf').value, low: $('eqLow').value, mid: $('eqMid').value, high: $('eqHigh').value, tune: $('tune').value, echo: $('echo').value, rev: $('rev').value, room: $('room').value })); toast('Scene saved'); };
 $('loadScene').onclick = () => { try { const s = JSON.parse(localStorage.getItem('karaokeeScene') || '{}'); for (const k of ['hpf', 'tune', 'echo', 'rev']) if (s[k] != null && $(k)) $(k).value = s[k]; if (s.room) $('room').value = s.room; engine.setReverb(s.room); toast('Scene recalled'); } catch (e) {} };
-$('announce').addEventListener('pointerdown', async () => { await engine.enableMic(); engine.duckMusic(true); });
+$('announce').addEventListener('pointerdown', async () => {
+  unlockHostAudio();
+  if (!engine.hostMicOn) { toast('Turn Host Mic ON to announce'); return; }
+  engine.duckMusic(true);
+});
 $('announce').addEventListener('pointerup', () => engine.duckMusic(false));
-$('demoList').onclick = async e => { const b = e.target.closest('[data-demo]'); if (!b) return; const song = catalog.find(s => s.id === b.dataset.demo); if (song) await loadSong({ ...song }); };
+$('hostMicBtn').onclick = () => toggleHostMic();
+$('hostMicBtnMixer').onclick = () => toggleHostMic();
+$('hostMicSlider').oninput = () => { $('hostMicSliderV').textContent = $('hostMicSlider').value; engine.setHostMicGain(+$('hostMicSlider').value / 100); };
+$('demoList').onclick = async e => { unlockHostAudio(); const b = e.target.closest('[data-demo]'); if (!b) return; const song = catalog.find(s => s.id === b.dataset.demo); if (song) await loadSong({ ...song }); };
 $('ytGo').onclick = async () => {
   const j = await (await fetch('/api/club/youtube-search?q=' + encodeURIComponent($('ytq').value))).json();
   if (j.hint) $('ytOut').innerHTML = '<div class=banner>' + esc(j.hint) + '</div>';
@@ -327,9 +497,10 @@ $('ytGo').onclick = async () => {
   $('ytOut').innerHTML += (j.results || []).map(v => '<button type=button class=ghost data-yt="' + esc(v.id) + '" data-title="' + esc(v.title) + '" style="width:100%;margin:4px 0">' + esc(v.title) + '</button>').join('');
 };
 $('ytOut').onclick = async e => { const b = e.target.closest('[data-yt]'); if (!b) return; await loadSong({ id: b.dataset.yt, title: b.dataset.title, source: 'youtube', stems: false, youtubeId: b.dataset.yt, youtubeTitle: b.dataset.title }); };
-$('ytAlts').onclick = async e => {
-  const b = e.target.closest('[data-yt]'); if (!b) return;
-  const song = { ...(st && st.song || {}), youtubeId: b.dataset.yt, youtubeTitle: b.dataset.title, stems: false, source: (st && st.song && st.song.source) || 'youtube' };
+$('ytSelect').onchange = async () => {
+  const id = $('ytSelect').value; if (!id) return;
+  const title = $('ytSelect').selectedOptions[0] ? $('ytSelect').selectedOptions[0].textContent : id;
+  const song = { ...(st && st.song || {}), youtubeId: id, youtubeTitle: title, stems: false, source: (st && st.song && st.song.source) || 'youtube' };
   await loadSong(song);
 };
 $('ytPasteGo').onclick = async () => {
@@ -366,10 +537,12 @@ $('pendingRequests').onclick = e => {
   if (t.dataset.no) emit('host:queue:reject', { id: t.dataset.no });
 };
 $('queue').onclick = e => {
-  const t = e.target;
+  const t = e.target.closest('[data-cue],[data-up],[data-remove]') || e.target;
+  if (t.dataset.cue) cueSong(t.dataset.cue, true);
   if (t.dataset.up) {
     const ids = (st.queue || []).map(q => q.id); const i = ids.indexOf(t.dataset.up); if (i > 0) { ids.splice(i - 1, 0, ids.splice(i, 1)[0]); emit('host:queue:reorder', { ids }); }
   }
+  if (t.dataset.remove) emit('host:queue:remove', { id: t.dataset.remove });
 };
 $('roster').onclick = e => {
   const t = e.target;
@@ -387,20 +560,39 @@ sock.on('connect', () => { if (pw && sessionStorage.getItem('clubPw') && $('app'
 
 setInterval(() => {
   paintLyrics();
-  if ($('micMeter')) $('micMeter').style.width = Math.round(engine.micLevel() * 100) + '%';
-  if (st && st.scoring && st.playing && engine.micLevel() > 0.02 && Date.now() - (renderScore.liveAt || 0) > 800) { renderScore.liveAt = Date.now(); emit('host:live', { score: Math.round(Math.min(100, engine.micLevel() * 140)) }); }
+  paintAudioBanner();
+  const singer = engine.singerLevel();
+  const hostMic = engine.hostMicLevel();
+  paintHostMic();
+  if ($('micMeter')) $('micMeter').style.width = Math.round(singer * 100) + '%';
+  if (st && st.now && st.now.guestId && singer > 0 && Date.now() - (paintLyrics.levelAt || 0) > 400) { paintLyrics.levelAt = Date.now(); emit('host:level', { id: st.now.guestId, level: singer }); }
+  if (st && st.scoring && st.playing && Math.max(singer, hostMic) > 0.02 && Date.now() - (renderScore.liveAt || 0) > 800) { renderScore.liveAt = Date.now(); emit('host:live', { score: Math.round(Math.min(100, Math.max(singer, hostMic) * 140)) }); }
   if (engine.playing && engine.duration && engine.playhead() >= engine.duration - 0.05) { pause(); if (mode === 'easy') nextSinger(); }
 }, 120);
 
 // expose for verification
 window.KaraokeeHost = {
-  engine, login, loadSong, play, pause, catalog: () => catalog,
+  engine, login, loadSong, play, pause, nextSinger, cueSong, catalog: () => catalog,
   guide: () => engine.guideState(),
   setGuideFader: v => { $('fGuide').value = Math.round(v * 100); engine.setFader('guide', v); $('vGuide').textContent = $('fGuide').value; },
   latch: on => { engine.setGuideLatched(on); $('guideLatch').textContent = on ? 'Guide ON' : 'Guide OFF'; },
   state: () => st,
+  live: () => live,
+  unlock: unlockHostAudio,
+  songLevel: () => engine.songLevel(),
+  singerLevel: () => engine.singerLevel(),
+  audioState: () => engine.audioState(),
+  ytPlayer: () => ytPlayer,
+  ytMountedId: () => ytMountedId,
+  loaded: () => !!(engine.buffers && (engine.buffers.instrumental || engine.buffers.guide) || ytMountedId),
+  hostMicOn: () => !!engine.hostMicOn,
+  hostMicLevel: () => engine.hostMicLevel(),
+  hostMicTrackLive: () => engine.hostMicTrackLive(),
+  setHostMic: on => { engine.setHostMic(on); paintHostMic(); },
+  toggleHostMic,
 };
 
 setMode('easy');
+paintHostMic();
 if (pw) login();
 })();
