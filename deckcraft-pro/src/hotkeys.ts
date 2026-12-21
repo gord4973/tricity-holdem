@@ -1,4 +1,4 @@
-import type { DeckId, PadMode, SamplerPlay } from './audio/types'
+import type { DeckId, PadMode, ReleaseKind, SamplerPlay } from './audio/types'
 import { JUMP_CHOICES, ROLL_CHOICES } from './audio/types'
 import { engine } from './studio'
 
@@ -72,10 +72,20 @@ export function bindHotkeys(actions: HotkeyActions) {
       actions.toggleLibrary()
       return true
     }
+    if (event.code === 'KeyR' && event.shiftKey) {
+      event.preventDefault()
+      engine.toggleReverse('A')
+      return true
+    }
     if (event.code === 'KeyR') {
       event.preventDefault()
       if (actions.powered()) actions.toggleRecord()
       else engine.flash('Power on before recording.')
+      return true
+    }
+    if (event.code === 'KeyL' && !event.shiftKey && event.altKey) {
+      event.preventDefault()
+      engine.setNeedleLock(!engine.needleLock)
       return true
     }
     if (event.code === 'Space') {
@@ -130,7 +140,13 @@ function pressPad(id: DeckId, index: number, down: boolean) {
   else if (mode === 'roll') engine.loopRoll(id, ROLL_CHOICES[index], down)
   else if (down && mode === 'sampler') engine.triggerPad(index, samplerPlay[id] === 'continuous')
   else if (down && mode === 'jump') engine.beatJump(id, JUMP_CHOICES[index])
+  else if (mode === 'release') {
+    if (down) engine.startRelease(id, RELEASE_KINDS[index])
+    else engine.stopRelease(id)
+  }
 }
+
+const RELEASE_KINDS: ReleaseKind[] = ['brake-short', 'brake-long', 'spin-short', 'spin-long', 'echo', 'build', 'mute', 'duck']
 
 const DECK_KEYS: Record<string, (shift: boolean) => Hold | null> = {
   KeyQ: () => {

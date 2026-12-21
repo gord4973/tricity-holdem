@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatBeats, formatLoopRange, formatTime } from '../audio/camelot'
 import type { DeckId, PadMode, PitchRange, SamplerPlay, StemId } from '../audio/types'
-import { JUMP_CHOICES, LOOP_CHOICES, PAD_COLORS, ROLL_CHOICES, STEM_IDS } from '../audio/types'
+import { JUMP_CHOICES, LOOP_CHOICES, ODD_LOOP_CHOICES, PAD_COLORS, RELEASE_PADS, ROLL_CHOICES, STEM_IDS } from '../audio/types'
+import { readSettings, updateSettings } from '../lib/settings'
 import { performanceMode, samplerPlay } from '../hotkeys'
 import { engine } from '../studio'
 import { Fader, Knob, Vu } from './controls'
@@ -111,7 +112,22 @@ export function DeckColumn({
         </div>
         <div className="readout-sub">
           <Clock id={id} />
-          {engine.masterDeck === id && deck.loaded ? <i className="pill">Master</i> : null}
+          {engine.masterDeck === id && deck.loaded ? (
+            <button
+              type="button"
+              className="pill on"
+              data-help="master-deck"
+              data-testid={`master-${id.toLowerCase()}`}
+              onClick={() => {
+                engine.forceMaster(id)
+                updateSettings({ masterLocked: true })
+              }}
+            >
+              Master
+            </button>
+          ) : deck.loaded ? (
+            <button type="button" className="pill" data-help="master-deck" onClick={() => { engine.forceMaster(id); updateSettings({ masterLocked: true }) }}>Make Master</button>
+          ) : null}
           {deck.youtube ? <i className="pill on">YouTube</i> : null}
           {deck.synced ? <i className="pill on">Sync</i> : null}
           {pro ? (
@@ -134,6 +150,9 @@ export function DeckColumn({
               </button>
               <button type="button" className={deck.braking ? 'on' : ''} data-help={`brake-${id.toLowerCase()}`} onClick={() => engine.brake(id)}>
                 Brake
+              </button>
+              <button type="button" className={deck.reverse ? 'on' : ''} data-help={`reverse-play-${id.toLowerCase()}`} data-testid={`reverse-${id.toLowerCase()}`} onClick={() => engine.toggleReverse(id)}>
+                Rev
               </button>
             </span>
           ) : null}
@@ -172,6 +191,7 @@ export function DeckColumn({
       </div>
 
       <div className="jumps" data-help={`jumps-${id.toLowerCase()}`}>
+        {deck.loopOn ? <span className="pill on">Move</span> : null}
         {JUMP_CHOICES.map((beats) => (
           <button key={beats} type="button" onClick={() => engine.beatJump(id, beats)}>
             {beats > 0 ? `+${beats}` : beats}
@@ -201,7 +221,16 @@ export function DeckColumn({
             data-testid={`loop-in-${id.toLowerCase()}`}
             data-help={`loop-in-${id.toLowerCase()}`}
             aria-pressed={deck.loopIn != null && (deck.loopOn || deck.loopOut == null)}
-            onClick={() => engine.loopIn(id)}
+            onClick={(event) => {
+              if (event.currentTarget.dataset.held === '1') {
+                event.currentTarget.dataset.held = ''
+                return
+              }
+              engine.loopIn(id)
+            }}
+            onPointerDown={(event) => holdLoop(event.currentTarget, () => engine.setLoopAdjust(id, engine.loopAdjust[id] === 'in' ? null : 'in'))}
+            onPointerUp={(event) => releaseHold(event.currentTarget)}
+            onPointerCancel={(event) => releaseHold(event.currentTarget)}
           >
             In
           </button>
@@ -211,15 +240,50 @@ export function DeckColumn({
             data-testid={`loop-out-${id.toLowerCase()}`}
             data-help={`loop-out-${id.toLowerCase()}`}
             aria-pressed={deck.loopOn && deck.loopOut != null}
-            onClick={() => engine.loopOut(id)}
+            onClick={(event) => {
+              if (event.currentTarget.dataset.held === '1') {
+                event.currentTarget.dataset.held = ''
+                return
+              }
+              engine.loopOut(id)
+            }}
+            onPointerDown={(event) => holdLoop(event.currentTarget, () => engine.setLoopAdjust(id, engine.loopAdjust[id] === 'out' ? null : 'out'))}
+            onPointerUp={(event) => releaseHold(event.currentTarget)}
+            onPointerCancel={(event) => releaseHold(event.currentTarget)}
           >
             Out
           </button>
           <button type="button" data-help={`loop-resize-${id.toLowerCase()}`} title={id === 'A' ? 'Halve loop (Z)' : 'Halve loop (N)'} onClick={() => engine.loopHalve(id)}>/2</button>
           <button type="button" data-help={`loop-resize-${id.toLowerCase()}`} title={id === 'A' ? 'Double loop (X)' : 'Double loop (M)'} onClick={() => engine.loopDouble(id)}>×2</button>
-          <button type="button" data-help={`reloop-${id.toLowerCase()}`} onClick={() => engine.reloop(id)}>Reloop</button>
+          <button
+            type="button"
+            data-help={`reloop-${id.toLowerCase()}`}
+            onClick={(event) => {
+              if (event.currentTarget.dataset.held === '1') {
+                event.currentTarget.dataset.held = ''
+                return
+              }
+              if (event.shiftKey) engine.retrigger(id)
+              else engine.reloop(id)
+            }}
+            onPointerDown={(event) => holdLoop(event.currentTarget, () => engine.retrigger(id))}
+            onPointerUp={(event) => releaseHold(event.currentTarget)}
+            onPointerCancel={(event) => releaseHold(event.currentTarget)}
+          >
+            Reloop
+          </button>
+          {engine.loopAdjust[id] ? <span className="pill on">Adjusting {engine.loopAdjust[id]?.toUpperCase()}</span> : null}
           <button type="button" className={deck.loopOn ? 'on' : ''} data-help={`loop-exit-${id.toLowerCase()}`} onClick={() => engine.exitLoop(id)}>Exit</button>
         </div>
+        {pro ? (
+          <div className="odd-loops">
+            {ODD_LOOP_CHOICES.map((beats) => (
+              <button key={beats} type="button" className={deck.loopOn && deck.loopBeats === beats ? 'on' : ''} onClick={() => engine.setAutoLoop(id, beats)}>
+                {formatBeats(beats)}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div className="stems" data-help={`stems-${id.toLowerCase()}`}>
@@ -255,9 +319,9 @@ export function DeckColumn({
           <button type="button" className={deck.eqKill.low ? 'on' : ''} data-help={`kill-${id.toLowerCase()}`} onClick={() => engine.toggleEqKill(id, 'low')}>Kill</button>
         </div>
         <Knob
-          label="Filter"
+          label={engine.colorFx === 'none' || engine.colorFx === 'filter' ? 'Filter' : 'Color'}
           helpId={`filter-${id.toLowerCase()}`}
-          caption={deck.filter < 0.46 ? 'LPF' : deck.filter > 0.54 ? 'HPF' : 'Open'}
+          caption={deck.filter < 0.46 ? 'Left' : deck.filter > 0.54 ? 'Right' : 'Open'}
           value={deck.filter}
           onChange={(value) => engine.setFilter(id, value)}
           onReset={() => engine.setFilter(id, 0.5)}
@@ -273,7 +337,7 @@ export function DeckColumn({
 
       <div className="pad-bank">
         <div className="pad-modes" data-help={`pad-modes-${id.toLowerCase()}`}>
-          {(['cues', 'roll', 'sampler', 'jump'] as PadMode[]).map((mode) => (
+          {((pro ? ['cues', 'roll', 'sampler', 'jump', 'release'] : ['cues', 'roll', 'sampler', 'jump']) as PadMode[]).map((mode) => (
             <button
               key={mode}
               type="button"
@@ -297,7 +361,7 @@ export function DeckColumn({
                 setEditArmed(false)
               }}
             >
-              {mode === 'cues' ? 'Hot Cue' : mode === 'roll' ? 'Loop Roll' : mode === 'jump' ? 'Jump' : padMode === 'sampler' ? (
+              {mode === 'cues' ? 'Hot Cue' : mode === 'roll' ? 'Loop Roll' : mode === 'jump' ? 'Jump' : mode === 'release' ? 'Release' : padMode === 'sampler' ? (
                 <>
                   Sampler
                   <i className={`mode-badge ${samplerMode === 'continuous' ? 'c' : 's'}`}>{samplerMode === 'continuous' ? 'C' : 'S'}</i>
@@ -307,6 +371,22 @@ export function DeckColumn({
           ))}
         </div>
         <div className="pad-tools">
+          {pro && padMode === 'cues' ? (
+            <button
+              type="button"
+              className={engine.gateCue ? 'on' : ''}
+              data-testid={`gate-cue-${id.toLowerCase()}`}
+              data-help="gate-cue"
+              onClick={() => {
+                const next = !engine.gateCue
+                engine.gateCue = next
+                updateSettings({ gateCue: next })
+                engine.emit()
+              }}
+            >
+              Gate Cue
+            </button>
+          ) : null}
           {padMode === 'sampler' ? (
             <div className="sampler-bar">
               <button
@@ -459,24 +539,62 @@ function Pitch({ id }: { id: DeckId }) {
   )
 }
 
+function holdLoop(button: HTMLButtonElement, action: () => void) {
+  releaseHold(button)
+  const timer = window.setTimeout(() => {
+    button.dataset.held = '1'
+    action()
+  }, 520)
+  button.dataset.hold = String(timer)
+}
+
+function releaseHold(button: HTMLButtonElement) {
+  const timer = Number(button.dataset.hold || 0)
+  if (timer) window.clearTimeout(timer)
+  button.dataset.hold = ''
+}
+
 function padHotkey(id: DeckId, index: number) {
   const base = id === 'A' ? ['1', '2', '3', '4'] : ['7', '8', '9', '0']
   return index < 4 ? base[index] : `⇧${base[index - 4]}`
 }
 
 function Clock({ id }: { id: DeckId }) {
-  const ref = useRef<HTMLSpanElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const labelRef = useRef<HTMLSpanElement>(null)
+  const remainRef = useRef(readSettings().timeRemaining)
   useEffect(() => {
     let frame = 0
     const tick = () => {
       const deck = engine.decks[id]
-      if (ref.current) ref.current.textContent = `${formatTime(deck.playhead)} / ${formatTime(deck.duration)}`
+      const remain = Math.max(0, deck.duration - deck.playhead)
+      if (labelRef.current) {
+        labelRef.current.textContent = remainRef.current
+          ? `−${formatTime(remain)} / ${formatTime(deck.duration)}`
+          : `${formatTime(deck.playhead)} / ${formatTime(deck.duration)}`
+      }
+      buttonRef.current?.classList.toggle('is-warn', deck.loaded && remain < 30 && remain >= 15)
+      buttonRef.current?.classList.toggle('is-end', deck.loaded && remain < 15)
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [id])
-  return <span ref={ref} className="clock" />
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="clock"
+      data-testid={`clock-${id.toLowerCase()}`}
+      data-help="remaining-time"
+      onClick={() => {
+        remainRef.current = !remainRef.current
+        updateSettings({ timeRemaining: remainRef.current })
+      }}
+    >
+      <span ref={labelRef} />
+    </button>
+  )
 }
 
 function Pad({
@@ -517,6 +635,8 @@ function Pad({
     label = formatBeats(ROLL_CHOICES[index])
   } else if (mode === 'sampler') {
     label = pad?.loaded ? pad.name : 'Empty'
+  } else if (mode === 'release') {
+    label = RELEASE_PADS[index]?.label || 'FX'
   } else {
     const jump = JUMP_CHOICES[index]
     label = jump > 0 ? `+${jump}` : String(jump)
@@ -535,6 +655,8 @@ function Pad({
       engine.onCuePad(id, index, true)
     } else if (mode === 'roll') {
       engine.loopRoll(id, ROLL_CHOICES[index], true)
+    } else if (mode === 'release') {
+      engine.startRelease(id, RELEASE_PADS[index].kind, event.shiftKey)
     } else if (mode === 'sampler') {
       hold.current = window.setTimeout(() => {
         long.current = true
@@ -551,6 +673,10 @@ function Pad({
     }
     if (mode === 'roll') {
       engine.loopRoll(id, ROLL_CHOICES[index], false)
+      return
+    }
+    if (mode === 'release') {
+      if (!event?.shiftKey) engine.stopRelease(id)
       return
     }
     if (mode === 'sampler') {

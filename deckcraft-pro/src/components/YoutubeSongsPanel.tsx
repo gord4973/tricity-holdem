@@ -18,6 +18,7 @@ import {
   type YoutubeSort,
 } from '../lib/youtubeCatalog'
 import { parseYoutubeVideoId, saveYoutubeVideoId } from '../lib/youtubeIds'
+import { isPlayed, toggleTag, trackKey } from '../lib/crate'
 
 const PAGE = 50
 const DECADES = ['1970s', '1980s', '1990s', '2000s', '2010s', '2020s']
@@ -172,7 +173,7 @@ export function YoutubeSongsPanel({
             {visible.map((song) => {
               const href = safeYoutubeSearchUrl(song.youtubeSearchUrl)
               return (
-                <tr key={song.id} data-testid={`youtube-song-${song.id}`}>
+                <tr key={song.id} data-testid={`youtube-song-${song.id}`} className={isPlayed(trackKey('youtube', song.id)) ? 'is-played' : ''}>
                   <td className="num">{song.rank}</td>
                   <td>{song.title}{linked.has(song.id) ? ' · Linked file' : ''}</td>
                   <td>{song.artist}</td>
@@ -184,6 +185,7 @@ export function YoutubeSongsPanel({
                     <button type="button" className={loadTarget === 'A' ? 'is-target' : ''} data-testid={`youtube-load-a-${song.id}`} onClick={() => onLoad(song, 'A')}>Load A</button>
                     <button type="button" className={loadTarget === 'B' ? 'is-target deck-b' : ''} data-testid={`youtube-load-b-${song.id}`} onClick={() => onLoad(song, 'B')}>Load B</button>
                     <button type="button" data-testid={`youtube-playlist-${song.id}`} onClick={() => setPlaylistSong(song)}>+ Playlist</button>
+                    <button type="button" data-testid={`youtube-tag-${song.id}`} onClick={() => toggleTag({ key: trackKey('youtube', song.id), kind: 'youtube', refId: song.id, title: song.title, artist: song.artist, bpm: song.bpm })}>Up Next</button>
                     {href ? <a data-testid={`youtube-link-${song.id}`} href={href} target="_blank" rel="noopener noreferrer">YouTube</a> : null}
                     <label className="file-btn">
                       Link Local File

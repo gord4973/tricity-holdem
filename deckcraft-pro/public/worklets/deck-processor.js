@@ -20,6 +20,7 @@ class DeckProcessor extends AudioWorkletProcessor {
     this.loopA = 0
     this.loopB = 0
     this.slipOn = false
+    this.reverse = false
     this.keylock = false
     this.grainSize = 4096
     this.grains = [0, 1, 2, 3].map(() => ({ read: 0, age: 1e9 }))
@@ -88,6 +89,10 @@ class DeckProcessor extends AudioWorkletProcessor {
       case 'slip':
         this.slipOn = !!msg.value
         if (this.slipOn) this.slip = this.playhead
+        break
+      case 'reverse':
+        this.reverse = !!msg.value
+        this.resetGrains()
         break
       case 'keylock':
         this.keylock = !!msg.value
@@ -254,7 +259,7 @@ class DeckProcessor extends AudioWorkletProcessor {
         } else if (this.scratching) {
           this.vel += (this.scratchRate - this.vel) * 0.45
         } else if (this.playing) {
-          const target = this.tempo * (1 + this.bend)
+          const target = this.tempo * (1 + this.bend) * (this.reverse ? -1 : 1)
           this.vel += (target - this.vel) * 0.08
         } else if (this.coast) {
           this.vel *= Math.exp(-2.1 / sampleRate)

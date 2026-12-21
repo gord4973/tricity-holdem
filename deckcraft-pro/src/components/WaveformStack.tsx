@@ -32,17 +32,75 @@ export function WaveformStack({ onOpenLibrary }: { onOpenLibrary?: (deck: DeckId
           +
         </button>
         <em>{Math.round(64 / zoom)} beats</em>
+        <button
+          type="button"
+          className={engine.needleLock ? 'on' : ''}
+          data-testid="needle-lock"
+          data-help="needle-lock"
+          aria-pressed={engine.needleLock}
+          onClick={() => engine.setNeedleLock(!engine.needleLock)}
+        >
+          {engine.needleLock ? 'Needle Lock' : 'Needle Free'}
+        </button>
       </div>
       <div className="waves">
         <WaveCanvas id="A" zoom={zoom} overview={false} onOpenLibrary={onOpenLibrary} />
         <WaveCanvas id="B" zoom={zoom} overview={false} onOpenLibrary={onOpenLibrary} />
       </div>
+      <PhaseMeter />
       <div className="overviews">
         <WaveCanvas id="A" zoom={1} overview onOpenLibrary={onOpenLibrary} />
         <WaveCanvas id="B" zoom={1} overview onOpenLibrary={onOpenLibrary} />
       </div>
     </div>
   )
+}
+
+function PhaseMeter() {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    let raf = 0
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect()
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const w = Math.max(1, Math.floor(rect.width * dpr))
+      const h = Math.max(1, Math.floor(rect.height * dpr))
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w
+        canvas.height = h
+      }
+      const ctx = canvas.getContext('2d')
+      if (ctx) paintPhase(ctx, w, h)
+      raf = requestAnimationFrame(draw)
+    }
+    raf = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  return <canvas ref={ref} className="phase-meter" data-testid="phase-meter" data-help="phase-meter" aria-label="Phase meter" />
+}
+
+function paintPhase(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = '#0c1018'
+  ctx.fillRect(0, 0, w, h)
+  const ticks = 16
+  const error = engine.decks.A.loaded && engine.decks.B.loaded ? engine.phaseError('B', 'A') : 0
+  const period = 60 / Math.max(1, engine.decks.A.effectiveBpm || 124)
+  const shift = period > 0 ? error / period : 0
+  const tone = Math.abs(error) < 0.018 ? '#3dff9a' : Math.abs(error) < 0.04 ? '#ffd23f' : '#ff3355'
+  for (let row = 0; row < 2; row++) {
+    const y = row === 0 ? h * 0.28 : h * 0.72
+    ctx.fillStyle = row === 0 ? '#00e5ff' : '#ff2e93'
+    for (let i = 0; i < ticks; i++) {
+      const base = (i + 0.5) / ticks
+      const x = ((base + (row === 1 ? shift : 0) + 1) % 1) * w
+      ctx.fillRect(x - 1, y - h * 0.18, 2, h * 0.36)
+    }
+  }
+  ctx.fillStyle = tone
+  ctx.fillRect(w / 2 - 1, 0, 2, h)
 }
 
 function WaveCanvas({
@@ -91,20 +149,37 @@ function WaveCanvas({
     return () => cancelAnimationFrame(raf)
   }, [id, overview])
 
-  function seekAt(event: React.PointerEvent<HTMLCanvasElement>) {
+  function targetTime(event: React.PointerEvent<HTMLCanvasElement>) {
     const deck = engine.decks[id]
-    if (!deck.loaded || deck.duration <= 0) return
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
-    if (overview) {
-      engine.seek(id, ratio * deck.duration)
-      return
-    }
+    if (overview) return ratio * deck.duration
     const beat = 60 / Math.max(1, deck.originalBpm)
     const windowSec = (64 / zoomRef.current) * beat
     const start = deck.playhead - windowSec / 2
-    engine.seek(id, start + ratio * windowSec)
+    return start + ratio * windowSec
   }
+
+  function seekAt(event: React.PointerEvent<HTMLCanvasElement>) {
+    const deck = engine.decks[id]
+    if (!deck.loaded || deck.duration <= 0) return
+    const time = targetTime(event)
+    const adjust = engine.loopAdjust[id]
+    if (adjust === 'in' && deck.loopIn != null) {
+      engine.nudgeLoop(id, Math.round((time - deck.loopIn) * engine.sampleRate))
+      return
+    }
+    if (adjust === 'out' && deck.loopOut != null) {
+      engine.nudgeLoop(id, Math.round((time - deck.loopOut) * engine.sampleRate))
+      return
+    }
+    if (engine.needleLock && deck.playing && !event.shiftKey && event.pointerType !== 'mouse') {
+      if (!overview) engine.flash('Needle Lock is on. Pause, or hold Shift, to jump.')
+      return
+    }
+    engine.seek(id, time)
+  }
+
 
   function pointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     event.preventDefault()
@@ -114,6 +189,11 @@ function WaveCanvas({
       return
     }
     loadTap.current = null
+    const deck = engine.decks[id]
+    if (engine.needleLock && deck.playing && !event.shiftKey) {
+      engine.flash('Needle Lock is on. Pause the deck, or hold Shift, to jump.')
+      return
+    }
     seekAt(event)
   }
 
@@ -134,7 +214,10 @@ function WaveCanvas({
       onPointerDown={pointerDown}
       onPointerMove={(event) => {
         if (loadTap.current) return
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) seekAt(event)
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+        const deck = engine.decks[id]
+        if (engine.needleLock && deck.playing && !event.shiftKey) return
+        seekAt(event)
       }}
       onPointerUp={pointerUp}
       onPointerCancel={() => {
@@ -181,6 +264,17 @@ function paint(ctx: CanvasRenderingContext2D, w: number, h: number, id: DeckId, 
   })
   if (deck.slip && !overview) marker(ctx, w, h, start, end, deck.sliphead, 'rgba(255,255,255,0.45)', 0)
   marker(ctx, w, h, start, end, deck.playhead, accent, 0)
+  if (overview && deck.duration > 0) {
+    const remain = deck.duration - deck.playhead
+    if (remain < 30) {
+      const blink = remain < 15 ? (Math.floor(performance.now() / 180) % 2 === 0) : (Math.floor(performance.now() / 420) % 2 === 0)
+      if (blink) {
+        const x = (deck.playhead / deck.duration) * w
+        ctx.fillStyle = remain < 15 ? 'rgba(255,51,85,0.35)' : 'rgba(255,210,63,0.28)'
+        ctx.fillRect(x, 0, w - x, h)
+      }
+    }
+  }
   if (!overview) {
     ctx.fillStyle = accent
     const scale = Math.min(2, window.devicePixelRatio || 1)

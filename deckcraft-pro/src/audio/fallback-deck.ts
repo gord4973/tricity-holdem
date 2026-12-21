@@ -19,6 +19,7 @@ export class FallbackVoice {
   private loopA = 0
   private loopB = 0
   private slipOn = false
+  private reverse = false
   private env = 0
   private hitEnd = false
   onPos: ((playhead: number, slip: number, playing: boolean) => void) | null = null
@@ -78,6 +79,9 @@ export class FallbackVoice {
         this.slipOn = !!msg.value
         if (this.slipOn) this.slip = this.playhead
         break
+      case 'reverse':
+        this.reverse = !!msg.value
+        break
       case 'mark':
         this.mark = this.playhead
         this.marking = true
@@ -115,7 +119,7 @@ export class FallbackVoice {
           this.hitEnd = true
         }
       } else if (this.scratching) this.vel += (this.scratchRate - this.vel) * 0.45
-      else if (this.playing) this.vel += (this.tempo * (1 + this.bend) - this.vel) * 0.08
+      else if (this.playing) this.vel += (this.tempo * (1 + this.bend) * (this.reverse ? -1 : 1) - this.vel) * 0.08
       else if (this.coast) {
         this.vel *= Math.exp(-2.1 / sampleRate)
         if (Math.abs(this.vel) < 0.02) {

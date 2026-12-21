@@ -2,16 +2,21 @@ import { formatLoopRange, musicalTargetBpm } from './camelot'
 import { FallbackVoice } from './fallback-deck'
 import { FXUnit } from './fx'
 import { renderFactorySamples } from './samples'
+import { ColorFx } from './colorfx'
 import { ColorFilter, Isolator, StemSplitter } from './stems'
+import { notePlayed, trackKey } from '../lib/crate'
+import { readSettings } from '../lib/settings'
 import type {
   AutomixStyle,
   BusSource,
+  ColorFxId,
   CrossCurve,
   CueSlots,
   DeckId,
   EqBand,
   FxAssign,
   FxType,
+  ReleaseKind,
   OutputMode,
   PitchRange,
   StemId,
@@ -48,7 +53,9 @@ export type DeckState = {
   playing: boolean
   keyLock: boolean
   slip: boolean
+  reverse: boolean
   braking: boolean
+  release: ReleaseKind | null
   loopOn: boolean
   loopStart: number
   loopEnd: number
@@ -112,8 +119,10 @@ type Runtime = {
   stems: StemSplitter
   eq: Isolator
   filter: ColorFilter
+  color: ColorFx
   trim: GainNode
   fader: GainNode
+  releaseGain: GainNode
   cueSend: GainNode
   analyser: AnalyserNode
   route: GainNode
@@ -148,7 +157,9 @@ function emptyDeck(hue: number): DeckState {
     playing: false,
     keyLock: false,
     slip: false,
+    reverse: false,
     braking: false,
+    release: null,
     loopOn: false,
     loopStart: 0,
     loopEnd: 0,
@@ -220,6 +231,14 @@ export class Engine {
   cueVolume = 0.85
   cueSampler = false
   masterDeck: DeckId = 'A'
+  needleLock = true
+  autoCue = true
+  loadLock = true
+  colorFx: ColorFxId = 'none'
+  colorParam = 0.5
+  gateCue = false
+  masterLocked = false
+  loopAdjust: Record<DeckId, 'in' | 'out' | null> = { A: null, B: null }
   fx: [FxState, FxState] = [
     { type: 'echo', mix: 0.35, division: 0.5, on: false, assign: 'A' },
     { type: 'filter', mix: 0.45, division: 1, on: false, assign: 'B' },
@@ -280,6 +299,13 @@ export class Engine {
   private scratching: Record<DeckId, boolean> = { A: false, B: false }
   private taps: Record<DeckId, number[]> = { A: [], B: [] }
   private heldCue: Record<DeckId, number | null> = { A: null, B: null }
+  private loadArmed: Record<DeckId, number> = { A: 0, B: 0 }
+  private playClock: Record<DeckId, { key: string; kind: 'youtube' | 'track'; refId: string; title: string; artist: string; bpm: number | null; started: number } | null> = { A: null, B: null }
+  private releaseTimer: Record<DeckId, number> = { A: 0, B: 0 }
+  private reverseTimer: Record<DeckId, number> = { A: 0, B: 0 }
+  private duckTimer: Record<DeckId, number> = { A: 0, B: 0 }
+  private buildTimer: Record<DeckId, number> = { A: 0, B: 0 }
+  private fxHold: [boolean, boolean] = [false, false]
   private rollSnap: Record<DeckId, { on: boolean; start: number; end: number; beats: number | null } | null> = { A: null, B: null }
   private statusTimer = 0
   private automixFrame = 0
@@ -351,6 +377,7 @@ export class Engine {
     this.buildGraph(ctx, worklet)
     this.loadFactorySamples()
     this.powered = true
+    this.applySettings()
     this.applyCrossfader()
     this.applyOutput()
     this.emit()
@@ -407,8 +434,10 @@ export class Engine {
     const stems = new StemSplitter(ctx)
     const eq = new Isolator(ctx)
     const filter = new ColorFilter(ctx)
+    const color = new ColorFx(ctx)
     const trim = ctx.createGain()
     const fader = ctx.createGain()
+    const releaseGain = ctx.createGain()
     const cueSend = ctx.createGain()
     cueSend.gain.value = 0
     const analyser = ctx.createAnalyser()
@@ -437,12 +466,14 @@ export class Engine {
     }
     stems.output.connect(eq.input)
     eq.output.connect(filter.input)
-    filter.output.connect(trim)
+    filter.output.connect(color.input)
+    color.output.connect(trim)
     trim.connect(cueSend)
     trim.connect(fader)
-    fader.connect(analyser)
-    fader.connect(route)
-    return { node, proc, voice, stems, eq, filter, trim, fader, cueSend, analyser, route, sum, xf, buffer: null }
+    fader.connect(releaseGain)
+    releaseGain.connect(analyser)
+    releaseGain.connect(route)
+    return { node, proc, voice, stems, eq, filter, color, trim, fader, releaseGain, cueSend, analyser, route, sum, xf, buffer: null }
   }
 
   private onDeckMessage(id: DeckId, data: { type: string; playhead?: number; slip?: number; playing?: boolean }) {
@@ -634,7 +665,10 @@ export class Engine {
     if (this.hamster) pos = 1 - pos
     let a = 1
     let b = 0
-    if (this.curve === 'smooth') {
+    if (this.curve === 'thru') {
+      a = 1
+      b = 1
+    } else if (this.curve === 'smooth') {
       a = Math.cos((pos * Math.PI) / 2)
       b = Math.sin((pos * Math.PI) / 2)
     } else if (this.curve === 'power') {
@@ -823,9 +857,12 @@ export class Engine {
     deck.loopEnd = 0
     deck.playing = false
     deck.braking = false
+    deck.reverse = false
+    deck.release = null
     deck.synced = false
     deck.playhead = 0
     deck.sliphead = 0
+    this.finishPlayClock(id)
     this.setPitch(id, 0)
     this.bindYoutubeTicks()
     this.syncYoutubeVolumes()
@@ -873,10 +910,16 @@ export class Engine {
     deck.loopEnd = 0
     deck.playing = false
     deck.braking = false
+    deck.reverse = false
+    deck.release = null
     deck.synced = false
+    this.finishPlayClock(id)
     if (info.pitchRange) deck.pitchRange = info.pitchRange
     if (info.pitch != null) this.setPitch(id, info.pitch)
     else this.setPitch(id, 0)
+    if (this.autoCue && !(info.mainCue > 0.02) && info.playhead == null) {
+      deck.mainCue = firstAudible(buffer)
+    }
     const start = info.playhead ?? deck.mainCue ?? 0
     this.seek(id, start)
     this.post(id, { type: 'keylock', value: deck.keyLock })
@@ -955,7 +998,8 @@ export class Engine {
       rateYoutubeDeck(id, deck.tempoRate)
       this.syncYoutubeVolumes()
     }
-    if (!this.decks[this.masterDeck].playing) this.masterDeck = id
+    if (!this.masterLocked && !this.decks[this.masterDeck].playing) this.masterDeck = id
+    this.startPlayClock(id)
     this.updateFxBpm()
     this.emit()
   }
@@ -964,6 +1008,7 @@ export class Engine {
     const deck = this.decks[id]
     deck.playing = false
     deck.braking = false
+    this.finishPlayClock(id)
     this.post(id, { type: 'playing', value: false })
     this.post(id, { type: 'brake', value: false })
     if (deck.youtube) pauseYoutubeDeck(id)
@@ -1119,6 +1164,17 @@ export class Engine {
     const deck = this.decks[id]
     if (!deck.loaded) return
     const beat = 60 / deck.originalBpm
+    if (deck.loopOn) {
+      const shift = beats * beat
+      deck.loopStart = clamp(deck.loopStart + shift, 0, Math.max(0, deck.duration - 0.05))
+      deck.loopEnd = clamp(deck.loopEnd + shift, deck.loopStart + 0.05, deck.duration)
+      deck.loopIn = deck.loopStart
+      deck.loopOut = deck.loopEnd
+      this.postLoop(id)
+      this.seek(id, clamp(deck.playhead + shift, deck.loopStart, deck.loopEnd - 0.01))
+      this.emit()
+      return
+    }
     this.seek(id, deck.playhead + beats * beat)
   }
 
@@ -1282,9 +1338,15 @@ export class Engine {
       }
       this.seek(id, cue)
       if (!deck.playing) this.play(id)
+      if (this.gateCue) this.heldCue[id] = index
     } else if (this.heldCue[id] === index) {
       this.heldCue[id] = null
-      this.post(id, { type: 'returnMark' })
+      if (this.gateCue) {
+        this.pause(id)
+        this.seek(id, cue ?? deck.mainCue)
+      } else {
+        this.post(id, { type: 'returnMark' })
+      }
     }
   }
 
@@ -1344,8 +1406,183 @@ export class Engine {
 
   setFilter(id: DeckId, value: number) {
     this.decks[id].filter = clamp(value, 0, 1)
-    this.runtime[id].filter.set(this.decks[id].filter)
+    this.applyColor(id)
     if (!this.automixing) this.emit()
+  }
+
+  setColorFx(type: ColorFxId) {
+    this.colorFx = type
+    this.applyColor('A')
+    this.applyColor('B')
+    this.emit()
+  }
+
+  setColorParam(value: number) {
+    this.colorParam = clamp(value, 0, 1)
+    this.applyColor('A')
+    this.applyColor('B')
+    this.emit()
+  }
+
+  applySettings() {
+    const settings = readSettings()
+    this.needleLock = settings.needleLock
+    this.autoCue = settings.autoCue
+    this.loadLock = settings.loadLock
+    this.colorFx = settings.colorFx
+    this.colorParam = settings.colorParam
+    this.gateCue = settings.gateCue
+    this.masterLocked = settings.masterLocked
+    if (this.runtime) {
+      this.applyColor('A')
+      this.applyColor('B')
+    }
+    this.emit()
+  }
+
+  allowLoad(id: DeckId) {
+    if (!this.loadLock || !this.decks[id].playing) return true
+    const now = Date.now()
+    if (now - this.loadArmed[id] < 4000) {
+      this.loadArmed[id] = 0
+      return true
+    }
+    this.loadArmed[id] = now
+    this.flash(`Deck ${id} is playing — tap again to replace`)
+    return false
+  }
+
+  setNeedleLock(on: boolean) {
+    this.needleLock = on
+    this.emit()
+  }
+
+  forceMaster(id: DeckId) {
+    this.masterDeck = id
+    this.masterLocked = true
+    this.flash(`Deck ${id} is the master deck.`)
+    this.emit()
+  }
+
+  setLoopAdjust(id: DeckId, edge: 'in' | 'out' | null) {
+    this.loopAdjust[id] = edge
+    this.flash(edge ? `Adjusting ${edge.toUpperCase()}. Drag the waveform or nudge the jog.` : 'Loop adjust off.')
+    this.emit()
+  }
+
+  nudgeLoop(id: DeckId, frames: number) {
+    const deck = this.decks[id]
+    const edge = this.loopAdjust[id]
+    if (!edge || !deck.loaded) return
+    const delta = frames / Math.max(1, this.sampleRate)
+    if (edge === 'in' && deck.loopIn != null) {
+      deck.loopIn = clamp(deck.loopIn + delta, 0, (deck.loopOut ?? deck.duration) - 0.05)
+      deck.loopStart = deck.loopIn
+    }
+    if (edge === 'out' && deck.loopOut != null) {
+      deck.loopOut = clamp(deck.loopOut + delta, (deck.loopIn ?? 0) + 0.05, deck.duration)
+      deck.loopEnd = deck.loopOut
+    }
+    this.postLoop(id)
+    this.emit()
+  }
+
+  retrigger(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loopOn) {
+      this.flash('Start a loop before retrigger.')
+      return
+    }
+    this.seek(id, deck.loopStart)
+    this.flash('Loop retrigger.')
+  }
+
+  toggleReverse(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    if (deck.youtube) {
+      this.flash('Reverse needs a linked MP3. YouTube Stream can play, cue, loop, and change speed.')
+      return
+    }
+    deck.reverse = !deck.reverse
+    this.post(id, { type: 'reverse', value: deck.reverse })
+    window.clearTimeout(this.reverseTimer[id])
+    if (deck.reverse && deck.slip) {
+      const beats = 8 * (60 / Math.max(1, deck.originalBpm)) * 1000
+      this.reverseTimer[id] = window.setTimeout(() => {
+        if (!this.decks[id].reverse) return
+        this.decks[id].reverse = false
+        this.post(id, { type: 'reverse', value: false })
+        this.post(id, { type: 'returnSlip' })
+        this.emit()
+      }, beats)
+    }
+    this.emit()
+  }
+
+  startRelease(id: DeckId, kind: ReleaseKind, latch = false) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return
+    if (deck.youtube && (kind.startsWith('brake') || kind.startsWith('spin') || kind === 'build')) {
+      this.flash('Release FX needs a linked MP3 on this deck.')
+      return
+    }
+    this.stopRelease(id, false)
+    deck.release = kind
+    this.post(id, { type: 'mark' })
+    if (kind === 'brake-short' || kind === 'brake-long') {
+      deck.braking = true
+      this.post(id, { type: 'brake', value: true })
+    } else if (kind === 'spin-short' || kind === 'spin-long') {
+      this.post(id, { type: 'reverse', value: true })
+      this.scratch(id, kind === 'spin-short' ? -2.4 : -1.4)
+    } else if (kind === 'echo') {
+      this.setAutoLoop(id, 1, true)
+      this.setFx(0, { type: 'echo', on: true, assign: id, mix: 0.7 })
+    } else if (kind === 'build') {
+      this.setAutoLoop(id, 1, true)
+      let beats = 1
+      this.buildTimer[id] = window.setInterval(() => {
+        beats = Math.max(0.125, beats / 2)
+        this.setAutoLoop(id, beats, true)
+      }, Math.max(180, (60 / Math.max(1, deck.effectiveBpm)) * 1000))
+    } else if (kind === 'mute') {
+      this.runtime[id]?.releaseGain.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.01)
+    } else if (kind === 'duck') {
+      const beat = Math.max(120, (60 / Math.max(1, deck.effectiveBpm)) * 500)
+      let high = true
+      this.duckTimer[id] = window.setInterval(() => {
+        high = !high
+        this.runtime[id]?.releaseGain.gain.setTargetAtTime(high ? 0.85 : 0.18, this.ctx!.currentTime, 0.03)
+      }, beat)
+    }
+    if (latch) this.flash(`${kind} latched on Deck ${id}.`)
+    this.emit()
+  }
+
+  stopRelease(id: DeckId, restore = true) {
+    const deck = this.decks[id]
+    window.clearInterval(this.duckTimer[id])
+    window.clearInterval(this.buildTimer[id])
+    window.clearTimeout(this.releaseTimer[id])
+    if (this.runtime?.[id]) this.runtime[id].releaseGain.gain.setTargetAtTime(1, this.ctx?.currentTime || 0, 0.02)
+    if (deck.release?.startsWith('spin')) this.endScratch(id)
+    if (deck.release?.startsWith('brake')) {
+      deck.braking = false
+      this.post(id, { type: 'brake', value: false })
+    }
+    if (deck.release === 'echo') this.setFx(0, { on: false })
+    if (deck.release === 'build' || deck.release === 'echo') this.exitLoop(id)
+    if (deck.reverse && deck.release?.startsWith('spin')) {
+      deck.reverse = false
+      this.post(id, { type: 'reverse', value: false })
+    }
+    deck.release = null
+    if (restore) {
+      this.post(id, { type: 'returnMark' })
+      if (!deck.playing && deck.loaded) this.play(id)
+    }
+    this.emit()
   }
 
   setFader(id: DeckId, value: number) {
@@ -1428,9 +1665,34 @@ export class Engine {
     if (patch.assign) state.assign = patch.assign
     if (patch.on != null) state.on = patch.on
     fx.assign = state.assign
-    fx.setOn(state.on)
-    if (assignChanged || powerChanged) this.wireFx()
-    this.emit()
+    const applyPower = () => {
+      fx.setOn(state.on)
+      if (assignChanged || powerChanged || patch.on != null) this.wireFx()
+      if (state.type === 'vinylbrake' && (state.assign === 'A' || state.assign === 'B')) {
+        const deckId = state.assign
+        if (state.on) this.brake(deckId)
+        else if (this.decks[deckId].braking) {
+          this.decks[deckId].braking = false
+          this.post(deckId, { type: 'brake', value: false })
+          if (!this.decks[deckId].playing) this.play(deckId)
+        }
+      }
+      this.emit()
+    }
+    if (patch.on != null && this.quantize && (state.assign === 'A' || state.assign === 'B') && this.decks[state.assign].playing) {
+      const wait = this.timeToBeat(this.decks[state.assign]) * 1000
+      window.setTimeout(applyPower, Math.max(0, wait))
+      this.emit()
+      return
+    }
+    applyPower()
+  }
+
+  holdFx(index: 0 | 1, on: boolean, division?: number) {
+    this.fxHold[index] = on
+    const patch: Partial<FxState> = { on }
+    if (division != null) patch.division = division
+    this.setFx(index, patch)
   }
 
   setOutputMode(mode: OutputMode) {
@@ -1485,12 +1747,12 @@ export class Engine {
     this.emit()
   }
 
-  preview(buffer: AudioBuffer) {
+  preview(buffer: AudioBuffer, cueOnly = false) {
     this.stopPreview()
     if (!this.ctx) return
     const src = this.ctx.createBufferSource()
     src.buffer = buffer
-    src.connect(this.previewGain)
+    src.connect(cueOnly ? this.cueBus : this.previewGain)
     src.start()
     this.previewSrc = src
     src.onended = () => {
@@ -1574,6 +1836,36 @@ export class Engine {
     this.automixRestore?.()
     this.automixRestore = null
     this.emit()
+  }
+
+  private startPlayClock(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.trackId) return
+    const youtube = deck.trackId.startsWith('yt-')
+    const refId = youtube ? deck.trackId.slice(3) : deck.trackId
+    this.playClock[id] = {
+      key: trackKey(youtube ? 'youtube' : 'track', refId),
+      kind: youtube ? 'youtube' : 'track',
+      refId,
+      title: deck.title,
+      artist: deck.artist,
+      bpm: deck.originalBpm || null,
+      started: performance.now(),
+    }
+  }
+
+  private finishPlayClock(id: DeckId) {
+    const clock = this.playClock[id]
+    this.playClock[id] = null
+    if (!clock) return
+    notePlayed({
+      key: clock.key,
+      kind: clock.kind,
+      refId: clock.refId,
+      title: clock.title,
+      artist: clock.artist,
+      bpm: clock.bpm,
+    }, (performance.now() - clock.started) / 1000)
   }
 
   phaseError(slave: DeckId, master: DeckId) {
@@ -1692,7 +1984,24 @@ export class Engine {
     runtime.cueSend.gain.value = deck.cue ? 1 : 0
     for (const band of EQ_BANDS) runtime.eq.set(band, deck.eq[band])
     runtime.filter.set(deck.filter)
+    this.applyColor(id)
     for (const stem of STEM_IDS) runtime.stems.setLevel(stem, deck.stems[stem].level)
+  }
+
+  private applyColor(id: DeckId) {
+    const runtime = this.runtime?.[id]
+    if (!runtime) return
+    const deck = this.decks[id]
+    if (this.colorFx === 'none' || this.colorFx === 'filter') {
+      runtime.filter.set(deck.filter)
+      if (this.colorFx === 'filter') {
+        runtime.filter.set(deck.filter)
+      }
+      runtime.color.set('none', 0.5, this.colorParam)
+    } else {
+      runtime.filter.set(0.5)
+      runtime.color.set(this.colorFx, deck.filter, this.colorParam)
+    }
   }
 
   private applyCrossfader() {
@@ -1701,7 +2010,10 @@ export class Engine {
     if (this.hamster) pos = 1 - pos
     let a = 1
     let b = 0
-    if (this.curve === 'smooth') {
+    if (this.curve === 'thru') {
+      a = 1
+      b = 1
+    } else if (this.curve === 'smooth') {
       a = Math.cos((pos * Math.PI) / 2)
       b = Math.sin((pos * Math.PI) / 2)
     } else if (this.curve === 'power') {
@@ -1838,6 +2150,17 @@ export class Engine {
     const rms = Math.sqrt(sum / this.timeData.length)
     return clamp((Math.log10(rms + 1e-5) + 2.35) / 2.35, 0, 1)
   }
+}
+
+function firstAudible(buffer: AudioBuffer) {
+  const threshold = 0.001
+  const left = buffer.getChannelData(0)
+  const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left
+  const step = Math.max(1, Math.floor(buffer.sampleRate / 200))
+  for (let i = 0; i < left.length; i += step) {
+    if (Math.abs(left[i]) > threshold || Math.abs(right[i]) > threshold) return i / buffer.sampleRate
+  }
+  return 0
 }
 
 function pickMime() {

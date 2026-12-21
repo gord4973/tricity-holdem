@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { bpmCompatible, formatClock, harmonicRelation, harmonicTone, parseCamelot } from '../audio/camelot'
 import type { DeckId, TrackSource } from '../audio/types'
 import type { TrackRecord } from '../lib/db'
 import { sliceAudioBuffer } from '../audio/wav'
 import { useCatalogRevision, useEngineRevision } from '../hooks'
 import { catalog, engine } from '../studio'
-import { libraryPlaylistTrack, addPlaylistTrack, createPlaylist, readPlaylists } from '../lib/playlists'
+import { libraryPlaylistTrack, addPlaylistTrack, createPlaylist, readPlaylistBank, readPlaylists, subscribePlaylists, playlistRevision } from '../lib/playlists'
 import type { PlaylistTrack } from '../lib/playlists'
 import { loadYoutubeCatalog, type YoutubeSong } from '../lib/youtubeCatalog'
+import { crateRevision, isPlayed, subscribeCrate, toggleTag, trackKey } from '../lib/crate'
+import { CratePanel } from './CratePanel'
+import { TouchPreview } from './TouchPreview'
 import { GoogleDrivePanel } from './GoogleDrivePanel'
 import { OneDrivePanel } from './OneDrivePanel'
 import { PlaylistsPanel } from './PlaylistsPanel'
@@ -38,7 +41,7 @@ export function LibraryDrawer({
   open: boolean
   selected: DeckId
   loadTarget: DeckId | null
-  startTab?: 'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'
+  startTab?: 'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists' | 'tags' | 'history'
   onClose: () => void
   onLoad: (track: TrackRecord, deck: DeckId) => void
   onLoadYoutube: (song: YoutubeSong, deck: DeckId) => void
@@ -46,6 +49,8 @@ export function LibraryDrawer({
 }) {
   useCatalogRevision()
   useEngineRevision()
+  useSyncExternalStore(subscribeCrate, crateRevision, crateRevision)
+  useSyncExternalStore(subscribePlaylists, playlistRevision, playlistRevision)
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('title')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
@@ -55,7 +60,8 @@ export function LibraryDrawer({
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [cloudOpen, setCloudOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
-  const [tab, setTab] = useState<'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists'>('onedrive')
+  const [tab, setTab] = useState<'library' | 'onedrive' | 'gdrive' | 'youtube' | 'playlists' | 'tags' | 'history'>('onedrive')
+  const [matchDeck, setMatchDeck] = useState<DeckId | null>(null)
   const [playlistTrack, setPlaylistTrack] = useState<TrackRecord | null>(null)
   const [sourceFilter, setSourceFilter] = useState<'all' | 'demos' | 'onedrive' | 'gdrive'>('all')
   const [youtubeCount, setYoutubeCount] = useState(0)
@@ -90,11 +96,19 @@ export function LibraryDrawer({
       if (sourceFilter === 'gdrive' && track.source !== 'gdrive' && track.source !== 'google-drive') return false
       if (q && !`${track.title} ${track.artist} ${track.album} ${track.key}`.toLowerCase().includes(q)) return false
       if (bpmOnly && reference.loaded && !bpmCompatible(track.bpm, reference.effectiveBpm || reference.originalBpm)) return false
+      if (matchDeck) {
+        const deck = engine.decks[matchDeck]
+        if (deck.loaded) {
+          if (!bpmCompatible(track.bpm, deck.effectiveBpm || deck.originalBpm)) return false
+          const relation = harmonicRelation(track.key, deck.key)
+          if (relation === 'clash' || relation === 'unknown') return false
+        }
+      }
       return true
     })
     list = [...list].sort((a, b) => compare(a, b, sortKey) * (sortDir === 'asc' ? 1 : -1))
     return list
-  }, [query, sortKey, sortDir, crate, bpmOnly, sourceFilter, reference.loaded, reference.effectiveBpm, reference.originalBpm, catalog.tracks, catalog.revision])
+  }, [query, sortKey, sortDir, crate, bpmOnly, sourceFilter, matchDeck, reference.loaded, reference.effectiveBpm, reference.originalBpm, catalog.tracks, catalog.revision])
 
   function header(key: SortKey, label: string) {
     return (
@@ -173,6 +187,15 @@ export function LibraryDrawer({
           <button type="button" role="tab" aria-selected={tab === 'gdrive'} className={tab === 'gdrive' ? 'on' : ''} data-testid="gdrive-tab" data-help="gdrive" onClick={() => setTab('gdrive')}>Google Drive — Music for DJ</button>
           <button type="button" role="tab" aria-selected={tab === 'youtube'} className={tab === 'youtube' ? 'on' : ''} data-testid="youtube-tab" data-help="youtube-songs" onClick={() => setTab('youtube')}>YouTube Songs{youtubeCount ? ` (${youtubeCount.toLocaleString()})` : ''}</button>
           <button type="button" role="tab" aria-selected={tab === 'playlists'} className={tab === 'playlists' ? 'on' : ''} data-testid="playlists-tab" data-help="playlists" onClick={() => setTab('playlists')}>Playlists</button>
+          <button type="button" role="tab" aria-selected={tab === 'tags'} className={tab === 'tags' ? 'on' : ''} data-testid="tags-tab" data-help="tag-list" onClick={() => setTab('tags')}>Up Next</button>
+          <button type="button" role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'on' : ''} data-testid="history-tab" data-help="history" onClick={() => setTab('history')}>History</button>
+        </div>
+        <div className="bank-row" data-help="playlist-bank" data-testid="playlist-bank">
+          {readPlaylistBank().map((id) => {
+            const playlist = readPlaylists().find((item) => item.id === id)
+            if (!playlist) return null
+            return <button key={id} type="button" onClick={() => setTab('playlists')}>{playlist.name}</button>
+          })}
         </div>
         {tab === 'onedrive' ? (
           <>
@@ -206,6 +229,17 @@ export function LibraryDrawer({
             {note ? <p className="note">{note}</p> : null}
             <PlaylistsPanel loadTarget={loadTarget} onLoadTrack={onLoadPlaylistTrack} onNote={setNote} />
           </>
+        ) : tab === 'tags' || tab === 'history' ? (
+          <CratePanel
+            mode={tab}
+            onLoadTrack={onLoad}
+            onLoadYoutube={(songId, deck) => {
+              void loadYoutubeCatalog().then((songs) => {
+                const song = songs.find((item) => item.id === songId)
+                if (song) onLoadYoutube(song, deck)
+              })
+            }}
+          />
         ) : (
         <>
         <div className="lib-tools">
@@ -231,6 +265,8 @@ export function LibraryDrawer({
           <button type="button" className={sourceFilter === 'demos' ? 'on' : ''} data-testid="filter-demos" onClick={() => setSourceFilter('demos')}>Demos</button>
           <button type="button" className={sourceFilter === 'onedrive' ? 'on' : ''} data-testid="onedrive-filter" onClick={() => setSourceFilter('onedrive')}>OneDrive</button>
           <button type="button" className={sourceFilter === 'gdrive' ? 'on' : ''} data-testid="gdrive-filter" onClick={() => setSourceFilter('gdrive')}>Google Drive</button>
+          <button type="button" className={matchDeck === 'A' ? 'on' : ''} data-testid="match-a" data-help="match-track" onClick={() => setMatchDeck(matchDeck === 'A' ? null : 'A')}>Match Deck A</button>
+          <button type="button" className={matchDeck === 'B' ? 'on' : ''} data-testid="match-b" data-help="match-track" onClick={() => setMatchDeck(matchDeck === 'B' ? null : 'B')}>Match Deck B</button>
         </div>
         {note ? <p className="note">{note}</p> : null}
         <div className="table-wrap">
@@ -255,16 +291,17 @@ export function LibraryDrawer({
                 const tone = harmonicTone(relation)
                 const href = safeHref(track.url)
                 return (
-                  <tr key={track.id} data-testid={`track-${track.id}`}>
+                  <tr key={track.id} data-testid={`track-${track.id}`} className={isPlayed(trackKey('track', track.id)) ? 'is-played' : ''}>
                     <td>
                       <button type="button" className="linkish" onClick={() => onLoad(track, selected)}>
                         {track.title}
                       </button>
+                      <TouchPreview track={track} />
                     </td>
                     <td>{track.artist}</td>
                     <td>{track.album}</td>
                     <td className="num">{track.bpm ? track.bpm.toFixed(1) : '—'}</td>
-                    <td className="num">{track.key || '—'}</td>
+                    <td className={`num ${tone === 'good' ? 'key-good' : ''}`}>{track.key || '—'}</td>
                     <td className="num">{track.duration ? formatClock(track.duration) : '—'}</td>
                     <td>{SOURCE[track.source] || track.source}</td>
                     <td><i className={`dot ${tone}`} title={relation} /></td>
@@ -283,6 +320,7 @@ export function LibraryDrawer({
                       <button type="button" className={loadTarget === 'A' ? 'is-target' : ''} data-testid={`load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>A</button>
                       <button type="button" className={loadTarget === 'B' ? 'is-target deck-b' : ''} data-testid={`load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>B</button>
                       <button type="button" data-testid={`playlist-add-${track.id}`} onClick={() => setPlaylistTrack(track)}>+ Playlist</button>
+                      <button type="button" data-testid={`tag-${track.id}`} onClick={() => toggleTag({ key: trackKey('track', track.id), kind: 'track', refId: track.id, title: track.title, artist: track.artist, bpm: track.bpm || null })}>Up Next</button>
                       <button type="button" onClick={() => void preview(track)}>{previewId === track.id ? 'Stop' : 'Preview'}</button>
                       {href ? (
                         <a href={href} target="_blank" rel="noopener noreferrer">Open link</a>
