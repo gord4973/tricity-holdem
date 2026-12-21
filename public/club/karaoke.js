@@ -181,7 +181,7 @@ function paintLyrics() {
 
 async function resolveCatalogYouTube(song) {
   if (song.youtubeId) return song;
-  if (song.source !== 'drive-catalog' && !song.youtubeQuery) return song;
+  if (song.source !== 'drive-catalog' && song.source !== 'billboard' && !song.youtubeQuery) return song;
   const q = song.youtubeQuery || ((song.title || '') + ' ' + (song.artist || '') + ' karaoke lyrics');
   if (ytPrefetch.has(q)) return Object.assign(song, await ytPrefetch.get(q));
   toast('Finding a YouTube karaoke track…');
@@ -202,7 +202,7 @@ function prefetchQueueYouTube() {
   if (st && st.song) songs.push(st.song);
   for (const item of (st && st.queue) || []) if (item.song) songs.push(item.song);
   for (const song of songs) {
-    if (!song || song.youtubeId || (song.source !== 'drive-catalog' && !song.youtubeQuery)) continue;
+    if (!song || song.youtubeId || (song.source !== 'drive-catalog' && song.source !== 'billboard' && !song.youtubeQuery)) continue;
     resolveCatalogYouTube({ ...song }).catch(() => {});
   }
 }
@@ -242,7 +242,7 @@ async function loadSongNow(song) {
   $('cdgCanvas').classList.add('hidden'); $('lyrics').classList.remove('hidden');
   $('ytPick').classList.add('hidden');
   if ($('ytTapHint')) $('ytTapHint').classList.add('hidden');
-  if (song.source === 'drive-catalog' || (!song.instrumental && song.youtubeQuery) || song.youtubeId) song = await resolveCatalogYouTube(song);
+  if (song.source === 'drive-catalog' || song.source === 'billboard' || (!song.instrumental && song.youtubeQuery) || song.youtubeId) song = await resolveCatalogYouTube(song);
   if (song.youtubeId) {
     await loadYouTube(song.youtubeId);
     paintYtPicker(song);
