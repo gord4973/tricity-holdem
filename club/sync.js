@@ -1,16 +1,21 @@
 'use strict';
 // Karaokee singer/lyric sync helpers: clamp offsets and 1-tap Auto-Sync.
 
+const SINGER_LEAD_MIN_MS = -5000;
+const SINGER_LEAD_MAX_MS = 5000;
+const LYRIC_OFFSET_MIN_MS = -10000;
+const LYRIC_OFFSET_MAX_MS = 10000;
+
 function clampSingerLeadMs(v) {
   const n = Math.round((+v || 0) / 10) * 10;
   if (!Number.isFinite(n)) return 0;
-  return Math.max(-1000, Math.min(1000, n));
+  return Math.max(SINGER_LEAD_MIN_MS, Math.min(SINGER_LEAD_MAX_MS, n));
 }
 
 function clampLyricOffsetMs(v) {
   const n = Math.round((+v || 0) / 25) * 25;
   if (!Number.isFinite(n)) return 0;
-  return Math.max(-2000, Math.min(2000, n));
+  return Math.max(LYRIC_OFFSET_MIN_MS, Math.min(LYRIC_OFFSET_MAX_MS, n));
 }
 
 function autoSyncLeadMs(measuredMs) {
@@ -35,6 +40,10 @@ function normalizeSyncSettings(settings) {
 }
 
 module.exports = {
+  SINGER_LEAD_MIN_MS,
+  SINGER_LEAD_MAX_MS,
+  LYRIC_OFFSET_MIN_MS,
+  LYRIC_OFFSET_MAX_MS,
   clampSingerLeadMs,
   clampLyricOffsetMs,
   autoSyncLeadMs,

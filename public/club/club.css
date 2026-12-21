@@ -82,18 +82,18 @@ body.studio{background:#08070e;overflow:hidden}
 .pane h3{margin:0 0 8px;font-size:15px;letter-spacing:.12em;color:#ffe6a8}
 .stagePane{display:flex;flex-direction:column;overflow:hidden;padding-bottom:8px}
 .stageScroll{flex:1;min-height:0;overflow:auto}
-.syncPanel{flex:none;border-top:1px solid #ffffff18;padding:6px 0 4px;background:#100e18}
+.syncPanel{flex:none;border-top:1px solid #ffffff18;padding:6px 0 4px;background:#100e18;min-height:0}
 .syncHead{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .syncHead h3{margin:0;font-size:13px;letter-spacing:.12em}
 .syncHead .pill{font-size:13px;padding:5px 10px;white-space:nowrap}
 .syncRow b{white-space:nowrap}
 .syncHead button{min-height:36px;padding:6px 12px;font-size:14px}
 .syncHint{margin:3px 0 4px;font:12px/1.3 system-ui,sans-serif;opacity:.82}
-.syncRow{display:grid;grid-template-columns:86px 1fr minmax(92px,auto);gap:6px;align-items:center;margin:3px 0}
+.syncRow{display:grid;grid-template-columns:86px minmax(72px,1fr) minmax(132px,auto);gap:6px;align-items:center;margin:3px 0}
 .syncRow span{font-size:13px;letter-spacing:.06em;color:#ffe6a8}
-.syncRow b{font-size:12px;text-align:right;color:#fff3c4}
-.nudgeRow{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 4px 86px}
-.nudgeRow button{min-height:34px;min-width:44px;padding:4px 8px;font-size:13px}
+.syncRow b{font-size:12px;text-align:right;color:#fff3c4;white-space:nowrap}
+.nudgeRow{display:flex;gap:3px;flex-wrap:nowrap;margin:0 0 4px 86px;min-width:0}
+.nudgeRow button{min-height:34px;min-width:36px;padding:4px 6px;font-size:12px;flex:1 1 0}
 .transportDock{flex:none;position:sticky;bottom:0;z-index:6;background:#100e18;border-top:1px solid #ffffff22;padding-top:8px;margin-top:6px}
 .dockMix{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}
 .dockMix .fader{margin:4px 0}
@@ -144,15 +144,20 @@ body.easy .transport button{min-height:52px;min-width:96px;font-size:18px}
 @media (max-width:980px){
   body.studio{overflow:hidden}
   .studioWrap{height:100dvh;min-height:100dvh}
-  .kgrid{grid-template-columns:1fr;grid-template-rows:minmax(0,24vh) minmax(0,1fr) minmax(0,20vh)}
+  .kgrid{grid-template-columns:1fr;grid-template-rows:minmax(0,16vh) minmax(0,1fr) minmax(0,16vh)}
+  .syncHint{display:none}
+  .syncPanel{max-height:46%;overflow:auto}
+  .nudgeRow{margin-left:0}
+  .nudgeRow button{min-height:32px;padding:3px 5px;font-size:12px}
 }
 @media (max-height:800px){
   .lyrics{min-height:2.4em;font-size:clamp(18px,2.2vw,26px)}
   #yt,#yt .ytFrame,#yt iframe{max-height:18vh;height:18vh}
   body.easy .transport button{min-height:46px;font-size:16px}
   .syncHint{font-size:11px;margin:2px 0}
-  .nudgeRow button{min-height:32px}
+  .nudgeRow button{min-height:32px;padding:3px 5px;font-size:12px}
   .syncPanel{padding:4px 0 2px}
+  .syncRow b{font-size:11px}
 }
 @media (max-height:700px){
   .lyrics{min-height:1.8em;font-size:clamp(16px,2vw,22px)}
@@ -160,7 +165,7 @@ body.easy .transport button{min-height:52px;min-width:96px;font-size:18px}
   .syncHead h3{font-size:12px}
   .syncRow{margin:1px 0}
   .nudgeRow{margin:0 0 2px 86px}
-  .nudgeRow button{min-height:28px;padding:3px 7px}
+  .nudgeRow button{min-height:28px;padding:3px 4px;font-size:11px}
   .transport button,body.easy .transport button{min-height:40px;font-size:15px}
   .dockMix .fader{margin:2px 0}
   .transportDock{padding-top:4px;margin-top:4px}
@@ -179,7 +184,7 @@ body.guest{background:radial-gradient(ellipse at 50% 0%,#1a1030,#07060d 55%)}
 .micToggle.muted{background:linear-gradient(#ffd27a,#e0a020 55%,#a86a08);color:#2a1600}
 .micToggle.denied{background:linear-gradient(#ff8a96,#c41838);color:#fff}
 #micMeterWrap{margin-top:10px;height:12px}
-#syncBadge{font-size:13px;padding:6px 10px}
+#syncBadge{font-size:13px;padding:6px 10px;white-space:nowrap}
 
 /* stage */
 body.stage{background:#000;overflow:hidden;--join-w:min(292px,30vw)}

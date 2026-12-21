@@ -88,27 +88,31 @@
         <p class=syncHint title="Increase (+ms) if the singer's voice sounds behind the beat on the Host.">Increase (+ms) if the singer's voice sounds behind the beat on the Host.</p>
         <div class=syncRow>
           <span>Singer Sync</span>
-          <input id=singerLead type=range min=-1000 max=1000 step=10 value=0 aria-label="Singer Sync">
+          <input id=singerLead type=range min=-5000 max=5000 step=10 value=0 aria-label="Singer Sync">
           <b id=singerLeadV>0 ms</b>
         </div>
         <div class=nudgeRow id=singerNudges>
+          <button type=button data-lead="-1000">-1s</button>
           <button type=button data-lead="-50">-50</button>
           <button type=button data-lead="-10">-10</button>
           <button type=button data-lead="0">Reset</button>
           <button type=button data-lead="10">+10</button>
           <button type=button data-lead="50">+50</button>
+          <button type=button data-lead="1000">+1s</button>
         </div>
         <div class=syncRow>
           <span>Lyric Sync</span>
-          <input id=lyricOff type=range min=-2000 max=2000 step=25 value=0 aria-label="Lyric Sync">
+          <input id=lyricOff type=range min=-10000 max=10000 step=25 value=0 aria-label="Lyric Sync">
           <b id=lyricOffV>0 ms</b>
         </div>
         <div class=nudgeRow id=lyricNudges>
+          <button type=button data-lyric="-1000">-1s</button>
           <button type=button data-lyric="-100">-100</button>
           <button type=button data-lyric="-25">-25</button>
           <button type=button data-lyric="0">Reset</button>
           <button type=button data-lyric="25">+25</button>
           <button type=button data-lyric="100">+100</button>
+          <button type=button data-lyric="1000">+1s</button>
         </div>
       </div>
       <div class=transportDock id=transportDock>
