@@ -89,7 +89,7 @@ body.studio{background:#08070e;overflow:hidden}
 .syncRow b{white-space:nowrap}
 .syncHead button{min-height:36px;padding:6px 12px;font-size:14px}
 .syncHint{margin:3px 0 4px;font:12px/1.3 system-ui,sans-serif;opacity:.82}
-.syncRow{display:grid;grid-template-columns:86px minmax(72px,1fr) minmax(132px,auto);gap:6px;align-items:center;margin:3px 0}
+.syncRow{display:grid;grid-template-columns:86px minmax(72px,1fr) minmax(168px,auto);gap:6px;align-items:center;margin:3px 0}
 .syncRow span{font-size:13px;letter-spacing:.06em;color:#ffe6a8}
 .syncRow b{font-size:12px;text-align:right;color:#fff3c4;white-space:nowrap}
 .nudgeRow{display:flex;gap:3px;flex-wrap:nowrap;margin:0 0 4px 86px;min-width:0}

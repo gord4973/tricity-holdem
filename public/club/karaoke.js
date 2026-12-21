@@ -13,12 +13,12 @@ const ytPrefetch = new Map();
 const SINGER_LEAD_MIN_MS = -5000, SINGER_LEAD_MAX_MS = 5000;
 const LYRIC_OFFSET_MIN_MS = -10000, LYRIC_OFFSET_MAX_MS = 10000;
 function clampSingerLeadMs(v) {
-  const n = Math.round((+v || 0) / 10) * 10;
+  const n = Math.round(+v);
   if (!Number.isFinite(n)) return 0;
   return Math.max(SINGER_LEAD_MIN_MS, Math.min(SINGER_LEAD_MAX_MS, n));
 }
 function clampLyricOffsetMs(v) {
-  const n = Math.round((+v || 0) / 25) * 25;
+  const n = Math.round(+v);
   if (!Number.isFinite(n)) return 0;
   return Math.max(LYRIC_OFFSET_MIN_MS, Math.min(LYRIC_OFFSET_MAX_MS, n));
 }
@@ -32,9 +32,7 @@ function formatSyncMs(ms) {
   ms = Math.round(+ms || 0);
   if (!ms) return '0 ms';
   const sign = ms > 0 ? '+' : '-';
-  const abs = Math.abs(ms);
-  if (abs >= 1000) return sign + (abs / 1000).toFixed(2) + 's';
-  return sign + abs + ' ms';
+  return sign + Math.abs(ms) + ' ms';
 }
 function formatLead(ms) {
   ms = Math.round(+ms || 0);

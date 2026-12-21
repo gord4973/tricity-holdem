@@ -329,31 +329,48 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
   assert.equal(Sync.SINGER_LEAD_MAX_MS, 5000);
   assert.equal(Sync.LYRIC_OFFSET_MIN_MS, -10000);
   assert.equal(Sync.LYRIC_OFFSET_MAX_MS, 10000);
-  assert.equal(Sync.clampSingerLeadMs(224), 220);
+  assert.equal(Sync.clampSingerLeadMs(224), 224);
+  assert.equal(Sync.clampSingerLeadMs(1), 1);
+  assert.equal(Sync.clampSingerLeadMs(-1), -1);
+  assert.equal(Sync.clampSingerLeadMs(1.4), 1);
+  assert.equal(Sync.clampSingerLeadMs(1.6), 2);
   assert.equal(Sync.clampSingerLeadMs(1400), 1400);
   assert.equal(Sync.clampSingerLeadMs(6000), 5000);
   assert.equal(Sync.clampSingerLeadMs(-6400), -5000);
-  assert.equal(Sync.clampSingerLeadMs(200 + 1000), 1200);
-  assert.equal(Sync.clampSingerLeadMs(200 - 1000), -800);
-  assert.equal(Sync.clampLyricOffsetMs(40), 50);
+  assert.equal(Sync.clampSingerLeadMs(200 + 1), 201);
+  assert.equal(Sync.clampSingerLeadMs(200 - 1), 199);
+  assert.equal(Sync.clampLyricOffsetMs(40), 40);
+  assert.equal(Sync.clampLyricOffsetMs(1), 1);
+  assert.equal(Sync.clampLyricOffsetMs(-1), -1);
+  assert.equal(Sync.clampLyricOffsetMs(1.4), 1);
+  assert.equal(Sync.clampLyricOffsetMs(1.6), 2);
   assert.equal(Sync.clampLyricOffsetMs(-2600), -2600);
   assert.equal(Sync.clampLyricOffsetMs(12000), 10000);
   assert.equal(Sync.clampLyricOffsetMs(-12000), -10000);
-  assert.equal(Sync.clampLyricOffsetMs(75 + 1000), 1075);
-  assert.equal(Sync.clampLyricOffsetMs(75 - 1000), -925);
+  assert.equal(Sync.clampLyricOffsetMs(75 + 1), 76);
+  assert.equal(Sync.clampLyricOffsetMs(75 - 1), 74);
 
   const karaokeHtml = await (await get('/host/karaoke')).text();
   assert.ok(karaokeHtml.includes('SYNC &amp; LATENCY') && karaokeHtml.includes('id=autoSyncBtn') && karaokeHtml.includes('id=singerLead') && karaokeHtml.includes('id=lyricOff'));
   assert.ok(karaokeHtml.includes('Increase (+ms) if the singer'));
-  assert.ok(karaokeHtml.includes('id=singerLead type=range min=-5000 max=5000'));
-  assert.ok(karaokeHtml.includes('id=lyricOff type=range min=-10000 max=10000'));
-  assert.ok(karaokeHtml.includes('data-lead="-1000">-1s') && karaokeHtml.includes('data-lead="1000">+1s'));
-  assert.ok(karaokeHtml.includes('data-lyric="-1000">-1s') && karaokeHtml.includes('data-lyric="1000">+1s'));
+  assert.ok(karaokeHtml.includes('id=singerLead type=range min=-5000 max=5000 step=1'));
+  assert.ok(karaokeHtml.includes('id=lyricOff type=range min=-10000 max=10000 step=1'));
+  assert.ok(karaokeHtml.includes('data-lead="-50">-50') && karaokeHtml.includes('data-lead="-10">-10') && karaokeHtml.includes('data-lead="-1">-1 ms'));
+  assert.ok(karaokeHtml.includes('data-lead="1">+1 ms') && karaokeHtml.includes('data-lead="10">+10') && karaokeHtml.includes('data-lead="50">+50'));
+  assert.ok(karaokeHtml.includes('data-lyric="-100">-100') && karaokeHtml.includes('data-lyric="-25">-25') && karaokeHtml.includes('data-lyric="-1">-1 ms'));
+  assert.ok(karaokeHtml.includes('data-lyric="1">+1 ms') && karaokeHtml.includes('data-lyric="25">+25') && karaokeHtml.includes('data-lyric="100">+100'));
+  assert.ok(!karaokeHtml.includes('>-1s<') && !karaokeHtml.includes('>+1s<'));
   const karaokeJs = await (await get('/club/karaoke.js')).text();
   assert.ok(karaokeJs.includes('SINGER_LEAD_MIN_MS = -5000') && karaokeJs.includes('SINGER_LEAD_MAX_MS = 5000'));
   assert.ok(karaokeJs.includes('LYRIC_OFFSET_MIN_MS = -10000') && karaokeJs.includes('LYRIC_OFFSET_MAX_MS = 10000'));
+  assert.ok(karaokeJs.includes('const n = Math.round(+v);'));
+  assert.ok(!karaokeJs.includes('/ 10) * 10') && !karaokeJs.includes('/ 25) * 25'));
+  assert.ok(karaokeJs.includes("return sign + Math.abs(ms) + ' ms'"));
   assert.ok(karaokeJs.includes('clampSingerLeadMs(singerLeadMs() + (+b.dataset.lead))'));
   assert.ok(karaokeJs.includes('clampLyricOffsetMs(lyricOffsetMs() + (+b.dataset.lyric))'));
+  const playJs = await (await get('/club/play.js')).text();
+  assert.ok(playJs.includes('const n = Math.round(+v);'));
+  assert.ok(!playJs.includes('/ 10) * 10') && !playJs.includes('/ 25) * 25'));
   const guestHtml = await (await get('/club/play')).text();
   assert.ok(guestHtml.includes('id=syncBadge') && guestHtml.includes('Earbud / Phone Audio'));
 
@@ -398,9 +415,16 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
     assert.equal(widened.state.settings.singerLeadMs, 1400);
     assert.equal(widened.state.settings.lyricOffsetMs, -2600);
 
-    const jumped = await new Promise(res => host.emit('host:sync', { singerLeadMs: 1400 + 1000, lyricOffsetMs: -2600 + 1000 }, res));
-    assert.equal(jumped.state.settings.singerLeadMs, 2400);
-    assert.equal(jumped.state.settings.lyricOffsetMs, -1600);
+    const jumped = await new Promise(res => host.emit('host:sync', { singerLeadMs: 1400 + 1, lyricOffsetMs: -2600 + 1 }, res));
+    assert.equal(jumped.state.settings.singerLeadMs, 1401);
+    assert.equal(jumped.state.settings.lyricOffsetMs, -2599);
+
+    const oneMs = await new Promise(res => host.emit('host:sync', { singerLeadMs: 1, lyricOffsetMs: -1 }, res));
+    assert.equal(oneMs.state.settings.singerLeadMs, 1);
+    assert.equal(oneMs.state.settings.lyricOffsetMs, -1);
+    const exactMs = await new Promise(res => host.emit('host:sync', { singerLeadMs: 221, lyricOffsetMs: 1201 }, res));
+    assert.equal(exactMs.state.settings.singerLeadMs, 221);
+    assert.equal(exactMs.state.settings.lyricOffsetMs, 1201);
 
     const clamped = await new Promise(res => host.emit('host:sync', { singerLeadMs: 6400, lyricOffsetMs: -12000 }, res));
     assert.equal(clamped.state.settings.singerLeadMs, 5000);
