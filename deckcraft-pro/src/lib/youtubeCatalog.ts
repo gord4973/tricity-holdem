@@ -12,8 +12,10 @@ export type YoutubeSong = {
   crowdPleaser: boolean
   chartYear: number | null
   chartRank: number | null
+  chartTier: string
   youtubeQuery: string
   youtubeSearchUrl: string
+  searchText: string
 }
 
 export type YoutubeChip = 'all' | 'top500' | 'crowd' | string
@@ -81,8 +83,7 @@ export function filterYoutubeSongs(
       if (bpm === '136' && !(song.bpm >= 136)) return false
     }
     if (!needle) return true
-    const year = song.chartYear ? String(song.chartYear) : ''
-    return `${song.title} ${song.artist} ${year}`.toLowerCase().includes(needle)
+    return song.searchText.includes(needle)
   })
 }
 
@@ -109,11 +110,13 @@ function readSong(value: unknown): YoutubeSong | null {
   const id = String(row.id || '').trim()
   const title = String(row.title || '').trim()
   if (!id || !title) return null
+  const artist = String(row.artist || 'Unknown Artist')
+  const chartYear = finiteOrNull(row.chartYear)
   return {
     id,
     rank: Number(row.rank) || 0,
     title,
-    artist: String(row.artist || 'Unknown Artist'),
+    artist,
     decade: String(row.decade || ''),
     genre: String(row.genre || ''),
     bpm: finiteOrNull(row.bpm),
@@ -121,10 +124,12 @@ function readSong(value: unknown): YoutubeSong | null {
     durationSec: finiteOrNull(row.durationSec),
     top500: !!row.top500,
     crowdPleaser: !!row.crowdPleaser,
-    chartYear: finiteOrNull(row.chartYear),
+    chartYear,
     chartRank: finiteOrNull(row.chartRank),
-    youtubeQuery: String(row.youtubeQuery || `${title} ${row.artist || ''}`).trim(),
+    chartTier: String(row.chartTier || ''),
+    youtubeQuery: String(row.youtubeQuery || `${title} ${artist}`).trim(),
     youtubeSearchUrl: safeYoutubeSearchUrl(String(row.youtubeSearchUrl || '')),
+    searchText: `${title} ${artist} ${chartYear || ''}`.toLowerCase(),
   }
 }
 
