@@ -5,7 +5,7 @@ const CHIPS = [
   { id: 'all', label: 'All' },
   { id: 'studio', label: 'Studio Tracks' },
   { id: 'top500', label: 'Top 500' },
-  { id: 'billboard', label: 'Billboard Top 100' },
+  { id: 'billboard', label: 'Billboard Top 300' },
   { id: 'Classic Rock', label: 'Classic Rock' },
   { id: 'Pop', label: 'Pop' },
   { id: 'Country', label: 'Country' },

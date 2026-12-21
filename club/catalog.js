@@ -1,8 +1,8 @@
 'use strict';
-// Karaokee catalog: 4 studio multi-tracks, 500 Top North American songs, Billboard Year-End Hot 100 (1970-2026), then synth demos.
+// Karaokee catalog: 4 studio multi-tracks, 500 Top North American songs, Billboard Year-End Hot 100 (1970-2026), Billboard Hot 100 ranks 101-300 (1972-2026), then synth demos.
 const fs = require('fs'), path = require('path');
 
-const LIBRARY_JSON = path.join(__dirname, 'data', 'karaokee-catalog-1970-2026.json');
+const LIBRARY_JSON = path.join(__dirname, 'data', 'karaokee-catalog-top300-1972-2026.json');
 const DRIVE_JSON = LIBRARY_JSON;
 const SONGS_DIR = path.join(__dirname, '..', 'public', 'club', 'songs');
 const DEFAULT_DRIVE_FOLDER_ID = '1bDYLrU2vQ7sBy1zT284Uu1xCdUb_fak9';
@@ -71,6 +71,7 @@ function loadDriveLibrary() {
     if (s.chartYear != null) song.chartYear = s.chartYear;
     if (s.chartRank != null) song.chartRank = s.chartRank;
     if (Array.isArray(s.chartYears) && s.chartYears.length) song.chartYears = s.chartYears;
+    if (s.chartTier) song.chartTier = s.chartTier;
     return song;
   });
   return {
@@ -84,6 +85,8 @@ function loadDriveLibrary() {
     billboardYears: raw.billboardYears,
     top500Count: raw.top500Count,
     billboardAddedCount: raw.billboardAddedCount,
+    top300Years: raw.top300Years,
+    top300AddedCount: raw.top300AddedCount,
     count: songs.length,
     songs,
   };
@@ -108,10 +111,10 @@ function filterSongs(songs, query) {
       const src = String(s.source || '').toLowerCase();
       if (source === 'studio' && src !== 'studio') return false;
       if ((source === 'drive-catalog' || source === 'top500' || source === 'top-500') && src !== 'drive-catalog') return false;
-      if ((source === 'billboard' || source === 'billboard-top-100' || source === 'hot100') && src !== 'billboard') return false;
+      if ((source === 'billboard' || source === 'billboard-top-100' || source === 'billboard-top-300' || source === 'top300' || source === 'hot100') && src !== 'billboard') return false;
       if ((source === 'drive' || source === 'drive-file') && src !== 'drive' && src !== 'drive-file') return false;
       if ((source === 'demo' || source === 'synth') && src !== 'demo') return false;
-      if (!['studio', 'drive-catalog', 'top500', 'top-500', 'billboard', 'billboard-top-100', 'hot100', 'drive', 'drive-file', 'demo', 'synth'].includes(source) && src !== source) return false;
+      if (!['studio', 'drive-catalog', 'top500', 'top-500', 'billboard', 'billboard-top-100', 'billboard-top-300', 'top300', 'hot100', 'drive', 'drive-file', 'demo', 'synth'].includes(source) && src !== source) return false;
     }
     if (duet === '1' || duet === 'true' || duet === true) { if (!s.duet) return false; }
     if (crowd === '1' || crowd === 'true' || crowd === true) { if (!s.crowdPleaser) return false; }
