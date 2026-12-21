@@ -7,6 +7,7 @@ const Library = require('./library');
 const Score = require('./score');
 const Catalog = require('./catalog');
 const Drive = require('./drive');
+const Sync = require('./sync');
 
 const MAX_GUESTS = 100;
 
@@ -24,7 +25,7 @@ module.exports = function attach({ app, io, pwOk }) {
     playing: false, playhead: 0, playheadAt: 0,
     song: null, // library item currently loaded
     mixer: { instrumental: 0.9, guide: 0.7, backing: 0.45, guideLatched: true, rescue: false, key: 0, tempo: 0 },
-    settings: { mode: 'easy', songLimit: 2, autoApprove: false, filler: true, lyricsOffset: 0, scoring: false },
+    settings: { mode: 'easy', songLimit: 2, autoApprove: false, filler: true, lyricsOffset: 0, lyricOffsetMs: 0, singerLeadMs: 0, scoring: false },
     ticker: 'Welcome to TriCity Club · Karaokee',
     nextUp: '',
     singPreset: 'lyrics',
@@ -54,7 +55,7 @@ module.exports = function attach({ app, io, pwOk }) {
     for (const [id, g] of Object.entries(s.guests || {})) state.guests[id] = { ...g, sid: null, level: 0, micStatus: 'off', transport: 'idle' };
     state.queue = s.queue || []; state.rotation = s.rotation || []; state.now = s.now || null;
     state.song = s.song || null; state.mixer = { ...state.mixer, ...(s.mixer || {}) };
-    state.settings = { ...state.settings, ...(s.settings || {}), autoApprove: false };
+    state.settings = Sync.normalizeSyncSettings({ ...state.settings, ...(s.settings || {}), autoApprove: false });
     state.ticker = s.ticker || state.ticker; state.nextUp = s.nextUp || ''; state.singPreset = s.singPreset || 'lyrics';
     state.perf = s.perf || null; state.lastAward = s.lastAward || null; state.ended = !!s.ended; state.final = s.final || null;
     state.playing = false; state.playhead = 0;
@@ -64,7 +65,26 @@ module.exports = function attach({ app, io, pwOk }) {
     saveTimer = setTimeout(() => { if (store) store.save(snapshot()).catch(e => console.error('club save', e.message)); }, 200);
   }
   function newPin() { let p; do p = String(crypto.randomInt(1000, 9999)); while (p === state.pin); return p; }
-  function publicGuest(g) { return { id: g.id, name: g.name, connected: !!(g.sid && nsp.sockets.get(g.sid)), singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0, micStatus: g.micStatus || 'off', micOn: g.micStatus === 'on', transport: g.transport || 'idle' }; }
+  function publicGuest(g) { return { id: g.id, name: g.name, connected: !!(g.sid && nsp.sockets.get(g.sid)), singalong: !!g.singalong, level: g.level || 0, admitted: g.admitted !== false, keyShift: g.keyShift || 0, guideLevel: g.guideLevel == null ? 0.7 : g.guideLevel, score: g.score || 0, joined: g.joined || 0, micStatus: g.micStatus || 'off', micOn: g.micStatus === 'on', transport: g.transport || 'idle', rttMs: g.rttMs || 0 }; }
+  function syncPayload() {
+    Sync.normalizeSyncSettings(state.settings);
+    return { singerLeadMs: state.settings.singerLeadMs || 0, lyricOffsetMs: state.settings.lyricOffsetMs || 0, lyricsOffset: state.settings.lyricsOffset || 0 };
+  }
+  function emitSync() { nsp.emit('karaoke:sync', syncPayload()); }
+  function applySync(o) {
+    const patch = {};
+    if (o.autoSync) patch.singerLeadMs = Sync.autoSyncLeadMs(o.measuredMs);
+    if (o.singerLeadMs != null) patch.singerLeadMs = Sync.clampSingerLeadMs(o.singerLeadMs);
+    if (o.lyricOffsetMs != null || o.lyricsOffset != null) {
+      const lyric = Sync.clampLyricOffsetMs(o.lyricOffsetMs != null ? o.lyricOffsetMs : o.lyricsOffset);
+      patch.lyricOffsetMs = lyric;
+      patch.lyricsOffset = lyric;
+    }
+    Object.assign(state.settings, patch);
+    Sync.normalizeSyncSettings(state.settings);
+    emitSync();
+    return syncPayload();
+  }
   function leaderboard() { return Score.board(state.guests); }
   function view() {
     const guests = Object.values(state.guests).map(publicGuest);
@@ -131,7 +151,12 @@ module.exports = function attach({ app, io, pwOk }) {
     });
     const H = (ev, fn) => s.on(ev, (o = {}, cb) => { if (!hostOk(s)) return err(cb, 'Not host'); try { const x = fn(o || {}) || {}; ok(cb, { ...x, state: view() }); broadcast(); } catch (e) { err(cb, e.message); } });
 
-    H('host:settings', o => { Object.assign(state.settings, clampSettings(o)); });
+    H('host:settings', o => {
+      Object.assign(state.settings, clampSettings(o));
+      Sync.normalizeSyncSettings(state.settings);
+      if (o.lyricsOffset != null || o.lyricOffsetMs != null || o.singerLeadMs != null) emitSync();
+    });
+    H('host:sync', o => applySync(o || {}));
     H('host:ticker', o => { state.ticker = String(o.text || '').slice(0, 140); });
     H('host:mixer', o => {
       const m = state.mixer;
@@ -269,6 +294,14 @@ module.exports = function attach({ app, io, pwOk }) {
       } catch (e) { err(cb, e.message); }
     });
     s.on('guest:level', (o = {}) => { const g = guestOf(s); if (g) { g.level = clamp01(o.level); nsp.emit('levels', { id: g.id, level: g.level }); } });
+    s.on('guest:latency', (o = {}) => {
+      const g = guestOf(s); if (!g) return;
+      const rtt = Math.max(0, Math.min(4000, Math.round(+o.rttMs || +o.rtt || 0)));
+      g.rttMs = rtt;
+    });
+    s.on('karaoke:ping', (o = {}, cb) => {
+      if (typeof cb === 'function') cb({ ok: 1, t: o && o.t, now: Date.now() });
+    });
     s.on('guest:mic', (o = {}, cb) => {
       const g = guestOf(s); if (!g) return err(cb, 'Join the room first');
       const allowed = ['off', 'on', 'muted', 'needed', 'denied'];
@@ -317,7 +350,7 @@ module.exports = function attach({ app, io, pwOk }) {
       else if (typeof raw === 'string') buf = Buffer.from(raw, 'base64');
       if (!buf || buf.length < 2 || buf.length > 8192) return;
       const now = Date.now();
-      if (g._pcmAt && now - g._pcmAt < 15) return;
+      if (g._pcmAt && now - g._pcmAt < 8) return;
       g._pcmAt = now;
       g.transport = 'relay';
       const msg = { from: g.id, seq: payload && payload.seq || 0, pcm: buf };
@@ -499,7 +532,12 @@ module.exports = function attach({ app, io, pwOk }) {
     if (o.songLimit != null) s.songLimit = Math.max(1, Math.min(8, Math.round(+o.songLimit || 2)));
     if (o.autoApprove != null) s.autoApprove = false; // guest requests always wait for the host
     if (o.filler != null) s.filler = !!o.filler;
-    if (o.lyricsOffset != null) s.lyricsOffset = Math.max(-2000, Math.min(2000, Math.round(+o.lyricsOffset || 0)));
+    if (o.lyricsOffset != null || o.lyricOffsetMs != null) {
+      const lyric = Sync.clampLyricOffsetMs(o.lyricOffsetMs != null ? o.lyricOffsetMs : o.lyricsOffset);
+      s.lyricOffsetMs = lyric;
+      s.lyricsOffset = lyric;
+    }
+    if (o.singerLeadMs != null) s.singerLeadMs = Sync.clampSingerLeadMs(o.singerLeadMs);
     if (o.scoring != null) s.scoring = !!o.scoring;
     return s;
   }

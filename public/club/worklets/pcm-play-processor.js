@@ -1,5 +1,5 @@
 'use strict';
-// Jitter-buffered 16 kHz PCM player. Main thread posts Float32 frames; this node resamples to context rate.
+// Low-latency 16 kHz PCM player. Target ~70 ms queued audio; drop stale frames past ~140 ms.
 class PcmPlayProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -11,12 +11,25 @@ class PcmPlayProcessor extends AudioWorkletProcessor {
     this.have = false;
     this.frac = 0;
     this.primed = false;
+    this.targetSamples = 1120; // ~70 ms
+    this.maxSamples = 2240; // ~140 ms
     this.port.onmessage = e => {
       const pcm = e.data && e.data.pcm;
       if (!pcm || !pcm.length) return;
       this.queue.push(pcm);
-      while (this.queue.length > 16) { this.queue.shift(); this.qi = 0; }
+      this.dropStale();
     };
+  }
+  queuedSamples() {
+    let n = 0;
+    for (let i = 0; i < this.queue.length; i++) n += this.queue[i].length - (i === 0 ? this.qi : 0);
+    return n;
+  }
+  dropStale() {
+    while (this.queuedSamples() > this.maxSamples && this.queue.length > 1) {
+      this.queue.shift();
+      this.qi = 0;
+    }
   }
   pull() {
     while (this.queue.length) {
@@ -30,10 +43,9 @@ class PcmPlayProcessor extends AudioWorkletProcessor {
   process(_, outputs) {
     const out = outputs[0] && outputs[0][0];
     if (!out) return true;
+    this.dropStale();
     if (!this.primed) {
-      let queued = 0;
-      for (const f of this.queue) queued += f.length;
-      if (queued < 1600) { out.fill(0); return true; }
+      if (this.queuedSamples() < this.targetSamples) { out.fill(0); return true; }
       this.primed = true;
       this.cur = this.pull();
       this.next = this.pull();

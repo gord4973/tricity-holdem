@@ -32,6 +32,9 @@
       <div id=now style="font:900 26px 'Playfair Display',serif;color:#fff3c4">Waiting for the host</div>
       <div id=guestYt class="hidden" style="margin-top:8px"></div>
       <div class=lyrics id=lyrics style="margin-top:8px"><div class=cur></div><div class=next></div></div>
+      <div class="banner hidden" id=syncBadge>Sync: 0 ms</div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id=earbud type=checkbox style="width:auto"> Earbud / Phone Audio</label>
+      <p class=hintLine id=earbudHint>Turn on with earbuds so this phone plays the track slightly ahead and your voice lands on the beat at the Host PA.</p>
       <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id=listen type=checkbox style="width:auto" checked> Hear other singers (turn off in the room if the phone feeds back)</label>
       <div class=banner id=liveBadge>Singer audio: idle</div>
       <div class=fader><span>Lyric sync</span><input id=lat type=range min=-800 max=800 value=0><b id=latV>0</b></div>

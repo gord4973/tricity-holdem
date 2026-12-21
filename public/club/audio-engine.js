@@ -256,9 +256,15 @@ class KaraokeEngine {
     return player;
   }
   makeScriptPlayNode() {
-    const node = this.ctx.createScriptProcessor(2048, 1, 1);
+    const node = this.ctx.createScriptProcessor(1024, 1, 1);
     const queue = [];
     let primed = false, cur = 0, next = 0, frac = 0, qi = 0;
+    const queuedSamples = () => {
+      let n = 0;
+      for (let i = 0; i < queue.length; i++) n += queue[i].length - (i === 0 ? qi : 0);
+      return n;
+    };
+    const dropStale = () => { while (queuedSamples() > 2240 && queue.length > 1) { queue.shift(); qi = 0; } };
     const pull = () => {
       while (queue.length) {
         const frame = queue[0];
@@ -269,9 +275,9 @@ class KaraokeEngine {
     };
     node.onaudioprocess = e => {
       const out = e.outputBuffer.getChannelData(0);
+      dropStale();
       if (!primed) {
-        let n = 0; for (const f of queue) n += f.length;
-        if (n < 1600) { out.fill(0); return; }
+        if (queuedSamples() < 1120) { out.fill(0); return; }
         primed = true; cur = pull(); next = pull();
       }
       const step = 16000 / this.ctx.sampleRate;
@@ -280,8 +286,10 @@ class KaraokeEngine {
         frac += step;
         while (frac >= 1) { frac -= 1; cur = next; next = pull(); }
       }
+      if (!queue.length && next === 0 && cur === 0) primed = false;
     };
-    node._push = pcm => { queue.push(pcm); while (queue.length > 16) queue.shift(); };
+    node._push = pcm => { queue.push(pcm); dropStale(); };
+    node._queuedMs = () => queuedSamples() / 16;
     return node;
   }
   pushRelayPcm(id, pcm) {
@@ -320,7 +328,9 @@ class KaraokeEngine {
   async enableMic(deviceId) {
     await this.ensure();
     if (this.micStream) this.micStream.getTracks().forEach(t => t.stop());
-    const audio = deviceId ? { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    const audio = deviceId
+      ? { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.01 } }
+      : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.01 } };
     this.micStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
     if (this.micNode) try { this.micNode.disconnect(); } catch (e) {}
     this.micNode = this.ctx.createMediaStreamSource(this.micStream);

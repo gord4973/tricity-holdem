@@ -319,6 +319,77 @@ test('guest song requests stay pending until the host approves or declines', asy
   } finally { host.close(); guest.close(); }
 });
 
+test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', async () => {
+  const Sync = require('../club/sync');
+  assert.equal(Sync.autoSyncLeadMs(187), 190);
+  assert.equal(Sync.autoSyncLeadMs(4), 0);
+  assert.equal(Sync.autoSyncLeadMs(812), 800);
+  assert.equal(Sync.autoSyncLeadMs(-40), 0);
+  assert.equal(Sync.clampSingerLeadMs(224), 220);
+  assert.equal(Sync.clampSingerLeadMs(1400), 1000);
+  assert.equal(Sync.clampLyricOffsetMs(40), 50);
+  assert.equal(Sync.clampLyricOffsetMs(-2600), -2000);
+
+  const karaokeHtml = await (await get('/host/karaoke')).text();
+  assert.ok(karaokeHtml.includes('SYNC &amp; LATENCY') && karaokeHtml.includes('id=autoSyncBtn') && karaokeHtml.includes('id=singerLead') && karaokeHtml.includes('id=lyricOff'));
+  assert.ok(karaokeHtml.includes('Increase (+ms) if the singer'));
+  const guestHtml = await (await get('/club/play')).text();
+  assert.ok(guestHtml.includes('id=syncBadge') && guestHtml.includes('Earbud / Phone Audio'));
+
+  const host = io(B + '/club', { transports: ['websocket'] });
+  const guest = io(B + '/club', { transports: ['websocket'] });
+  const stage = io(B + '/club', { transports: ['websocket'] });
+  try {
+    const auth = await new Promise(res => host.emit('host:auth', { pw: PIN }, res));
+    assert.equal(auth.ok, 1);
+    assert.equal(auth.state.settings.singerLeadMs, 0);
+    assert.equal(auth.state.settings.lyricOffsetMs, 0);
+    const joined = await new Promise(res => guest.emit('guest:join', { pin: auth.pin, name: 'Sync' + PORT }, res));
+    assert.equal(joined.ok, 1, joined.error);
+    const watched = await new Promise(res => stage.emit('stage:watch', {}, res));
+    assert.equal(watched.ok, 1, watched.error);
+
+    const guestSync = new Promise(res => guest.once('karaoke:sync', res));
+    const stageSync = new Promise(res => stage.once('karaoke:sync', res));
+    const guestState = new Promise(res => guest.once('state', res));
+    const stageState = new Promise(res => stage.once('state', res));
+    const synced = await new Promise(res => host.emit('host:sync', { singerLeadMs: 220, lyricOffsetMs: 75 }, res));
+    assert.equal(synced.ok, 1, synced.error);
+    assert.equal(synced.state.settings.singerLeadMs, 220);
+    assert.equal(synced.state.settings.lyricOffsetMs, 75);
+    assert.equal(synced.state.settings.lyricsOffset, 75);
+    const gSync = await guestSync;
+    const sSync = await stageSync;
+    assert.equal(gSync.singerLeadMs, 220);
+    assert.equal(gSync.lyricOffsetMs, 75);
+    assert.equal(sSync.singerLeadMs, 220);
+    assert.equal(sSync.lyricOffsetMs, 75);
+    const gState = await guestState;
+    const stState = await stageState;
+    assert.equal(gState.settings.singerLeadMs, 220);
+    assert.equal(stState.settings.lyricOffsetMs, 75);
+
+    const held = await new Promise(res => { host.once('state', res); host.emit('host:ticker', { text: 'sync-persist' }, () => {}); });
+    assert.equal(held.settings.singerLeadMs, 220);
+    assert.equal(held.settings.lyricOffsetMs, 75);
+
+    const clamped = await new Promise(res => host.emit('host:sync', { singerLeadMs: 1400, lyricOffsetMs: -2600 }, res));
+    assert.equal(clamped.state.settings.singerLeadMs, 1000);
+    assert.equal(clamped.state.settings.lyricOffsetMs, -2000);
+
+    const auto = await new Promise(res => host.emit('host:sync', { autoSync: true, measuredMs: 187 }, res));
+    assert.equal(auto.ok, 1, auto.error);
+    assert.equal(auto.state.settings.singerLeadMs, 190);
+    const autoHi = await new Promise(res => host.emit('host:sync', { autoSync: true, measuredMs: 940 }, res));
+    assert.equal(autoHi.state.settings.singerLeadMs, 800);
+    const autoLo = await new Promise(res => host.emit('host:sync', { autoSync: true, measuredMs: -12 }, res));
+    assert.equal(autoLo.state.settings.singerLeadMs, 0);
+
+    const ping = await new Promise(res => host.emit('karaoke:ping', { t: Date.now() }, res));
+    assert.equal(ping.ok, 1);
+  } finally { host.close(); guest.close(); stage.close(); }
+});
+
 test('APP_MODE=club serves entrance at /', async () => {
   const port = PORT + 90;
   const child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: String(port), HOST_PIN: PIN, APP_MODE: 'club', CLUB_STATE_PATH: path.join('/tmp', 'club-state-' + port + '.json') }, stdio: 'ignore' });

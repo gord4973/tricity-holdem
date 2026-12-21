@@ -9,7 +9,9 @@ const ICE = {
   ],
 };
 const RELAY_WAIT_MS = 3000;
-const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.01 } };
+const RELAY_CAPTURE_MS = 32;
+const RELAY_TARGET_MS = 70;
 
 function floatTo16(f32) {
   const out = new Int16Array(f32.length);
@@ -73,7 +75,11 @@ class KaraokeeLive {
     this.seq = 0;
     this.forceRelay = forceRelay();
     this.status = 'idle';
+    this.sockRttMs = 0;
+    this.latency = { ms: 0, path: 'idle', rttMs: 0, jitterMs: 0 };
     this._bind();
+    this._pingTimer = setInterval(() => this.measureSockRtt(), 1600);
+    this.measureSockRtt();
   }
   _bind() {
     this.sock.on('rtc', m => this.onSignal(m).catch(() => {}));
@@ -218,7 +224,7 @@ class KaraokeeLive {
         } catch (e) { this.captureNode = null; }
       }
       if (!this.captureNode) {
-        const proc = ctx.createScriptProcessor(2048, 1, 1);
+        const proc = ctx.createScriptProcessor(1024, 1, 1);
         const ratio = ctx.sampleRate / 16000;
         let acc = 0, buf = [];
         proc.onaudioprocess = ev => {
@@ -227,7 +233,7 @@ class KaraokeeLive {
             acc += 1;
             if (acc >= ratio) { acc -= ratio; buf.push(input[i]); }
           }
-          while (buf.length >= 800) { this.sendPcm(Float32Array.from(buf.slice(0, 800))); buf = buf.slice(800); }
+          while (buf.length >= 512) { this.sendPcm(Float32Array.from(buf.slice(0, 512))); buf = buf.slice(512); }
         };
         this.captureNode = proc;
       }
@@ -371,17 +377,39 @@ class KaraokeeLive {
     let node;
     try { node = new AudioWorkletNode(ctx, 'karaokee-pcm-play'); }
     catch (e) {
-      node = ctx.createScriptProcessor(2048, 1, 1);
+      node = ctx.createScriptProcessor(1024, 1, 1);
       const queue = [];
+      let primed = false, cur = 0, next = 0, frac = 0, qi = 0;
+      const queuedSamples = () => {
+        let n = 0;
+        for (let i = 0; i < queue.length; i++) n += queue[i].length - (i === 0 ? qi : 0);
+        return n;
+      };
+      const dropStale = () => { while (queuedSamples() > 2240 && queue.length > 1) { queue.shift(); qi = 0; } };
+      const pull = () => {
+        while (queue.length) {
+          const frame = queue[0];
+          if (qi < frame.length) return frame[qi++];
+          queue.shift(); qi = 0;
+        }
+        return 0;
+      };
       node.onaudioprocess = ev => {
         const out = ev.outputBuffer.getChannelData(0);
-        const frame = queue.shift();
-        if (!frame) { out.fill(0); return; }
+        dropStale();
+        if (!primed) {
+          if (queuedSamples() < 1120) { out.fill(0); return; }
+          primed = true; cur = pull(); next = pull();
+        }
         const step = 16000 / ctx.sampleRate;
-        let idx = 0;
-        for (let i = 0; i < out.length; i++) { out[i] = frame[Math.min(frame.length - 1, Math.floor(idx))] || 0; idx += step; }
+        for (let i = 0; i < out.length; i++) {
+          out[i] = cur + (next - cur) * frac;
+          frac += step;
+          while (frac >= 1) { frac -= 1; cur = next; next = pull(); }
+        }
+        if (!queue.length && next === 0 && cur === 0) primed = false;
       };
-      node._push = pcm => queue.push(pcm);
+      node._push = pcm => { queue.push(pcm); dropStale(); };
     }
     const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
     const gain = ctx.createGain(); gain.gain.value = this.listenRemote ? 1 : 0;
@@ -409,6 +437,56 @@ class KaraokeeLive {
     delete this.pcs[id];
     if (this.role === 'host' && this.engine) this.engine.detachRemoteSinger(id);
     if (this.role === 'guest') this.dropGuestRemote(id);
+  }
+  measureSockRtt() {
+    if (!this.sock || !this.sock.connected) return;
+    const t0 = Date.now();
+    this.sock.emit('karaoke:ping', { t: t0 }, () => {
+      this.sockRttMs = Math.max(0, Date.now() - t0);
+      if (this.role === 'guest') this.sock.emit('guest:latency', { rttMs: this.sockRttMs });
+    });
+  }
+  async measureSingerLatency(singerId) {
+    const st = this.getState() || {};
+    const singer = (st.guests || []).find(g => g.id === singerId) || null;
+    const transport = (singer && singer.transport) || this.status || 'idle';
+    const hostRtt = this.sockRttMs || 0;
+    const singerRtt = singer && singer.rttMs ? singer.rttMs : 0;
+    let socketOneWay = singerRtt ? Math.round((hostRtt + singerRtt) / 2) : Math.round(hostRtt / 2);
+    let rttMs = singerRtt ? hostRtt + singerRtt : hostRtt;
+    let jitterMs = 0;
+    const pc = (singerId && this.pcs[singerId]) || this.pcs.host || null;
+    if (pc && pc.getStats && (transport === 'webrtc' || this.status === 'webrtc')) {
+      try {
+        const stats = await pc.getStats();
+        stats.forEach(r => {
+          if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded') && r.currentRoundTripTime != null) {
+            rttMs = Math.round(r.currentRoundTripTime * 1000) || rttMs;
+          }
+          if ((r.type === 'inbound-rtp' || r.type === 'remote-inbound-rtp') && (r.kind === 'audio' || r.mediaType === 'audio')) {
+            if (r.jitterBufferDelay != null && r.jitterBufferEmittedCount) {
+              jitterMs = Math.round((r.jitterBufferDelay / r.jitterBufferEmittedCount) * 1000);
+            } else if (r.jitterBufferDelay != null && r.packetsReceived) {
+              jitterMs = Math.round((r.jitterBufferDelay / Math.max(1, r.packetsReceived)) * 1000);
+            }
+          }
+        });
+      } catch (e) {}
+    }
+    let path = 'idle';
+    let ms = 0;
+    if (transport === 'webrtc' || this.status === 'webrtc') {
+      path = 'WebRTC';
+      ms = Math.max(0, Math.round((rttMs || socketOneWay * 2) / 2 + jitterMs));
+    } else if (transport === 'relay' || this.status === 'relay' || this.forceRelay) {
+      path = 'Relay';
+      ms = Math.max(0, Math.round(socketOneWay + RELAY_CAPTURE_MS + RELAY_TARGET_MS));
+    } else if (socketOneWay) {
+      path = transport === 'connecting' ? 'Connecting' : 'Socket';
+      ms = Math.max(0, socketOneWay);
+    }
+    this.latency = { ms, path, rttMs, jitterMs };
+    return this.latency;
   }
   syncFromState(st) {
     if (!st) return;

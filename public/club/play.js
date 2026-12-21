@@ -10,6 +10,32 @@ let st = null, me = null, catalog = [], lrc = [], offset = 0;
 let micStream = null, micStatus = 'off', micCtx = null, micAnalyser = null, micLevel = 0, lastMicReport = 0;
 let guestBrowser = null, guestYt = null, guestYtId = '';
 let live = null;
+let guestTrack = { ctx: null, buf: null, src: null, gain: null, startedAt: 0, offset: 0, playing: false, songKey: '', loading: null };
+
+function lyricOffsetMs() {
+  const s = st && st.settings || {};
+  if (s.lyricOffsetMs != null) return +s.lyricOffsetMs || 0;
+  return +s.lyricsOffset || 0;
+}
+function singerLeadMs() { return (st && st.settings && +st.settings.singerLeadMs) || 0; }
+function isActiveSinger() { return !!(st && st.now && st.now.guestId === me); }
+function hostPlayhead() {
+  if (!st) return 0;
+  return (st._base || st.playhead || 0) + (st.playing ? (Date.now() - (st._rx || Date.now())) / 1000 : 0);
+}
+function guestLeadSec() { return isActiveSinger() ? singerLeadMs() / 1000 : 0; }
+function guestLyricTime() { return hostPlayhead() + offset / 1000 + lyricOffsetMs() / 1000 + guestLeadSec(); }
+function guestTrackTime() { return Math.max(0, hostPlayhead() + guestLeadSec()); }
+function earbudOn() { return !!($('earbud') && $('earbud').checked); }
+function paintSyncBadge() {
+  const el = $('syncBadge');
+  if (!el) return;
+  const lead = singerLeadMs();
+  if (isActiveSinger() && lead !== 0) {
+    el.classList.remove('hidden');
+    el.textContent = 'Sync: ' + (lead > 0 ? '+' : '') + lead + ' ms';
+  } else el.classList.add('hidden');
+}
 
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
 function unlockGuestAudio() {
@@ -17,6 +43,7 @@ function unlockGuestAudio() {
     if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (micCtx.state === 'suspended') micCtx.resume();
   } catch (e) {}
+  ensureGuestTrackCtx();
   if (live) live.unlock();
 }
 function ensureLive() {
@@ -76,6 +103,9 @@ function render() {
     return '<div class=banner>Approved · in the singing queue: <b>' + title + '</b></div>';
   }).join('') : 'No songs requested yet.';
   paintMic();
+  paintSyncBadge();
+  loadGuestTrack(st.song);
+  syncGuestPlayback();
   const scoring = !!st.scoring;
   $('scoreCard').classList.toggle('hidden', !scoring);
   if (scoring) {
@@ -95,9 +125,10 @@ function render() {
 }
 function paint() {
   if (!st) return;
-  const t = ((st._base || st.playhead || 0) + (st.playing ? (Date.now() - (st._rx || Date.now())) / 1000 : 0)) + offset / 1000 + ((st.settings && st.settings.lyricsOffset) || 0) / 1000;
+  const t = guestLyricTime();
   const L = lineAt(lrc, t);
   $('lyrics').innerHTML = '<div class=cur>' + esc(L.cur ? L.cur.text : '') + '</div><div class=next>' + esc(L.next ? L.next.text : '') + '</div>';
+  paintSyncBadge();
 }
 async function loadLyrics(song) {
   lrc = [];
@@ -121,13 +152,96 @@ async function syncGuestYouTube() {
   }
   try {
     if (guestYt) {
-      if (guestYt.mute) guestYt.mute();
+      if (earbudOn()) { if (guestYt.unMute) guestYt.unMute(); if (guestYt.setVolume) guestYt.setVolume(100); }
+      else if (guestYt.mute) guestYt.mute();
       if (guestYt.playVideo) {
         if (st.playing) guestYt.playVideo();
         else guestYt.pauseVideo();
       }
     }
   } catch (e) {}
+  syncGuestYouTubeClock();
+}
+function syncGuestYouTubeClock() {
+  if (!guestYt || !st || !st.playing) return;
+  try {
+    const cur = guestYt.getCurrentTime && guestYt.getCurrentTime();
+    const target = guestTrackTime();
+    if (cur != null && Math.abs(cur - target) > 0.15 && guestYt.seekTo) guestYt.seekTo(target, true);
+  } catch (e) {}
+}
+function ensureGuestTrackCtx() {
+  try {
+    if (!guestTrack.ctx) guestTrack.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (guestTrack.ctx.state === 'suspended') guestTrack.ctx.resume();
+    if (!guestTrack.gain && guestTrack.ctx) {
+      guestTrack.gain = guestTrack.ctx.createGain();
+      guestTrack.gain.gain.value = 0;
+      guestTrack.gain.connect(guestTrack.ctx.destination);
+    }
+  } catch (e) {}
+  return guestTrack.ctx;
+}
+function guestTrackPlayhead() {
+  if (!guestTrack.playing || !guestTrack.ctx) return guestTrack.offset;
+  return guestTrack.offset + (guestTrack.ctx.currentTime - guestTrack.startedAt);
+}
+function stopGuestTrack() {
+  if (guestTrack.src) { try { guestTrack.src.stop(); } catch (e) {} }
+  guestTrack.src = null;
+  guestTrack.playing = false;
+}
+function startGuestTrack(at) {
+  const ctx = ensureGuestTrackCtx();
+  if (!ctx || !guestTrack.buf) return;
+  stopGuestTrack();
+  const src = ctx.createBufferSource();
+  src.buffer = guestTrack.buf;
+  src.connect(guestTrack.gain);
+  const off = Math.min(Math.max(0, at || 0), Math.max(0, guestTrack.buf.duration - 0.05));
+  src.start(0, off);
+  guestTrack.src = src;
+  guestTrack.offset = off;
+  guestTrack.startedAt = ctx.currentTime;
+  guestTrack.playing = true;
+}
+async function loadGuestTrack(song) {
+  const key = song && (song.instrumental || song.id) || '';
+  if (!song || song.youtubeId || !song.instrumental) {
+    stopGuestTrack();
+    guestTrack.buf = null;
+    guestTrack.songKey = '';
+    return;
+  }
+  if (guestTrack.songKey === key && guestTrack.buf) return;
+  if (guestTrack.loading === key) return;
+  guestTrack.loading = key;
+  try {
+    const ctx = ensureGuestTrackCtx();
+    if (!ctx) return;
+    const r = await fetch(song.instrumental);
+    const b = await r.arrayBuffer();
+    guestTrack.buf = await ctx.decodeAudioData(b.slice(0));
+    guestTrack.songKey = key;
+  } catch (e) {
+    guestTrack.buf = null;
+  } finally {
+    if (guestTrack.loading === key) guestTrack.loading = null;
+  }
+}
+function syncGuestPlayback() {
+  if (!st) return;
+  if (guestTrack.gain) guestTrack.gain.gain.value = earbudOn() && !st.song?.youtubeId ? 0.9 : 0;
+  if (!guestTrack.buf) { syncGuestYouTubeClock(); return; }
+  const target = guestTrackTime();
+  if (!st.playing) {
+    if (guestTrack.playing) { guestTrack.offset = guestTrackPlayhead(); stopGuestTrack(); }
+    guestTrack.offset = target;
+    return;
+  }
+  if (!guestTrack.playing) { startGuestTrack(target); return; }
+  if (Math.abs(guestTrackPlayhead() - target) > 0.035) startGuestTrack(target);
+  syncGuestYouTubeClock();
 }
 
 function myGuest() { return st && (st.guests || []).find(g => g.id === me); }
@@ -232,6 +346,7 @@ $('micBtn').onclick = () => { unlockGuestAudio(); toggleMic(); };
 ['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockGuestAudio, { passive: true }));
 $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\D/g, '').slice(0, 4); });
 $('lat').oninput = () => { offset = +$('lat').value; $('latV').textContent = offset; };
+$('earbud').onchange = () => { unlockGuestAudio(); syncGuestYouTube(); syncGuestPlayback(); };
 $('listen').onchange = () => {
   unlockGuestAudio();
   if (live) live.setListenRemote($('listen').checked);
@@ -258,6 +373,12 @@ sock.on('state', async s => {
   if (!$('room').classList.contains('hidden')) render();
   if (live) live.syncFromState(st);
 });
+sock.on('karaoke:sync', m => {
+  if (!st) st = { settings: {} };
+  st.settings = { ...(st.settings || {}), ...(m || {}) };
+  paint();
+  syncGuestPlayback();
+});
 sock.on('kicked', m => { $('join').classList.remove('hidden'); $('room').classList.add('hidden'); $('joinErr').textContent = (m && m.msg) || 'Removed'; });
 sock.on('readmitted', () => rejoin());
 sock.on('connect', () => rejoin());
@@ -267,6 +388,7 @@ addEventListener('pageshow', () => rejoin());
 addEventListener('online', () => rejoin());
 setInterval(() => { if (token) rejoin(); paint(); }, 8000);
 setInterval(paint, 150);
+setInterval(syncGuestPlayback, 80);
 setInterval(() => {
   if (micStatus !== 'on') return;
   readMicLevel();
@@ -287,5 +409,10 @@ window.KaraokeeGuest = {
   micStatus: () => micStatus,
   remoteLevel: () => live ? live.remoteLevel() : 0,
   unlock: unlockGuestAudio,
+  singerLeadMs,
+  lyricOffsetMs,
+  lyricTime: guestLyricTime,
+  trackTime: guestTrackTime,
+  trackPlayhead: guestTrackPlayhead,
 };
 })();
