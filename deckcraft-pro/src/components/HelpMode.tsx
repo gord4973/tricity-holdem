@@ -190,7 +190,7 @@ export function HelpMode({
             </div>
             <button type="button" data-testid="help-card-close" onClick={() => setOpen(null)}>Close</button>
           </header>
-          <p className="help-what"><b>What it does.</b> {open.feature.shortSummary}</p>
+          <p className="help-what"><b>What it does.</b> {open.feature.whatItDoes}</p>
           <b>How to use it</b>
           <ol>
             {open.feature.howToUse.map((step) => <li key={step}>{step}</li>)}
@@ -198,7 +198,8 @@ export function HelpMode({
           <p className="help-hint">Touch: {open.feature.controls.touch}</p>
           <p className="help-hint">Mouse: {open.feature.controls.pointer}</p>
           <p className="help-hint">Keyboard: {open.feature.controls.keyboard}</p>
-          <p className="help-tip"><b>Beginner tip.</b> {open.feature.beginnerTip}</p>
+          <p className="help-tip"><b>Pro tips & club tricks.</b> {open.feature.proTips}</p>
+          <p className="help-tip"><b>Rookie mistake to avoid.</b> {open.feature.rookieMistake}</p>
           <div className="help-actions">
             <button
               type="button"

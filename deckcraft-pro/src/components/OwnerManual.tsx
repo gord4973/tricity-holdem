@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FEATURE_BY_ID, FEATURE_CATALOG, featuresForSection } from '../data/featureCatalog'
 import { MANUAL_DIAGRAMS } from '../data/manualPins'
-import { MANUAL_SECTIONS, QUICK_START_STEPS, SECTION_INTROS, TRAINING_DRILLS } from '../data/manualPages'
+import { MANUAL_SECTIONS, PLAYBOOK_RECIPES, QUICK_START_STEPS, SECTION_INTROS, TRAINING_DRILLS } from '../data/manualPages'
+import { assetUrl } from '../lib/assetUrl'
 import { ShowMeModal, tutorialFeatures } from './ShowMeModal'
-import { publicAsset } from '../lib/assets'
 
 export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('')
@@ -17,7 +17,8 @@ export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => v
     if (!needle) return MANUAL_SECTIONS
     return MANUAL_SECTIONS.filter((section) => {
       const features = featuresForSection(section.id)
-      const hay = `${section.title} ${SECTION_INTROS[section.id] || ''} ${features.map((item) => `${item.name} ${item.shortSummary} ${item.howToUse.join(' ')}`).join(' ')}`.toLowerCase()
+      const playbook = section.id === 'playbook' ? PLAYBOOK_RECIPES.map((recipe) => `${recipe.title} ${recipe.goal} ${recipe.steps.join(' ')} ${recipe.tip}`).join(' ') : ''
+      const hay = `${section.title} ${SECTION_INTROS[section.id] || ''} ${playbook} ${features.map((item) => `${item.name} ${item.whatItDoes} ${item.howToUse.join(' ')} ${item.proTips} ${item.rookieMistake}`).join(' ')}`.toLowerCase()
       return hay.includes(needle)
     })
   }, [needle])
@@ -91,11 +92,19 @@ export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => v
                   {QUICK_START_STEPS.map((step) => <li key={step}>{step}</li>)}
                 </ol>
               ) : null}
+              {section.id === 'playbook' ? PLAYBOOK_RECIPES.map((recipe) => (
+                <section key={recipe.title} className="playbook-recipe" data-testid="playbook-recipe">
+                  <h3>{recipe.title}</h3>
+                  <p>{recipe.goal}</p>
+                  <ol>{recipe.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+                  <p className="tip"><strong>Club tip.</strong> {recipe.tip}</p>
+                </section>
+              )) : null}
               {section.id === 'diagrams' ? MANUAL_DIAGRAMS.map((diagram) => (
                 <figure key={diagram.id} className="manual-figure" data-testid={`diagram-${diagram.id}`}>
                   <figcaption>{diagram.title}</figcaption>
                   <div className="diagram-stage">
-                    <img src={publicAsset(diagram.image)} alt={diagram.title} data-testid={`manual-image-${diagram.id}`} />
+                    <img src={assetUrl(diagram.image)} alt={diagram.title} data-testid={`manual-image-${diagram.id}`} />
                     {diagram.pins.map((pin) => {
                       const feature = FEATURE_BY_ID[pin.featureId]
                       if (!feature) return null
@@ -151,10 +160,11 @@ export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => v
                   <ol>{drill.steps.map((step) => <li key={step}>{step}</li>)}</ol>
                 </section>
               )) : null}
-              {section.id !== 'diagrams' && section.id !== 'drills' && section.id !== 'video-tutorials' ? featuresForSection(section.id).map((feature) => (
+              {section.id !== 'diagrams' && section.id !== 'drills' && section.id !== 'video-tutorials' && section.id !== 'playbook' ? featuresForSection(section.id).map((feature) => (
                 <section key={feature.id} id={`feature-${feature.id}`} className="feature-help">
                   <h3><span>{feature.calloutNumber}</span> {feature.name}</h3>
-                  <p>{feature.shortSummary}</p>
+                  <p><strong>What it does.</strong> {feature.whatItDoes}</p>
+                  <p><strong>How to use it</strong></p>
                   <ol>{feature.howToUse.map((step) => <li key={step}>{step}</li>)}</ol>
                   <button
                     type="button"
@@ -164,7 +174,8 @@ export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => v
                   >
                     ▶ Show Me
                   </button>
-                  <p className="tip"><strong>Beginner tip.</strong> {feature.beginnerTip}</p>
+                  <p className="tip"><strong>Pro tips & club tricks.</strong> {feature.proTips}</p>
+                  <p className="rookie-mistake"><strong>Rookie mistake to avoid.</strong> {feature.rookieMistake}</p>
                   <dl>
                     <div><dt>Touch</dt><dd>{feature.controls.touch}</dd></div>
                     <div><dt>Mouse</dt><dd>{feature.controls.pointer}</dd></div>
@@ -177,7 +188,7 @@ export function OwnerManual({ open, onClose }: { open: boolean; onClose: () => v
           {!needle ? (
             <section className="manual-section">
               <h2>Control index</h2>
-              <p>Every catalogued control, with the short summary Phase 2 help dots will use.</p>
+              <p>Every control, with the same plain-English how-to that ? Help Mode shows.</p>
               <ul className="feature-index">
                 {FEATURE_CATALOG.map((feature) => (
                   <li key={feature.id}>

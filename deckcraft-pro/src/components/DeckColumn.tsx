@@ -343,6 +343,7 @@ export function DeckColumn({
               type="button"
               className={padMode === mode ? 'on' : ''}
               data-testid={mode === 'sampler' ? `sampler-mode-${id.toLowerCase()}` : undefined}
+              data-help={mode === 'sampler' ? `sampler-play-${id.toLowerCase()}` : undefined}
               data-sampler={mode === 'sampler' && padMode === 'sampler' ? samplerMode : undefined}
               aria-pressed={padMode === mode}
               aria-label={mode === 'sampler' ? (padMode === 'sampler' ? (samplerMode === 'continuous' ? 'Sampler C' : 'Sampler S') : 'Sampler') : undefined}
