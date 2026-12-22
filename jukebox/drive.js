@@ -3,10 +3,14 @@
 const crypto = require('crypto');
 
 const DEFAULT_FOLDER_ID = '12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E';
-const AUDIO_RE = /\.(mp3|m4a|flac|ogg|wav|aac)$/i;
+const AUDIO_EXT = 'mp3|m4a|aac|flac|ogg|oga|wav|opus|wma|webm|aiff?|mp4|caf';
+const AUDIO_RE = new RegExp('\\.(' + AUDIO_EXT + ')$', 'i');
+const PLAYLIST_RE = /\.(m3u8?|pls)$/i;
+const PLAYLIST_MIME_RE = /mpegurl|scpls|x-mpegurl|x-scpls|audio\/playlist/i;
 const IMAGE_RE = /\.(jpe?g|png|webp|gif)$/i;
 const COVER_NAMES = /^(cover|folder|front|album|artwork)\.(jpe?g|png|webp)$/i;
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const AUDIO_EXT_RE = new RegExp('\\.(' + AUDIO_EXT + ')$', 'i');
 
 function folderId() {
   return String(process.env.JUKEBOX_DRIVE_FOLDER_ID || DEFAULT_FOLDER_ID).trim();
@@ -23,15 +27,38 @@ function safeFileId(id) {
 function mimeFromName(name) {
   const n = String(name || '').toLowerCase();
   if (n.endsWith('.mp3')) return 'audio/mpeg';
-  if (n.endsWith('.m4a') || n.endsWith('.aac')) return 'audio/mp4';
+  if (n.endsWith('.m4a') || n.endsWith('.aac') || n.endsWith('.mp4')) return 'audio/mp4';
   if (n.endsWith('.flac')) return 'audio/flac';
-  if (n.endsWith('.ogg')) return 'audio/ogg';
+  if (n.endsWith('.ogg') || n.endsWith('.oga') || n.endsWith('.opus')) return 'audio/ogg';
   if (n.endsWith('.wav')) return 'audio/wav';
+  if (n.endsWith('.wma')) return 'audio/x-ms-wma';
+  if (n.endsWith('.webm')) return 'audio/webm';
+  if (n.endsWith('.aif') || n.endsWith('.aiff')) return 'audio/aiff';
+  if (n.endsWith('.m3u') || n.endsWith('.m3u8')) return 'audio/x-mpegurl';
+  if (n.endsWith('.pls')) return 'audio/x-scpls';
   if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg';
   if (n.endsWith('.png')) return 'image/png';
   if (n.endsWith('.webp')) return 'image/webp';
   if (n.endsWith('.gif')) return 'image/gif';
   return 'application/octet-stream';
+}
+
+function isPlaylistFile(file) {
+  const name = String(file && file.name != null ? file.name : file || '');
+  const mime = String(file && file.mimeType || '');
+  if (PLAYLIST_RE.test(name)) return true;
+  if (PLAYLIST_MIME_RE.test(mime) && !AUDIO_RE.test(name)) return true;
+  return false;
+}
+
+function isAudioFile(file) {
+  if (!file) return false;
+  const name = String(file.name || '');
+  const mime = String(file.mimeType || '');
+  if (isPlaylistFile(file)) return false;
+  if (AUDIO_RE.test(name)) return true;
+  if (/\.[a-z0-9]{2,5}$/i.test(name)) return false;
+  return /^audio\//i.test(mime) && !PLAYLIST_MIME_RE.test(mime);
 }
 
 function b64url(buf) {
@@ -188,7 +215,7 @@ async function walkFolder(rootId, onProgress) {
 
 function cleanLabel(s) {
   return String(s || '')
-    .replace(/\.(mp3|m4a|flac|ogg|wav|aac)$/i, '')
+    .replace(AUDIO_EXT_RE, '')
     .replace(/\s*@\s*\d+\s*(kbps)?/ig, '')
     .replace(/\s*\[[^\]]*(discography|edition|remaster)[^\]]*\]/ig, '')
     .replace(/\s*complete discography.*$/i, '')
@@ -209,7 +236,7 @@ function restAfterPrefix(name, prefix) {
 }
 
 function hasUsableRest(rest) {
-  return !!String(rest || '').replace(/\.(mp3|m4a|flac|ogg|wav|aac)$/i, '').trim();
+  return !!String(rest || '').replace(AUDIO_EXT_RE, '').trim();
 }
 
 function looksLikeArtistTitle(text) {
@@ -229,8 +256,10 @@ function matchTrackPrefix(name) {
     s.match(/^\s*(\d{1,4})\s*[.)\]_]\s*/),
     // Zero-padded 01 - Artist / 001 – Artist
     s.match(/^\s*(0\d{1,3})\s*[-–—]\s+/),
-    // Unpadded 1 - Artist - Title, but not "311 - Down" or "50 Cent - ..."
-    s.match(/^\s*(\d{1,4})\s+[-–—]\s+/),
+    // Unpadded 1-2 digit track index: "10 - Title" or "10 - Artist - Title"
+    s.match(/^\s*(\d{1,2})\s+[-–—]\s+/),
+    // Unpadded 3-4 digit "100 - Artist - Title", but not "311 - Down"
+    s.match(/^\s*(\d{3,4})\s+[-–—]\s+/),
     // Zero-padded index plus whitespace: 01 Queen / 001 Queen / 0102 Nirvana
     s.match(/^\s*(0\d{1,3})\s+/),
   ];
@@ -239,11 +268,15 @@ function matchTrackPrefix(name) {
     if (!m) continue;
     const rest = restAfterPrefix(s, m[0]);
     if (!hasUsableRest(rest)) continue;
-    // Unpadded "N - …" is a track index only when the remainder is still Artist - Title.
-    if (i === 5 && !looksLikeArtistTitle(rest)) continue;
+    // Unpadded 3-4 digit "N - …" is a track index only when the remainder is still Artist - Title.
+    if (i === 6 && !looksLikeArtistTitle(rest)) continue;
     return { track: Number(m[1]), rest, prefix: m[0] };
   }
   return null;
+}
+
+function isBareTrackNumber(s) {
+  return /^\d{1,2}$/.test(String(s || '').trim());
 }
 
 function parseTrackNumber(name) {
@@ -263,14 +296,57 @@ function stripTrackPrefix(name) {
 
 function cleanArtist(s) {
   const cleaned = stripTrackPrefix(s);
-  return cleaned || cleanLabel(s);
+  const out = cleaned || cleanLabel(s);
+  if (isBareTrackNumber(out)) return '';
+  return out;
 }
 
 function parseArtistTitle(filename) {
   const base = stripTrackPrefix(filename);
   const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  if (m) return { artist: cleanArtist(m[1]), title: cleanLabel(m[2]) };
+  if (m) {
+    const artist = cleanArtist(m[1]);
+    const title = cleanLabel(m[2]);
+    if (!artist) return { artist: '', title: title || cleanLabel(base) };
+    return { artist, title };
+  }
   return { artist: '', title: base };
+}
+
+function artistKey(name) {
+  return String(name || '').trim().toLowerCase();
+}
+
+function artistCaseScore(name) {
+  const s = String(name || '').trim();
+  const letters = s.replace(/[^A-Za-z\u00C0-\u024F]/g, '');
+  if (!letters) return 0;
+  if (letters === letters.toUpperCase() && letters !== letters.toLowerCase()) return 1;
+  if (letters === letters.toLowerCase()) return 2;
+  return 3;
+}
+
+function preferArtistName(current, candidate) {
+  if (!current) return candidate;
+  if (!candidate) return current;
+  const sc = artistCaseScore(current);
+  const sn = artistCaseScore(candidate);
+  if (sn !== sc) return sn > sc ? candidate : current;
+  return current;
+}
+
+function canonicalizeArtists(albums, tracks) {
+  const best = new Map();
+  for (const item of [...(tracks || []), ...(albums || [])]) {
+    const key = artistKey(item && item.artist);
+    if (!key) continue;
+    best.set(key, preferArtistName(best.get(key), item.artist));
+  }
+  for (const item of [...(tracks || []), ...(albums || [])]) {
+    const key = artistKey(item && item.artist);
+    if (key && best.has(key)) item.artist = best.get(key);
+  }
+  return best;
 }
 
 function pickCover(images) {
@@ -285,7 +361,7 @@ function buildLibrary(files) {
     const dir = parts.slice(0, -1).join('/');
     if (!byDir.has(dir)) byDir.set(dir, { audio: [], images: [], path: parts.slice(0, -1) });
     const bucket = byDir.get(dir);
-    if (AUDIO_RE.test(f.name) || /^audio\//i.test(f.mimeType || '')) bucket.audio.push(f);
+    if (isAudioFile(f)) bucket.audio.push(f);
     else if (IMAGE_RE.test(f.name) || /^image\//i.test(f.mimeType || '')) bucket.images.push(f);
   }
 
@@ -320,7 +396,8 @@ function buildLibrary(files) {
     bucket.audio.sort((a, b) => (parseTrackNumber(a.name) - parseTrackNumber(b.name)) || a.name.localeCompare(b.name));
     bucket.audio.forEach((f, i) => {
       const parsed = parseArtistTitle(f.name);
-      const trackArtist = cleanArtist(parsed.artist || artist) || artist;
+      let trackArtist = cleanArtist(parsed.artist || artist) || artist;
+      if (isBareTrackNumber(trackArtist)) trackArtist = artist && !isBareTrackNumber(artist) ? artist : 'Unknown Artist';
       const title = parsed.title || stripTrackPrefix(f.name) || f.name;
       const track = {
         id: 'trk-' + f.id,
@@ -343,6 +420,7 @@ function buildLibrary(files) {
       albumTracks.push(track.id);
       if (!artist || artist === 'Unknown Artist') artist = trackArtist;
     });
+    if (isBareTrackNumber(artist)) artist = 'Unknown Artist';
     albums.push({
       id: albumId,
       title: album,
@@ -355,6 +433,7 @@ function buildLibrary(files) {
       hue: Math.abs(crypto.createHash('sha1').update(albumId).digest()[0] * 7) % 360,
     });
   }
+  canonicalizeArtists(albums, tracks);
   albums.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
   return { albums, tracks };
 }
@@ -443,6 +522,7 @@ async function indexLibrary(onProgress) {
 }
 
 module.exports = {
-  DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE,
+  DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE, PLAYLIST_RE,
+  isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
   cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
 };

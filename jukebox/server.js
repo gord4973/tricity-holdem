@@ -210,6 +210,34 @@ module.exports = function attach({ app, io, pwOk }) {
     if (state.history.length > 200) state.history.shift();
   }
 
+  function findQueueIndex({ qid, index } = {}) {
+    if (qid) return state.queue.findIndex(q => q.qid === qid);
+    const i = Number(index);
+    return Number.isInteger(i) ? i : -1;
+  }
+
+  function playQueueItem(sel) {
+    const i = findQueueIndex(sel);
+    if (i < 0 || i >= state.queue.length) return null;
+    const item = state.queue[i];
+    state.queue = state.queue.slice(i + 1);
+    state.now = item;
+    state.playing = true;
+    state.playhead = 0;
+    state.playheadAt = Date.now();
+    bumpStat(item);
+    emitState();
+    return item;
+  }
+
+  function removeQueueItem(sel) {
+    const i = findQueueIndex(sel);
+    if (i < 0 || i >= state.queue.length) return null;
+    const [item] = state.queue.splice(i, 1);
+    emitState();
+    return item;
+  }
+
   function startNext() {
     if (state.repeat === 'one' && state.now) {
       state.playing = true;
@@ -313,6 +341,16 @@ module.exports = function attach({ app, io, pwOk }) {
     const item = enqueue(track, { next: !!(q.body && q.body.next), now: !!(q.body && q.body.now), by: (q.body && q.body.by) || '' });
     r.json({ ok: 1, item, state: snapshot() });
   });
+  app.post('/api/jukebox/queue/play-now', (q, r) => {
+    const item = playQueueItem({ qid: q.body && q.body.qid, index: q.body && q.body.index });
+    if (!item) return r.status(404).json({ ok: 0, error: 'Queue item not found' });
+    r.json({ ok: 1, item, state: snapshot() });
+  });
+  app.post('/api/jukebox/queue/remove', (q, r) => {
+    const item = removeQueueItem({ qid: q.body && q.body.qid, index: q.body && q.body.index });
+    if (!item) return r.status(404).json({ ok: 0, error: 'Queue item not found' });
+    r.json({ ok: 1, item, state: snapshot() });
+  });
   app.post('/api/jukebox/control', (q, r) => {
     const action = String((q.body && q.body.action) || '');
     const pw = (q.body && q.body.pw) || q.headers['x-host-pin'];
@@ -372,6 +410,16 @@ module.exports = function attach({ app, io, pwOk }) {
       if (!album) return typeof cb === 'function' && cb({ ok: 0, error: 'Album not found' });
       for (const t of album.trackList) enqueue(t, { by: s.data.name || '' });
       if (typeof cb === 'function') cb({ ok: 1 });
+    });
+    s.on('playQueue', (o = {}, cb) => {
+      const item = playQueueItem({ qid: o.qid, index: o.index });
+      if (!item) return typeof cb === 'function' && cb({ ok: 0, error: 'Queue item not found' });
+      if (typeof cb === 'function') cb({ ok: 1, item, state: snapshot() });
+    });
+    s.on('removeQueue', (o = {}, cb) => {
+      const item = removeQueueItem({ qid: o.qid, index: o.index });
+      if (!item) return typeof cb === 'function' && cb({ ok: 0, error: 'Queue item not found' });
+      if (typeof cb === 'function') cb({ ok: 1, item, state: snapshot() });
     });
     s.on('control', (o = {}, cb) => {
       const action = String(o.action || '');

@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const ROLE = document.body.dataset.role || 'player';
 const LETTERS = ['⚡', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '~'];
-const PILL_VIEWS = new Set(['artists', 'songs', 'genres', 'years']);
+const PILL_VIEWS = new Set();
 const GENRE_COLORS = ['#d84a1b', '#c47a12', '#2f8f4e', '#2a6fbf', '#8a3d9b', '#b8324a', '#1f8a8a', '#a15c12'];
 const sock = io('/jukebox');
 
@@ -17,6 +17,7 @@ const ui = {
   q: '',
   browse: 'grid',
   items: [],
+  allItems: [],
   flipping: false,
   focus: 0,
   loadPct: 8,
@@ -95,8 +96,7 @@ function fmtLong(sec) {
 function letterOf(name) {
   const ch = String(name || '').trim().charAt(0).toUpperCase();
   if (/[A-Z]/.test(ch)) return ch;
-  if (/[0-9]/.test(ch)) return '#';
-  return ch ? '~' : '#';
+  return '#';
 }
 function decadeOf(year) {
   const y = Number(year) || 0;
@@ -105,15 +105,34 @@ function decadeOf(year) {
   return start + '-' + (start + 9);
 }
 function isPillView() {
-  return PILL_VIEWS.has(ui.view) || ui.browse === 'list';
+  return ui.browse === 'list' && ui.view !== 'search' && ui.view !== 'playlist';
 }
 function PAGE_SIZE() {
   if (isPillView()) return innerWidth <= 640 ? 8 : 16;
   return innerWidth <= 640 ? 8 : 12;
 }
 function itemKey(it) {
-  if (ui.view === 'artists' || ui.view === 'albums') return it.artist || it.title;
+  if (ui.view === 'artists') return it.artist || it.title;
   return it.title || it.artist;
+}
+function artistKey(name) {
+  return String(name || '').trim().toLowerCase();
+}
+function sameArtist(a, b) {
+  return artistKey(a) === artistKey(b);
+}
+function filterNoun() {
+  return ui.view === 'songs' ? 'songs' : ui.view === 'artists' ? 'artists' : ui.view === 'genres' ? 'genres' : ui.view === 'years' ? 'years' : 'albums';
+}
+function applyLetterFilter() {
+  const letter = ui.letter;
+  if (!letter || letter === '⚡' || letter === '~') ui.items = (ui.allItems || []).slice();
+  else ui.items = (ui.allItems || []).filter(it => letterOf(itemKey(it)) === letter);
+}
+function emptyFilterMessage() {
+  const noun = filterNoun();
+  if (ui.letter && ui.letter !== '⚡') return 'No ' + noun + ' starting with "' + ui.letter + '"';
+  return 'No matches.';
 }
 function maxPage() {
   return Math.max(0, Math.ceil(ui.items.length / PAGE_SIZE()) - 1);
@@ -152,29 +171,30 @@ async function refreshBrowse() {
     const map = new Map();
     for (const a of data.items || []) {
       const label = decadeOf(a.year);
-      if (!map.has(label)) map.set(label, { id: 'dec-' + label, type: 'decade', title: label, artist: label, cover: a.cover, albums: 0, year: a.year || 0 });
-      map.get(label).albums++;
+      if (!map.has(label)) map.set(label, { id: 'dec-' + label, type: 'decade', title: label, artist: label, cover: a.cover, albums: 0, tracks: 0, year: a.year || 0 });
+      const decade = map.get(label);
+      decade.albums++;
+      decade.tracks += Number(a.trackCount) || (a.tracks && a.tracks.length) || 0;
     }
-    ui.items = [...map.values()].sort((a, b) => (b.year || 0) - (a.year || 0) || String(a.title).localeCompare(String(b.title)));
+    ui.allItems = [...map.values()].sort((a, b) => (b.year || 0) - (a.year || 0) || String(a.title).localeCompare(String(b.title)));
   } else {
     const params = new URLSearchParams({ view: ui.view, sort: ui.sort, q: ui.q, group: ui.group, artist: ui.artist });
     const data = await (await fetch('/api/jukebox/browse?' + params)).json();
-    ui.items = data.items || [];
+    ui.allItems = data.items || [];
   }
-  if (ui.letter && ui.letter !== '⚡') jumpToLetter(ui.letter, false);
+  applyLetterFilter();
   ui.page = Math.min(ui.page, maxPage());
   renderStage();
 }
 function jumpToLetter(letter, animate) {
-  ui.letter = letter === '⚡' ? '' : letter;
-  if (!ui.letter) ui.page = 0;
-  else if (ui.letter === '~') ui.page = maxPage();
-  else {
-    const idx = ui.items.findIndex(it => letterOf(itemKey(it)) === ui.letter);
-    ui.page = idx < 0 ? ui.page : Math.floor(idx / PAGE_SIZE());
-  }
+  const next = letter === '⚡' || letter === '~' ? '' : letter;
+  if (next && ui.letter === next) ui.letter = '';
+  else ui.letter = next;
+  ui.page = 0;
+  ui.focus = 0;
+  applyLetterFilter();
   renderLetters();
-  if (animate && ui.view !== 'songs') flipTo(ui.page, 1, true);
+  if (animate && ui.view !== 'songs' && ui.view !== 'artists') flipTo(ui.page, 1, true);
   else renderStage();
 }
 function cubeTurn(axis, dir, after) {
@@ -242,7 +262,8 @@ function switchView(view) {
   }
   const params = new URLSearchParams({ view, sort: ui.sort, q: ui.q });
   fetch('/api/jukebox/browse?' + params).then(r => r.json()).then(data => {
-    ui.items = data.items || [];
+    ui.allItems = data.items || [];
+    applyLetterFilter();
     renderStage();
     done();
   }).catch(() => done());
@@ -298,10 +319,11 @@ function renderStage() {
   const size = PAGE_SIZE();
   const start = ui.page * size;
   const slice = ui.items.slice(start, start + size);
-  const noun = ui.view === 'songs' ? 'songs' : ui.view === 'artists' ? 'artists' : ui.view === 'genres' ? 'genres' : ui.view === 'years' ? 'years' : 'albums';
+  const noun = filterNoun();
   const from = ui.items.length ? start + 1 : 0;
   const to = Math.min(ui.items.length, start + slice.length);
-  $('rangeLabel').textContent = from + '-' + to + ' of ' + ui.items.length + ' ' + noun;
+  const filterTag = ui.letter && ui.letter !== '⚡' ? ' (' + ui.letter + ')' : '';
+  $('rangeLabel').textContent = from + '-' + to + ' of ' + ui.items.length + ' ' + noun + filterTag;
 
   const grid = $('grid'), pills = $('pillGrid'), list = $('listView'), flow = $('flowView');
   const pillMode = isPillView();
@@ -312,14 +334,14 @@ function renderStage() {
   list.classList.add('hidden');
   flow.classList.toggle('hidden', !coverflow);
   grid.classList.toggle('carousel', carousel);
+  const empty = '<p class="emptyFilter">' + esc(emptyFilterMessage()) + '</p>';
 
   if (pillMode) {
     pills.innerHTML = slice.map(it => {
-      const label = ui.view === 'songs' ? it.title : (it.artist || it.title);
-      const extra = ui.view === 'songs' ? it.artist : (it.albums ? it.albums + ' albums' : (it.year || ''));
-      const thumb = ui.view === 'songs' ? '<img class="thumb" src="' + (it.cover || '') + '" alt="">' : '';
-      return '<div class="pillItem" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '">' + thumb + '<span>' + esc(label) + '</span>' + (extra ? '<small>' + esc(extra) + '</small>' : '') + '</div>';
-    }).join('') || '<p>No matches.</p>';
+      const meta = cardMeta(it);
+      const thumb = '<img class="thumb" src="' + (it.cover || '') + '" alt="">';
+      return '<div class="pillItem" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '">' + thumb + '<span>' + esc(meta.title) + '</span>' + (meta.sub ? '<small>' + esc(meta.sub) + '</small>' : '') + '</div>';
+    }).join('') || empty;
     pills.querySelectorAll('[data-id]').forEach((el, i) => {
       el.onclick = () => openItem(el.dataset);
       el.onmouseenter = () => setFocus(i);
@@ -331,20 +353,42 @@ function renderStage() {
     flow.innerHTML = slice.map((it, i) => {
       const mid = Math.floor(slice.length / 2);
       const off = i - mid;
-      return '<div class="flowItem" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '" style="transform:translateX(' + (off * 46) + '%) rotateY(' + (off * -28) + 'deg) scale(' + (1 - Math.abs(off) * 0.12) + ');opacity:' + (1 - Math.abs(off) * 0.18) + ';z-index:' + (20 - Math.abs(off)) + '"><img src="' + (it.cover || '') + '" alt=""><div class="meta"><b>' + esc(it.artist || it.title) + '</b><span>' + esc(it.title) + '</span></div></div>';
-    }).join('');
+      const meta = cardMeta(it);
+      return '<div class="flowItem" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '" style="transform:translateX(' + (off * 46) + '%) rotateY(' + (off * -28) + 'deg) scale(' + (1 - Math.abs(off) * 0.12) + ');opacity:' + (1 - Math.abs(off) * 0.18) + ';z-index:' + (20 - Math.abs(off)) + '"><img src="' + (it.cover || '') + '" alt=""><div class="meta"><b>' + esc(meta.title) + '</b><span>' + esc(meta.sub) + '</span></div></div>';
+    }).join('') || empty;
     flow.querySelectorAll('[data-id]').forEach(el => el.onclick = () => openItem(el.dataset));
     return;
   }
   grid.innerHTML = slice.map((it, i) => {
     const ry = carousel ? ((i - 2.5) * 8) : 0;
-    return '<article class="card" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '" style="--ry:' + ry + 'deg"><div class="meta"><b>' + esc(it.artist || it.title) + '</b><span>' + esc(it.type === 'track' ? it.title : (it.title || '')) + '</span></div><img src="' + (it.cover || '') + '" alt=""></article>';
-  }).join('') || '<p>No matches.</p>';
+    const meta = cardMeta(it);
+    return '<article class="card" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '" style="--ry:' + ry + 'deg"><div class="meta"><b>' + esc(meta.title) + '</b><span>' + esc(meta.sub) + '</span></div><img src="' + (it.cover || '') + '" alt=""></article>';
+  }).join('') || empty;
   grid.querySelectorAll('[data-id]').forEach((el, i) => {
     el.onclick = () => openItem(el.dataset);
     el.onmouseenter = () => setFocus(i);
     if (i === ui.focus) el.classList.add('focus');
   });
+}
+function cardMeta(it) {
+  if (ui.view === 'artists' || it.type === 'artist') {
+    const albums = Number(it.albums) || 0;
+    const tracks = Number(it.tracks) || 0;
+    const sub = tracks ? (tracks + ' song' + (tracks === 1 ? '' : 's') + ' · ' + albums + ' album' + (albums === 1 ? '' : 's')) : (albums + ' album' + (albums === 1 ? '' : 's'));
+    return { title: it.artist || it.title, sub };
+  }
+  if (ui.view === 'songs' || it.type === 'track') return { title: it.title, sub: it.artist || '' };
+  if (ui.view === 'genres' || it.type === 'genre') {
+    const albums = Number(it.albums) || 0;
+    const tracks = Number(it.tracks) || 0;
+    return { title: it.title, sub: (tracks ? tracks + ' songs · ' : '') + albums + ' album' + (albums === 1 ? '' : 's') };
+  }
+  if (ui.view === 'years' || it.type === 'decade' || it.type === 'year') {
+    const albums = Number(it.albums) || 0;
+    const tracks = Number(it.tracks) || 0;
+    return { title: it.title, sub: (tracks ? tracks + ' songs · ' : '') + albums + ' album' + (albums === 1 ? '' : 's') };
+  }
+  return { title: it.artist || it.title, sub: it.title || '' };
 }
 function visibleItems() {
   const size = PAGE_SIZE();
@@ -403,10 +447,12 @@ function renderDetail() {
   const slice = d.tracks.slice(start, start + size);
   const twoCol = d.kind === 'artist' && d.tracks.length > 8 && d.page > 0;
   $('detailTracks').classList.toggle('twoCol', twoCol);
-  $('detailTracks').innerHTML = slice.map(t =>
-    '<div class="trackRow" data-id="' + t.id + '" data-qid="' + (t.qid || '') + '"><span>' + (t.track || '') + '</span><b>' + esc(t.title) + '</b><span class="dur">' + (t.duration ? fmt(t.duration) : '--:--') + '</span></div>'
-  ).join('') || '<p>No songs.</p>';
+  $('detailTracks').innerHTML = slice.map(t => {
+    const queued = d.kind === 'playlist' && t.qid && !(ui.state && ui.state.now && ui.state.now.qid === t.qid);
+    return '<div class="trackRow" data-id="' + t.id + '" data-qid="' + (t.qid || '') + '"' + (queued ? ' data-queued="1"' : '') + '><span>' + (t.track || '') + '</span><b>' + esc(t.title) + '</b><span class="dur">' + (t.duration ? fmt(t.duration) : '--:--') + '</span></div>';
+  }).join('') || '<p>No songs.</p>';
   $('detailTracks').querySelectorAll('.trackRow').forEach(row => {
+    if (row.dataset.queued === '1') return;
     row.onclick = () => queueTrack(row.dataset.id, ui.state && ui.state.now ? {} : { now: 1 });
   });
   const from = d.tracks.length ? start + 1 : 0;
@@ -461,8 +507,8 @@ async function openAlbum(id) {
 }
 
 function openArtist(artist) {
-  const albums = allAlbums().filter(a => a.artist === artist);
-  const tracks = allTracks().filter(t => t.artist === artist);
+  const albums = allAlbums().filter(a => sameArtist(a.artist, artist));
+  const tracks = allTracks().filter(t => sameArtist(t.artist, artist));
   const years = albums.map(a => a.year).filter(Boolean);
   const total = tracks.reduce((n, t) => n + (Number(t.duration) || 0), 0);
   showDetail({
@@ -517,10 +563,88 @@ function queueTrack(id, extra) {
 function renderLetters() {
   const active = ui.letter || '⚡';
   $('letters').innerHTML = LETTERS.map(L => '<button type="button" data-letter="' + L + '"' + (active === L ? ' class="on"' : '') + '>' + L + '</button>').join('');
-  $('letters').querySelectorAll('button').forEach(b => b.onclick = () => jumpToLetter(b.dataset.letter, ui.view !== 'songs'));
+  $('letters').querySelectorAll('button').forEach(b => b.onclick = () => jumpToLetter(b.dataset.letter, false));
+}
+
+let queueHold = false;
+let queueConfirmQid = '';
+function queuedItem(qid) {
+  return ((ui.state && ui.state.queue) || []).find(q => q.qid === qid) || null;
+}
+function playQueuedNow(qid) {
+  if (!qid) return;
+  sock.emit('playQueue', { qid }, r => toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song'));
+}
+function openQueueDelete(qid) {
+  const item = queuedItem(qid);
+  if (!item) return;
+  queueConfirmQid = qid;
+  $('queueConfirmSong').innerHTML = '<b>' + esc(item.title) + '</b>' + esc(item.artist || '');
+  $('queueConfirm').classList.remove('hidden');
+}
+function closeQueueDelete() {
+  queueConfirmQid = '';
+  $('queueConfirm').classList.add('hidden');
+}
+function confirmQueueDelete() {
+  const qid = queueConfirmQid;
+  closeQueueDelete();
+  if (!qid) return;
+  sock.emit('removeQueue', { qid }, r => toast(r && r.ok ? 'Removed from queue' : (r && r.error) || 'Could not remove song'));
+}
+function attachQueueGestures(container) {
+  if (!container || container._queueGestures) return;
+  container._queueGestures = true;
+  let pressTimer = null, startX = 0, startY = 0, longFired = false, lastTap = 0, lastQid = '', activeQid = '';
+  const clearPress = () => { clearTimeout(pressTimer); pressTimer = null; };
+  const queuedEl = e => e.target.closest('[data-qid][data-queued="1"]');
+  container.addEventListener('pointerdown', e => {
+    const el = queuedEl(e);
+    if (!el || e.button && e.button !== 0) return;
+    queueHold = true;
+    activeQid = el.dataset.qid;
+    startX = e.clientX; startY = e.clientY;
+    longFired = false;
+    clearPress();
+    pressTimer = setTimeout(() => {
+      longFired = true;
+      openQueueDelete(activeQid);
+    }, 500);
+  });
+  container.addEventListener('pointermove', e => {
+    if (!pressTimer) return;
+    if (Math.abs(e.clientX - startX) > 12 || Math.abs(e.clientY - startY) > 12) clearPress();
+  });
+  const endPress = e => {
+    const el = queuedEl(e);
+    const qid = (el && el.dataset.qid) || activeQid;
+    clearPress();
+    queueHold = false;
+    if (longFired) {
+      longFired = false;
+      e.preventDefault();
+      activeQid = '';
+      return;
+    }
+    if (!qid || !el) { activeQid = ''; return; }
+    const now = Date.now();
+    if (lastQid === qid && now - lastTap < 380) {
+      lastTap = 0; lastQid = '';
+      playQueuedNow(qid);
+    } else {
+      lastTap = now; lastQid = qid;
+    }
+    activeQid = '';
+  };
+  container.addEventListener('pointerup', endPress);
+  container.addEventListener('pointercancel', () => { clearPress(); queueHold = false; longFired = false; activeQid = ''; });
+  container.addEventListener('contextmenu', e => {
+    if (queuedEl(e)) e.preventDefault();
+  });
 }
 
 function renderQueue() {
+  if (queueHold) return;
   const st = ui.state || { queue: [], now: null };
   const slots = [];
   if (st.now) slots.push({ ...st.now, now: true, eta: liveRemain(st) });
@@ -540,8 +664,8 @@ function renderQueue() {
       const artist = longArtist ? (esc(s.artist) + ' · ' + esc(s.artist)) : esc(s.artist);
       return '<div class="slot now"><img src="' + (s.cover || '') + '" alt=""><div><div class="marquee' + (longTitle ? ' long' : '') + '"><b>' + title + '</b></div><div class="marquee' + (longArtist ? ' long' : '') + '"><span>' + artist + '</span></div><em>' + fmt(elapsed) + ' / ' + fmt(dur) + '</em></div><div class="prog"><i style="width:' + pct + '%"></i></div></div>';
     }
-    return '<div class="slot"><img src="' + (s.cover || '') + '" alt=""><div><b>' + esc(s.title) + '</b><span>' + esc(s.artist) + '</span><em>' + fmt(s.eta) + '</em></div></div>';
-  }).join('') + (peek ? '<div class="slot peek"><img src="' + (peek.cover || '') + '" alt=""><div></div></div>' : '');
+    return '<div class="slot" data-qid="' + esc(s.qid || '') + '" data-queued="1"><img src="' + (s.cover || '') + '" alt=""><div><b>' + esc(s.title) + '</b><span>' + esc(s.artist) + '</span><em>' + fmt(s.eta) + '</em></div></div>';
+  }).join('') + (peek ? '<div class="slot peek" data-qid="' + esc(peek.qid || '') + '" data-queued="1"><img src="' + (peek.cover || '') + '" alt=""><div></div></div>' : '');
   $('playBtn').querySelector('span').textContent = st.playing ? 'Pause' : 'Play';
   $('playBtn').querySelector('i').className = 'ico ' + (st.playing ? 'ico-pause' : 'ico-play');
 }
@@ -575,6 +699,7 @@ function renderPlaylist() {
     metaHtml: '<dt>Songs</dt><dd>' + tracks.length + '</dd><dt>Total time</dt><dd>' + fmtLong(total) + '</dd><dt>Status</dt><dd>' + (ui.state && ui.state.playing ? 'Playing' : 'Paused') + '</dd>',
   };
   if (ui.detail && ui.detail.kind === 'playlist') {
+    if (queueHold) return;
     ui.detail = detail;
     renderStage();
     return;
@@ -609,7 +734,7 @@ async function runSearch(q) {
     }
   }
   $('searchHits').innerHTML = hits.map(h =>
-    '<div class="hit" data-id="' + h.id + '" data-type="' + h.type + '" data-artist="' + esc(h.artist || '') + '"><img src="' + (h.cover || '') + '" alt=""><div><b>' + esc(h.title) + '</b><div>' + esc(h.artist) + ' · ' + esc(h.album || '') + '</div></div></div>'
+    '<div class="hit" data-id="' + h.id + '" data-type="' + h.type + '" data-artist="' + esc(h.artist || '') + '"><img src="' + (h.cover || '') + '" alt=""><div><b>' + esc(h.title) + '</b><div>' + esc(h.artist) + (h.album && h.type !== 'artist' ? ' · ' + esc(h.album) : '') + '</div></div></div>'
   ).join('') || (needle ? '<p>No matches.</p>' : '<p>Type to search songs, artists, and albums.</p>');
   $('searchHits').querySelectorAll('.hit').forEach(el => el.onclick = () => {
     if (el.dataset.type === 'artist') openArtist(el.dataset.artist);
@@ -708,7 +833,7 @@ sock.on('connect', () => {
 });
 sock.on('state', st => {
   ui.state = st;
-  renderQueue();
+  if (!queueHold) renderQueue();
   setVol();
   if (ROLE === 'player') {
     if (st.now && st.playing) playNow(st.now);
@@ -729,7 +854,7 @@ sock.on('tick', t => {
   if (!ui.state) return;
   ui.state.playhead = t.playhead; ui.state.playheadAt = t.playheadAt; ui.state.playing = t.playing;
   if (ui.state.now && t.duration) ui.state.now.duration = t.duration;
-  renderQueue();
+  if (!queueHold) renderQueue();
 });
 sock.on('library', () => loadLibrary());
 sock.on('scan', info => {
@@ -808,6 +933,11 @@ $('qrBtn').onclick = () => {
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
   $(b.dataset.close).classList.add('hidden');
 });
+$('queueConfirmCancel').onclick = closeQueueDelete;
+$('queueConfirmDelete').onclick = confirmQueueDelete;
+$('queueConfirm').addEventListener('click', e => { if (e.target === $('queueConfirm')) closeQueueDelete(); });
+attachQueueGestures($('queueStrip'));
+attachQueueGestures($('detailTracks'));
 $('searchInput').oninput = () => runSearch($('searchInput').value);
 $('unlockBtn').onclick = () => {
   const pw = $('pinInput').value;
@@ -855,7 +985,7 @@ renderLetters();
 buildKeys();
 loadLibrary();
 requestBackgroundScan();
-setInterval(() => { if (ui.state) renderQueue(); }, 500);
+setInterval(() => { if (ui.state && !queueHold) renderQueue(); }, 500);
 addEventListener('keydown', e => {
   if (ui.view === 'search' && e.target !== $('searchInput') && e.key.length === 1) $('searchInput').focus();
   if (e.key === '/' && document.activeElement !== $('searchInput')) { e.preventDefault(); switchView('search'); }

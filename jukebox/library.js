@@ -7,8 +7,17 @@ function letterOf(name) {
   if (!s) return '#';
   const ch = s[0];
   if (/[A-Z]/.test(ch)) return ch;
-  if (/[0-9]/.test(ch)) return '#';
-  return '~';
+  return '#';
+}
+
+function artistKey(name) {
+  return String(name || '').trim().toLowerCase();
+}
+
+function browseLetterName(view, item) {
+  if (view === 'artists') return item.artist || item.title;
+  if (view === 'albums') return item.title;
+  return item.title || item.artist;
 }
 
 function hay(item) {
@@ -43,8 +52,9 @@ class Library {
     const useDrive = this.drive.tracks && this.drive.tracks.length;
     this.mode = useDrive ? 'drive' : 'demo';
     const src = useDrive ? this.drive : this.demo;
-    this.albums = src.albums.slice();
-    this.tracks = src.tracks.slice();
+    this.albums = src.albums.map(a => ({ ...a }));
+    this.tracks = src.tracks.map(t => ({ ...t }));
+    Drive.canonicalizeArtists(this.albums, this.tracks);
     this.albumsById = new Map(this.albums.map(a => [a.id, a]));
     this.tracksById = new Map(this.tracks.map(t => [t.id, t]));
   }
@@ -112,14 +122,18 @@ class Library {
       const albumIdsByArtist = new Map();
       for (const t of this.tracks) {
         const artist = t.artist || 'Unknown Artist';
+        const key = artistKey(artist);
         if (q && !matchQuery({ title: artist, artist, album: t.album, genre: t.genre, year: t.year }, q)) continue;
-        if (!map.has(artist)) {
-          map.set(artist, { id: 'art-' + artist, type: 'artist', title: artist, artist, cover: t.cover, albums: 0, year: t.year, genre: t.genre });
-          albumIdsByArtist.set(artist, new Set());
+        if (!map.has(key)) {
+          map.set(key, { id: 'art-' + artist, type: 'artist', title: artist, artist, cover: t.cover, albums: 0, tracks: 0, year: t.year, genre: t.genre });
+          albumIdsByArtist.set(key, new Set());
         }
-        albumIdsByArtist.get(artist).add(t.albumId);
+        const item = map.get(key);
+        item.tracks += 1;
+        if (!item.cover && t.cover) item.cover = t.cover;
+        albumIdsByArtist.get(key).add(t.albumId);
       }
-      for (const [artist, item] of map) item.albums = albumIdsByArtist.get(artist).size;
+      for (const [key, item] of map) item.albums = albumIdsByArtist.get(key).size;
       items = [...map.values()];
     } else if (view === 'songs') {
       items = this.tracks.filter(t => matchQuery(t, q)).map(t => ({ ...t, type: 'track' }));
@@ -128,8 +142,10 @@ class Library {
       for (const a of this.albums) {
         const g = a.genre || 'Library';
         if (q && !g.toLowerCase().includes(q.toLowerCase()) && !matchQuery(a, q)) continue;
-        if (!map.has(g)) map.set(g, { id: 'gen-' + g, type: 'genre', title: g, artist: g, cover: a.cover, albums: 0 });
-        map.get(g).albums++;
+        if (!map.has(g)) map.set(g, { id: 'gen-' + g, type: 'genre', title: g, artist: g, cover: a.cover, albums: 0, tracks: 0 });
+        const item = map.get(g);
+        item.albums++;
+        item.tracks += Number(a.trackCount) || (a.tracks && a.tracks.length) || 0;
       }
       items = [...map.values()];
     } else if (view === 'years') {
@@ -138,22 +154,24 @@ class Library {
         const y = a.year || 0;
         const label = y ? String(y) : 'Unknown';
         if (q && !label.includes(q) && !matchQuery(a, q)) continue;
-        if (!map.has(label)) map.set(label, { id: 'yr-' + label, type: 'year', title: label, artist: label, year: y, cover: a.cover, albums: 0 });
-        map.get(label).albums++;
+        if (!map.has(label)) map.set(label, { id: 'yr-' + label, type: 'year', title: label, artist: label, year: y, cover: a.cover, albums: 0, tracks: 0 });
+        const item = map.get(label);
+        item.albums++;
+        item.tracks += Number(a.trackCount) || (a.tracks && a.tracks.length) || 0;
       }
       items = [...map.values()];
     } else {
       items = this.albums.filter(a => matchQuery({ title: a.title, artist: a.artist, album: a.title, genre: a.genre, year: a.year }, q)).map(a => ({ ...a, type: 'album' }));
     }
     if (group) {
-      if (view === 'albums' || view === 'artists') items = items.filter(it => (it.artist || it.title) === group || it.title === group);
+      if (view === 'albums' || view === 'artists') items = items.filter(it => artistKey(it.artist || it.title) === artistKey(group) || it.title === group);
       if (view === 'genres') items = this.albums.filter(a => (a.genre || 'Library') === group).map(a => ({ ...a, type: 'album' }));
       if (view === 'years') items = this.albums.filter(a => String(a.year || 'Unknown') === group || String(a.year || 0) === group).map(a => ({ ...a, type: 'album' }));
-      if (opts.artist) items = this.albums.filter(a => a.artist === opts.artist).map(a => ({ ...a, type: 'album' }));
+      if (opts.artist) items = this.albums.filter(a => artistKey(a.artist) === artistKey(opts.artist)).map(a => ({ ...a, type: 'album' }));
     }
-    if (opts.artist && view !== 'songs') items = this.albums.filter(a => a.artist === opts.artist).map(a => ({ ...a, type: 'album' }));
-    if (letter && letter !== 'ALL') {
-      items = items.filter(it => letterOf(view === 'artists' || view === 'albums' ? (it.artist || it.title) : it.title) === letter || (letter === '#' && letterOf(it.title) === '#'));
+    if (opts.artist && view !== 'songs') items = this.albums.filter(a => artistKey(a.artist) === artistKey(opts.artist)).map(a => ({ ...a, type: 'album' }));
+    if (letter && letter !== 'ALL' && letter !== '⚡' && letter !== '~') {
+      items = items.filter(it => letterOf(browseLetterName(view, it)) === letter);
     }
     const key = sort === 'artist' ? 'artist' : sort === 'year' ? 'year' : sort === 'track' ? 'track' : 'title';
     items.sort((a, b) => {
@@ -201,4 +219,4 @@ class Library {
   }
 }
 
-module.exports = { Library, letterOf, matchQuery };
+module.exports = { Library, letterOf, matchQuery, artistKey, browseLetterName };
