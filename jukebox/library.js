@@ -24,11 +24,43 @@ function hay(item) {
   return [item.title, item.artist, item.album, item.genre, item.year].filter(Boolean).join(' ').toLowerCase();
 }
 
+function foldSearch(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[.\-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function matchQuery(item, q) {
   if (!q) return true;
-  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
   const h = hay(item);
-  return words.every(w => h.includes(w));
+  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.every(w => h.includes(w))) return true;
+  const foldedHay = foldSearch(h);
+  const foldedWords = foldSearch(q).split(/\s+/).filter(Boolean);
+  if (!foldedWords.length) return false;
+  return foldedWords.every(w => foldedHay.includes(w));
+}
+
+function driveIsConfigured(env) {
+  const src = env || process.env;
+  const folder = String(src.JUKEBOX_DRIVE_FOLDER_ID || Drive.folderId() || '').trim();
+  const key = String(src.GOOGLE_DRIVE_API_KEY || '').trim();
+  const auth = !!(src.GOOGLE_DRIVE_ACCESS_TOKEN || src.GOOGLE_SERVICE_ACCOUNT_JSON || src.GOOGLE_DRIVE_SERVICE_ACCOUNT);
+  return !!(folder && (key || auth));
+}
+
+function withTimeout(promise, ms, message) {
+  if (!ms) return promise;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message || 'Drive scan timed out')), ms);
+    Promise.resolve(promise).then(
+      value => { clearTimeout(timer); resolve(value); },
+      err => { clearTimeout(timer); reject(err); },
+    );
+  });
 }
 
 class Library {
@@ -42,6 +74,8 @@ class Library {
     this.scanCount = 0;
     this.scanPromise = null;
     this.scanDelayMs = Math.max(0, Number(opts.scanDelayMs != null ? opts.scanDelayMs : process.env.JUKEBOX_SCAN_DELAY_MS) || 0);
+    this.scanTimeoutMs = Math.max(0, Number(opts.scanTimeoutMs != null ? opts.scanTimeoutMs : process.env.JUKEBOX_SCAN_TIMEOUT_MS) || 0);
+    this.driveConfigured = typeof opts.driveConfigured === 'boolean' ? opts.driveConfigured : driveIsConfigured();
     this.indexLibrary = typeof opts.indexLibrary === 'function' ? opts.indexLibrary : (onProgress => Drive.indexLibrary(onProgress));
     this.albumsById = new Map();
     this.tracksById = new Map();
@@ -50,11 +84,16 @@ class Library {
 
   rebuild() {
     const useDrive = this.drive.tracks && this.drive.tracks.length;
-    this.mode = useDrive ? 'drive' : 'demo';
-    const src = useDrive ? this.drive : this.demo;
-    this.albums = src.albums.map(a => ({ ...a }));
+    if (useDrive) this.mode = 'drive';
+    else if (this.driveConfigured) this.mode = 'drive';
+    else this.mode = 'demo';
+    const src = useDrive ? this.drive : (this.driveConfigured ? { albums: [], tracks: [] } : this.demo);
+    this.albums = src.albums.map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
     this.tracks = src.tracks.map(t => ({ ...t }));
     Drive.canonicalizeArtists(this.albums, this.tracks);
+    const consolidated = Drive.consolidateAlbums(this.albums, this.tracks);
+    this.albums = consolidated.albums;
+    this.tracks = consolidated.tracks;
     this.albumsById = new Map(this.albums.map(a => [a.id, a]));
     this.tracksById = new Map(this.tracks.map(t => [t.id, t]));
   }
@@ -73,7 +112,10 @@ class Library {
       folderUrl: 'https://drive.google.com/drive/folders/' + Drive.folderId(),
       hasKey: !!process.env.GOOGLE_DRIVE_API_KEY,
       hasAuth: !!(process.env.GOOGLE_DRIVE_ACCESS_TOKEN || process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT),
-      note: this.mode === 'drive' ? this.drive.note : (this.drive.note || 'Demo catalog is loaded until Google Drive tracks are detected.'),
+      driveConfigured: !!this.driveConfigured,
+      note: this.mode === 'drive'
+        ? (this.drive.tracks && this.drive.tracks.length ? this.drive.note : (this.scanning ? 'Searching for new music…' : (this.drive.note || 'Waiting for Google Drive music.')))
+        : (this.drive.note || 'Demo catalog is loaded until Google Drive tracks are detected.'),
       driveTracks: (this.drive.tracks || []).length,
     };
   }
@@ -204,11 +246,24 @@ class Library {
     this.scanPromise = (async () => {
       try {
         if (this.scanDelayMs) await new Promise(resolve => setTimeout(resolve, this.scanDelayMs));
-        const result = await this.indexLibrary(p => { this.progress = p; });
-        this.drive = result;
+        const result = await withTimeout(
+          this.indexLibrary(p => { this.progress = p; }),
+          this.scanTimeoutMs,
+          'Drive scan timed out',
+        );
+        const nextTracks = result && Array.isArray(result.tracks) ? result.tracks : [];
+        const scanOk = result && result.ok !== 0 && !result.error && nextTracks.length;
         this.scannedAt = Date.now();
-        this.rebuild();
-        return { ...this.status(), error: result.error || null };
+        if (scanOk) {
+          this.drive = result;
+          this.rebuild();
+        } else if (result && result.note && this.drive) {
+          this.drive = { ...this.drive, note: result.note };
+        }
+        return { ...this.status(), error: (result && result.error) || (scanOk ? null : (result && result.note) || null) };
+      } catch (e) {
+        this.scannedAt = Date.now();
+        return { ...this.status(), error: e.message || 'Drive scan failed' };
       } finally {
         this.scanning = false;
         this.progress = null;
@@ -219,4 +274,4 @@ class Library {
   }
 }
 
-module.exports = { Library, letterOf, matchQuery, artistKey, browseLetterName };
+module.exports = { Library, letterOf, matchQuery, foldSearch, artistKey, browseLetterName, driveIsConfigured };
