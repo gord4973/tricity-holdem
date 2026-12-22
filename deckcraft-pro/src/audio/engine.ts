@@ -27,14 +27,22 @@ import { encodeWavFromInt16, sliceAudioBuffer } from './wav'
 import {
   onYoutubeTick,
   onYoutubeReady,
+  onYoutubePaused,
+  onYoutubeBlocked,
+  onYoutubeSampleTick,
   pauseYoutubeDeck,
   playYoutubeDeck,
+  playYoutubeSample,
+  prepareYoutubeSampler,
   nearestYoutubeRate,
   rateYoutubeDeck,
   seekYoutubeDeck,
   stopYoutubeDeck,
+  stopYoutubeSample,
   volumeYoutubeDeck,
+  volumeYoutubeSample,
   youtubeDeckTime,
+  youtubeSamplePad,
 } from '../lib/youtubePlayer'
 
 const YOUTUBE_SCRUB_SEEK_MS = 90
@@ -97,6 +105,13 @@ export type SamplerPadState = {
   bpm: number
   inSec: number | null
   outSec: number | null
+  videoId: string | null
+}
+
+export type YoutubePadClip = {
+  videoId: string
+  inSec: number
+  outSec: number
 }
 
 export type LoadInfo = {
@@ -258,6 +273,7 @@ export class Engine {
     bpm: 0,
     inSec: null,
     outSec: null,
+    videoId: null,
   }))
   outputMode: OutputMode = 'standard'
   devices: { deviceId: string; label: string }[] = []
@@ -318,6 +334,7 @@ export class Engine {
   private automixFrame = 0
   private automixRestore: (() => void) | null = null
   private padBuffers: (AudioBuffer | null)[] = Array.from({ length: 8 }, () => null)
+  private padClips: (YoutubePadClip | null)[] = Array.from({ length: 8 }, () => null)
   private padSources: AudioBufferSourceNode[][] = Array.from({ length: 8 }, () => [])
   private previewSrc: AudioBufferSourceNode | null = null
   private matrix = new Map<string, GainNode>()
@@ -435,6 +452,7 @@ export class Engine {
     this.wireFx()
     this.applyDeckGains('A')
     this.applyDeckGains('B')
+    this.bindYoutubeTicks()
   }
 
   private buildDeck(ctx: AudioContext, id: DeckId, worklet: boolean): Runtime {
@@ -637,6 +655,24 @@ export class Engine {
       rateYoutubeDeck(id, this.decks[id].tempoRate)
       this.syncYoutubeVolumes()
     })
+    onYoutubePaused((id) => {
+      const deck = this.decks[id]
+      if (!deck.youtube || !deck.playing) return
+      deck.playing = false
+      this.finishPlayClock(id)
+      this.emit()
+    })
+    onYoutubeBlocked((id) => {
+      this.flash(`Deck ${id} was paused by this browser when the other YouTube player started. Desktop browsers usually keep both decks playing. Some phones and tablets allow only one video at a time.`)
+    })
+    onYoutubeSampleTick((padIndex, _time, _playing, ended) => {
+      const pad = this.pads[padIndex]
+      if (!pad || !ended) return
+      pad.playing = false
+      pad.looping = false
+      this.emit()
+    })
+    void prepareYoutubeSampler().catch(() => undefined)
     onYoutubeTick((id, time, duration, playing, ended) => {
       const deck = this.decks[id]
       if (!deck.youtube) return
@@ -666,6 +702,17 @@ export class Engine {
       if (!this.decks[id].youtube) continue
       volumeYoutubeDeck(id, this.youtubeVolume(id))
     }
+    this.syncYoutubeSampleVolume()
+  }
+
+  private syncYoutubeSampleVolume() {
+    if (youtubeSamplePad() < 0) return
+    volumeYoutubeSample(this.youtubeSampleVolume())
+  }
+
+  private youtubeSampleVolume() {
+    const sampler = this.samplerGain?.gain.value ?? 0.8
+    return sampler * this.master * 100
   }
 
   private youtubeVolume(id: DeckId) {
@@ -708,14 +755,24 @@ export class Engine {
       buffer.getChannelData(0).set(spec.left)
       buffer.getChannelData(1).set(spec.right)
       this.padBuffers[index] = buffer
-      this.pads[index] = { name: spec.name, loaded: true, loop: false, custom: false, playing: false, looping: false, bpm: 0, inSec: null, outSec: null }
+      this.padClips[index] = null
+      this.pads[index] = { name: spec.name, loaded: true, loop: false, custom: false, playing: false, looping: false, bpm: 0, inSec: null, outSec: null, videoId: null }
     })
   }
 
   loadPad(index: number, buffer: AudioBuffer, name: string, bpm: number, loop: boolean, custom: boolean, inSec: number | null = null, outSec: number | null = null) {
     this.stopPad(index)
     this.padBuffers[index] = buffer
-    this.pads[index] = { name, loaded: true, loop, custom, playing: false, looping: false, bpm, inSec, outSec }
+    this.padClips[index] = null
+    this.pads[index] = { name, loaded: true, loop, custom, playing: false, looping: false, bpm, inSec, outSec, videoId: null }
+    this.emit()
+  }
+
+  loadYoutubePad(index: number, videoId: string, name: string, bpm: number, loop: boolean, inSec: number, outSec: number) {
+    this.stopPad(index)
+    this.padBuffers[index] = null
+    this.padClips[index] = { videoId, inSec, outSec }
+    this.pads[index] = { name, loaded: true, loop, custom: true, playing: false, looping: false, bpm, inSec, outSec, videoId }
     this.emit()
   }
 
@@ -737,7 +794,8 @@ export class Engine {
   emptyPad(index: number) {
     this.stopPad(index)
     this.padBuffers[index] = null
-    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: true, playing: false, looping: false, bpm: 0, inSec: null, outSec: null }
+    this.padClips[index] = null
+    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: true, playing: false, looping: false, bpm: 0, inSec: null, outSec: null, videoId: null }
     this.emit()
   }
 
@@ -749,7 +807,8 @@ export class Engine {
   restorePad(index: number) {
     this.stopPad(index)
     this.padBuffers[index] = null
-    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: false, playing: false, looping: false, bpm: 0, inSec: null, outSec: null }
+    this.padClips[index] = null
+    this.pads[index] = { name: 'Empty', loaded: false, loop: false, custom: false, playing: false, looping: false, bpm: 0, inSec: null, outSec: null, videoId: null }
     this.loadFactorySamples()
     this.flash(`Pad ${index + 1} restored to its default sample.`)
     this.emit()
@@ -757,8 +816,7 @@ export class Engine {
 
   capturePad(deckId: DeckId, index: number) {
     const deck = this.decks[deckId]
-    const buffer = this.runtime[deckId].buffer
-    if (!this.ctx || !buffer || !deck.loaded) {
+    if (!deck.loaded) {
       this.flash('Load a track before capturing a loop.')
       return null
     }
@@ -767,11 +825,21 @@ export class Engine {
       this.flash('Set IN and OUT on this deck, then tap Capture Loop.')
       return null
     }
-    const slice = sliceAudioBuffer(this.ctx, buffer, region.start, region.end)
     const name = `${deck.title} loop`
+    if (deck.youtube && deck.videoId) {
+      this.loadYoutubePad(index, deck.videoId, name, deck.effectiveBpm, true, region.start, region.end)
+      this.flash(`Saved loop to Pad ${index + 1} (${formatLoopRange(region.start, region.end)})`)
+      return { youtube: true as const, videoId: deck.videoId, buffer: null, name, bpm: deck.effectiveBpm, loop: true, inSec: region.start, outSec: region.end }
+    }
+    const buffer = this.runtime[deckId].buffer
+    if (!this.ctx || !buffer) {
+      this.flash('Load a track before capturing a loop.')
+      return null
+    }
+    const slice = sliceAudioBuffer(this.ctx, buffer, region.start, region.end)
     this.loadPad(index, slice, name, deck.effectiveBpm, true, true, region.start, region.end)
     this.flash(`Saved loop to Pad ${index + 1} (${formatLoopRange(region.start, region.end)})`)
-    return { buffer: slice, name, bpm: deck.effectiveBpm, loop: true, inSec: region.start, outSec: region.end }
+    return { youtube: false as const, videoId: '', buffer: slice, name, bpm: deck.effectiveBpm, loop: true, inSec: region.start, outSec: region.end }
   }
 
   loopRegion(id: DeckId) {
@@ -789,8 +857,35 @@ export class Engine {
   }
 
   triggerPad(index: number, loop = false) {
-    const buffer = this.padBuffers[index]
     const pad = this.pads[index]
+    const clip = this.padClips[index]
+    if (clip && pad?.loaded) {
+      this.bindYoutubeTicks()
+      if (pad.playing) {
+        this.stopPad(index)
+        this.emit()
+        return
+      }
+      this.stopOtherYoutubePads(index)
+      pad.playing = true
+      pad.looping = loop
+      this.emit()
+      void playYoutubeSample({
+        videoId: clip.videoId,
+        inSec: clip.inSec,
+        outSec: clip.outSec,
+        loop,
+        volume: this.youtubeSampleVolume(),
+        padIndex: index,
+      }).catch((error: unknown) => {
+        pad.playing = false
+        pad.looping = false
+        this.flash(error instanceof Error ? error.message : 'YouTube could not play this sampler loop.')
+        this.emit()
+      })
+      return
+    }
+    const buffer = this.padBuffers[index]
     if (!this.ctx || !buffer || !pad?.loaded) return
     if (pad.playing) {
       this.stopPad(index)
@@ -820,7 +915,16 @@ export class Engine {
     this.emit()
   }
 
+  private stopOtherYoutubePads(keep: number) {
+    this.pads.forEach((pad, index) => {
+      if (index === keep || !this.padClips[index] || !pad.playing) return
+      pad.playing = false
+      pad.looping = false
+    })
+  }
+
   private stopPad(index: number) {
+    if (this.padClips[index] && youtubeSamplePad() === index) stopYoutubeSample()
     for (const src of this.padSources[index] || []) {
       try {
         src.stop()

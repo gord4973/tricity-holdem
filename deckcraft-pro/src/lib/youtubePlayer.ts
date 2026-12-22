@@ -10,7 +10,7 @@ type YoutubePlayer = {
   getCurrentTime: () => number
   getDuration: () => number
   getPlayerState: () => number
-  loadVideoById: (videoId: string) => void
+  loadVideoById: (video: string | { videoId: string; startSeconds?: number }) => void
   cueVideoById: (videoId: string) => void
   destroy: () => void
 }
@@ -33,17 +33,79 @@ type DeckPlayer = {
   videoId: string
   ready: boolean
   wantPlay: boolean
+  lastPlayCommandAt: number
+  resumeBurst: number
+  resumeWindow: number
+  lastResumeAt: number
+  sawPlaying: boolean
+}
+
+type SamplePlayer = {
+  player: YoutubePlayer | null
+  host: HTMLElement | null
+  videoId: string
+  ready: boolean
+  wantPlay: boolean
+  inSec: number
+  outSec: number
+  loop: boolean
+  padIndex: number
+  volume: number
+  creating: Promise<void> | null
+  lastPlayCommandAt: number
+}
+
+const DECK_EMBED_HOST: Record<DeckId, string> = {
+  A: 'https://www.youtube.com',
+  B: 'https://www.youtube-nocookie.com',
 }
 
 const decks: Record<DeckId, DeckPlayer> = {
-  A: { player: null, host: null, videoId: '', ready: false, wantPlay: false },
-  B: { player: null, host: null, videoId: '', ready: false, wantPlay: false },
+  A: emptyDeck(),
+  B: emptyDeck(),
+}
+
+const sample: SamplePlayer = {
+  player: null,
+  host: null,
+  videoId: '',
+  ready: false,
+  wantPlay: false,
+  inSec: 0,
+  outSec: 0,
+  loop: false,
+  padIndex: -1,
+  volume: 80,
+  creating: null,
+  lastPlayCommandAt: 0,
 }
 
 let apiPromise: Promise<YoutubeNamespace> | null = null
 let pollTimer = 0
+let sampleTimer = 0
 let listener: ((id: DeckId, time: number, duration: number, playing: boolean, ended: boolean) => void) | null = null
 let readyListener: ((id: DeckId) => void) | null = null
+let pauseListener: ((id: DeckId) => void) | null = null
+let blockedListener: ((id: DeckId) => void) | null = null
+let sampleListener: ((padIndex: number, time: number, playing: boolean, ended: boolean) => void) | null = null
+let keepAliveTimer = 0
+let keepAliveUntil = 0
+let blockedNotified = false
+
+function emptyDeck(): DeckPlayer {
+  return {
+    player: null,
+    host: null,
+    videoId: '',
+    ready: false,
+    wantPlay: false,
+    lastPlayCommandAt: 0,
+    resumeBurst: 0,
+    resumeWindow: 0,
+    lastResumeAt: 0,
+    sawPlaying: false,
+  }
+}
 
 export function onYoutubeTick(next: typeof listener) {
   listener = next
@@ -53,8 +115,28 @@ export function onYoutubeReady(next: typeof readyListener) {
   readyListener = next
 }
 
+export function onYoutubePaused(next: typeof pauseListener) {
+  pauseListener = next
+}
+
+export function onYoutubeBlocked(next: typeof blockedListener) {
+  blockedListener = next
+}
+
+export function onYoutubeSampleTick(next: typeof sampleListener) {
+  sampleListener = next
+}
+
 export function mountYoutubeHost(id: DeckId, host: HTMLElement | null) {
   decks[id].host = host
+}
+
+export function mountYoutubeSamplerHost(host: HTMLElement | null) {
+  sample.host = host
+}
+
+export function youtubeDeckEmbedHost(id: DeckId) {
+  return DECK_EMBED_HOST[id]
 }
 
 export async function cueYoutubeDeck(id: DeckId, videoId: string) {
@@ -63,8 +145,8 @@ export async function cueYoutubeDeck(id: DeckId, videoId: string) {
   if (!slot.host) throw new Error('YouTube player is not ready on this deck yet.')
   slot.videoId = videoId
   slot.ready = false
+  slot.sawPlaying = false
   if (slot.player && typeof slot.player.cueVideoById === 'function') {
-    slot.ready = false
     slot.player.cueVideoById(videoId)
     slot.ready = true
     startPoll()
@@ -77,6 +159,7 @@ export async function cueYoutubeDeck(id: DeckId, videoId: string) {
       videoId,
       width: '100%',
       height: '100%',
+      host: DECK_EMBED_HOST[id],
       playerVars: {
         playsinline: 1,
         controls: 1,
@@ -92,6 +175,9 @@ export async function cueYoutubeDeck(id: DeckId, videoId: string) {
           readyListener?.(id)
           if (slot.wantPlay) player.playVideo()
           resolve()
+        },
+        onStateChange: (event: { data: number }) => {
+          handleDeckState(id, event.data)
         },
         onError: () => {
           reject(new Error('YouTube could not play this video on the deck.'))
@@ -111,8 +197,12 @@ function readyPlayer(id: DeckId) {
 }
 
 export function playYoutubeDeck(id: DeckId) {
-  decks[id].wantPlay = true
+  const slot = decks[id]
+  slot.wantPlay = true
+  slot.lastPlayCommandAt = Date.now()
+  slot.resumeBurst = 0
   readyPlayer(id)?.playVideo()
+  scheduleKeepAlive()
 }
 
 export function pauseYoutubeDeck(id: DeckId) {
@@ -166,6 +256,7 @@ export function stopYoutubeDeck(id: DeckId) {
   slot.videoId = ''
   slot.ready = false
   slot.wantPlay = false
+  slot.sawPlaying = false
   if (!decks.A.videoId && !decks.B.videoId) stopPoll()
 }
 
@@ -187,6 +278,132 @@ export function youtubeDeckDuration(id: DeckId) {
   }
 }
 
+export async function prepareYoutubeSampler() {
+  if (!sample.host) return
+  await ensureSamplePlayer()
+}
+
+export async function playYoutubeSample(options: {
+  videoId: string
+  inSec: number
+  outSec: number
+  loop: boolean
+  volume: number
+  padIndex: number
+}) {
+  sample.videoId = options.videoId
+  sample.inSec = options.inSec
+  sample.outSec = options.outSec
+  sample.loop = options.loop
+  sample.padIndex = options.padIndex
+  sample.volume = options.volume
+  sample.wantPlay = true
+  sample.lastPlayCommandAt = Date.now()
+  scheduleKeepAlive()
+  await ensureSamplePlayer()
+  const player = sample.player
+  if (!player || !sample.ready) throw new Error('YouTube sampler is not ready yet.')
+  player.setVolume(Math.max(0, Math.min(100, Math.round(sample.volume))))
+  if (typeof player.loadVideoById === 'function') {
+    player.loadVideoById({ videoId: options.videoId, startSeconds: options.inSec })
+  }
+  player.seekTo(options.inSec, true)
+  player.playVideo()
+  startSamplePoll()
+}
+
+export function stopYoutubeSample() {
+  sample.wantPlay = false
+  try {
+    sample.player?.pauseVideo()
+  } catch {
+    /* player already gone */
+  }
+  stopSamplePoll()
+}
+
+export function volumeYoutubeSample(volume: number) {
+  sample.volume = volume
+  if (!sample.player || typeof sample.player.setVolume !== 'function') return
+  sample.player.setVolume(Math.max(0, Math.min(100, Math.round(volume))))
+}
+
+export function youtubeSamplePad() {
+  return sample.wantPlay ? sample.padIndex : -1
+}
+
+function handleDeckState(id: DeckId, state: number) {
+  const slot = decks[id]
+  if (state === 1) {
+    slot.sawPlaying = true
+    slot.resumeBurst = 0
+    return
+  }
+  if (state !== 2 || !slot.wantPlay) return
+  if (Date.now() < keepAliveUntil) return
+  if (!slot.sawPlaying) return
+  slot.wantPlay = false
+  pauseListener?.(id)
+}
+
+function scheduleKeepAlive() {
+  keepAliveUntil = Date.now() + 1800
+  blockedNotified = false
+  if (keepAliveTimer) return
+  keepAliveTimer = window.setInterval(() => {
+    reviveWantedPlayers()
+    if (Date.now() < keepAliveUntil) return
+    window.clearInterval(keepAliveTimer)
+    keepAliveTimer = 0
+    reportBlockedPlayers()
+  }, 160)
+}
+
+function reviveWantedPlayers() {
+  for (const id of ['A', 'B'] as DeckId[]) {
+    const slot = decks[id]
+    const player = readyPlayer(id)
+    if (!slot.wantPlay || !player) continue
+    try {
+      const state = player.getPlayerState()
+      if (state === 1 || state === 3 || state === 0) continue
+      slot.resumeBurst += 1
+      player.playVideo()
+    } catch {
+      /* player is between loads */
+    }
+  }
+  if (!sample.wantPlay || !sample.player || !sample.ready) return
+  try {
+    const state = sample.player.getPlayerState()
+    if (state === 1 || state === 3) return
+    sample.player.playVideo()
+    if (sample.player.getCurrentTime() + 0.05 < sample.inSec || sample.player.getCurrentTime() >= sample.outSec - 0.02) {
+      sample.player.seekTo(sample.inSec, true)
+    }
+  } catch {
+    /* sampler is between loads */
+  }
+}
+
+function reportBlockedPlayers() {
+  if (blockedNotified) return
+  for (const id of ['A', 'B'] as DeckId[]) {
+    const slot = decks[id]
+    const player = readyPlayer(id)
+    if (!slot.wantPlay || !player || !slot.sawPlaying) continue
+    try {
+      if (player.getPlayerState() === 1) continue
+    } catch {
+      continue
+    }
+    slot.wantPlay = false
+    pauseListener?.(id)
+    blockedListener?.(id)
+    blockedNotified = true
+  }
+}
+
 function startPoll() {
   if (pollTimer) return
   pollTimer = window.setInterval(() => {
@@ -196,6 +413,7 @@ function startPoll() {
       if (!player || !slot.videoId) continue
       try {
         const state = player.getPlayerState()
+        if (state === 2) handleDeckState(id, 2)
         const playing = state === 1
         const ended = state === 0
         listener?.(id, player.getCurrentTime() || 0, player.getDuration() || 0, playing, ended)
@@ -210,6 +428,85 @@ function stopPoll() {
   if (!pollTimer) return
   window.clearInterval(pollTimer)
   pollTimer = 0
+}
+
+async function ensureSamplePlayer() {
+  if (sample.player && sample.ready) return
+  if (sample.creating) {
+    await sample.creating
+    return
+  }
+  if (!sample.host) throw new Error('YouTube sampler is not mounted yet.')
+  sample.creating = (async () => {
+    const YT = await loadApi()
+    if (sample.player && sample.ready) return
+    await new Promise<void>((resolve, reject) => {
+      const player = new YT.Player(sample.host as HTMLElement, {
+        width: 160,
+        height: 90,
+        host: 'https://youtube.com',
+        playerVars: {
+          playsinline: 1,
+          controls: 0,
+          rel: 0,
+          modestbranding: 1,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: () => {
+            sample.player = player
+            sample.ready = true
+            resolve()
+          },
+          onError: () => {
+            reject(new Error('YouTube could not play this sampler loop.'))
+          },
+        },
+      })
+      sample.player = player
+    })
+  })()
+  try {
+    await sample.creating
+  } finally {
+    sample.creating = null
+  }
+}
+
+function startSamplePoll() {
+  if (sampleTimer) return
+  sampleTimer = window.setInterval(() => {
+    const player = sample.player
+    if (!player || !sample.wantPlay || typeof player.getCurrentTime !== 'function') return
+    try {
+      const time = player.getCurrentTime() || 0
+      const state = player.getPlayerState()
+      if (time + 0.02 < sample.inSec && state === 1) player.seekTo(sample.inSec, true)
+      if (time >= sample.outSec - 0.05) {
+        if (sample.loop) {
+          player.seekTo(sample.inSec, true)
+          if (state !== 1) player.playVideo()
+          sampleListener?.(sample.padIndex, sample.inSec, true, false)
+          return
+        }
+        sample.wantPlay = false
+        player.pauseVideo()
+        const padIndex = sample.padIndex
+        stopSamplePoll()
+        sampleListener?.(padIndex, sample.outSec, false, true)
+        return
+      }
+      sampleListener?.(sample.padIndex, time, state === 1, false)
+    } catch {
+      /* player is between loads */
+    }
+  }, 80)
+}
+
+function stopSamplePoll() {
+  if (!sampleTimer) return
+  window.clearInterval(sampleTimer)
+  sampleTimer = 0
 }
 
 function loadApi() {
