@@ -1,4 +1,5 @@
 import type { DeckId } from '../audio/types'
+import { readDualYoutubePlay } from './dualYoutube'
 
 type YoutubePlayer = {
   playVideo: () => void
@@ -91,6 +92,12 @@ let sampleListener: ((padIndex: number, time: number, playing: boolean, ended: b
 let keepAliveTimer = 0
 let keepAliveUntil = 0
 let blockedNotified = false
+let dualPlay = readDualYoutubePlay()
+
+export function setYoutubeDualPlay(on: boolean) {
+  dualPlay = on
+  if (!on) stopKeepAlive()
+}
 
 function emptyDeck(): DeckPlayer {
   return {
@@ -202,7 +209,7 @@ export function playYoutubeDeck(id: DeckId) {
   slot.lastPlayCommandAt = Date.now()
   slot.resumeBurst = 0
   readyPlayer(id)?.playVideo()
-  scheduleKeepAlive()
+  if (dualPlay) scheduleKeepAlive()
 }
 
 export function pauseYoutubeDeck(id: DeckId) {
@@ -299,7 +306,7 @@ export async function playYoutubeSample(options: {
   sample.volume = options.volume
   sample.wantPlay = true
   sample.lastPlayCommandAt = Date.now()
-  scheduleKeepAlive()
+  if (dualPlay) scheduleKeepAlive()
   await ensureSamplePlayer()
   const player = sample.player
   if (!player || !sample.ready) throw new Error('YouTube sampler is not ready yet.')
@@ -340,13 +347,21 @@ function handleDeckState(id: DeckId, state: number) {
     return
   }
   if (state !== 2 || !slot.wantPlay) return
-  if (Date.now() < keepAliveUntil) return
+  if (dualPlay && Date.now() < keepAliveUntil) return
   if (!slot.sawPlaying) return
   slot.wantPlay = false
   pauseListener?.(id)
 }
 
+function stopKeepAlive() {
+  keepAliveUntil = 0
+  if (!keepAliveTimer) return
+  window.clearInterval(keepAliveTimer)
+  keepAliveTimer = 0
+}
+
 function scheduleKeepAlive() {
+  if (!dualPlay) return
   keepAliveUntil = Date.now() + 1800
   blockedNotified = false
   if (keepAliveTimer) return

@@ -646,6 +646,18 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     proTips: 'Stream Mode is fine for learning blends. The platter moves the YouTube timeline. Link the files you plan to EQ.',
     rookieMistake: 'The YouTube box and the platter share one timeline. If you scrub the platter, the video follows that new position.',
   },
+  'dual-youtube': {
+    whatItDoes: 'Dual YT is the Dual YouTube Play switch. On lets Deck A and Deck B play two YouTube songs at the same time. Off pauses the other YouTube deck as soon as you start a YouTube song, which keeps playback steady on an iPad or phone. A YouTube deck can still play beside a local file or a Google Drive song when Dual YT is off. The choice is saved on this device. The first visit turns Dual YT on for a desktop browser and off for an iPad, iPhone, or phone.',
+    howToUse: [
+      'Find Dual YT in the top bar. It reads Dual YT On or Dual YT Off.',
+      'Tap it to change the mode. The choice stays on this device the next time you open DeckCraft.',
+      'Turn it on when you want both YouTube decks playing together.',
+      'Turn it off when starting the second YouTube song makes the first one stutter or stop.',
+      'Load a local song or a Google Drive song on the other deck if you want both decks playing while Dual YT is off.',
+    ],
+    proTips: 'On a desktop, Dual YT On is the normal mix. On an iPad Pro, leave Dual YT Off unless you have checked that both videos stay smooth.',
+    rookieMistake: 'Dual YT Off only pauses the other deck when that deck is also a YouTube Stream. It does not pause a local or Google Drive song.',
+  },
   playlists: {
     whatItDoes: 'Saved Playlists keep songs from YouTube, OneDrive, Google Drive, local files, and demos in an order you choose.',
     howToUse: [
