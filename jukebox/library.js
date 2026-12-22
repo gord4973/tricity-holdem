@@ -119,15 +119,6 @@ class Library {
         }
         albumIdsByArtist.get(artist).add(t.albumId);
       }
-      for (const a of this.albums) {
-        const artist = a.artist || 'Unknown Artist';
-        if (q && !matchQuery({ title: artist, artist, album: a.title, genre: a.genre, year: a.year }, q)) continue;
-        if (!map.has(artist)) {
-          map.set(artist, { id: 'art-' + artist, type: 'artist', title: artist, artist, cover: a.cover, albums: 0, year: a.year, genre: a.genre });
-          albumIdsByArtist.set(artist, new Set());
-        }
-        albumIdsByArtist.get(artist).add(a.id);
-      }
       for (const [artist, item] of map) item.albums = albumIdsByArtist.get(artist).size;
       items = [...map.values()];
     } else if (view === 'songs') {
