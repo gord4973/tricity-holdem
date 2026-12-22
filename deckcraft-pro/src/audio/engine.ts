@@ -29,11 +29,16 @@ import {
   onYoutubeReady,
   pauseYoutubeDeck,
   playYoutubeDeck,
+  nearestYoutubeRate,
   rateYoutubeDeck,
   seekYoutubeDeck,
   stopYoutubeDeck,
   volumeYoutubeDeck,
+  youtubeDeckTime,
 } from '../lib/youtubePlayer'
+
+const YOUTUBE_SCRUB_SEEK_MS = 90
+const YOUTUBE_SECONDS_PER_TURN = 2.4
 
 export type DeckState = {
   loaded: boolean
@@ -297,6 +302,8 @@ export class Engine {
   private timeData = new Float32Array(512)
   private smooth = { a: 0, b: 0, l: 0, r: 0 }
   private scratching: Record<DeckId, boolean> = { A: false, B: false }
+  private youtubeHold: Record<DeckId, { resume: boolean; target: number; lastSeek: number; timer: number } | null> = { A: null, B: null }
+  private youtubeNudge: Record<DeckId, { amount: number; timer: number; last: number; owed: number } | null> = { A: null, B: null }
   private taps: Record<DeckId, number[]> = { A: [], B: [] }
   private heldCue: Record<DeckId, number | null> = { A: null, B: null }
   private loadArmed: Record<DeckId, number> = { A: 0, B: 0 }
@@ -634,6 +641,7 @@ export class Engine {
       const deck = this.decks[id]
       if (!deck.youtube) return
       if (duration) this.noteYoutubeDuration(id, duration)
+      if (this.youtubeHold[id] || this.youtubeNudge[id]) return
       if (deck.loopOn && deck.loopEnd > deck.loopStart && time >= deck.loopEnd - 0.05) {
         seekYoutubeDeck(id, deck.loopStart)
         deck.playhead = deck.loopStart
@@ -863,6 +871,7 @@ export class Engine {
     deck.playhead = 0
     deck.sliphead = 0
     this.finishPlayClock(id)
+    this.clearYoutubeGesture(id)
     this.setPitch(id, 0)
     this.bindYoutubeTicks()
     this.syncYoutubeVolumes()
@@ -879,6 +888,7 @@ export class Engine {
   loadToDeck(id: DeckId, buffer: AudioBuffer, info: LoadInfo) {
     const deck = this.decks[id]
     if (deck.youtube) {
+      this.clearYoutubeGesture(id)
       stopYoutubeDeck(id)
       deck.youtube = false
       deck.videoId = ''
@@ -994,9 +1004,13 @@ export class Engine {
     this.post(id, { type: 'tempo', value: deck.tempoRate })
     this.post(id, { type: 'playing', value: true })
     if (deck.youtube) {
-      playYoutubeDeck(id)
-      rateYoutubeDeck(id, deck.tempoRate)
-      this.syncYoutubeVolumes()
+      const hold = this.youtubeHold[id]
+      if (hold) hold.resume = true
+      else {
+        playYoutubeDeck(id)
+        rateYoutubeDeck(id, deck.tempoRate)
+        this.syncYoutubeVolumes()
+      }
     }
     if (!this.masterLocked && !this.decks[this.masterDeck].playing) this.masterDeck = id
     this.startPlayClock(id)
@@ -1011,7 +1025,11 @@ export class Engine {
     this.finishPlayClock(id)
     this.post(id, { type: 'playing', value: false })
     this.post(id, { type: 'brake', value: false })
-    if (deck.youtube) pauseYoutubeDeck(id)
+    if (deck.youtube) {
+      const hold = this.youtubeHold[id]
+      if (hold) hold.resume = false
+      pauseYoutubeDeck(id)
+    }
     this.emit()
   }
 
@@ -1054,13 +1072,17 @@ export class Engine {
     deck.playhead = sec
     deck.sliphead = sec
     this.post(id, { type: 'seek', sample: Math.floor(sec * this.sampleRate) })
-    if (deck.youtube) seekYoutubeDeck(id, sec)
+    if (deck.youtube) {
+      const hold = this.youtubeHold[id]
+      if (hold) hold.target = sec
+      seekYoutubeDeck(id, sec, true)
+    }
   }
 
-  scratch(id: DeckId, rate: number) {
+  scratch(id: DeckId, rate: number, seconds?: number) {
     if (!this.decks[id].loaded) return
     if (this.decks[id].youtube) {
-      this.flash('Scratch needs a linked MP3. YouTube Stream can play, cue, loop, and change speed.')
+      this.scrubYoutube(id, seconds ?? 0)
       return
     }
     this.scratching[id] = true
@@ -1068,17 +1090,155 @@ export class Engine {
   }
 
   endScratch(id: DeckId) {
+    if (this.decks[id].youtube) {
+      this.releaseYoutubeScrub(id)
+      return
+    }
     this.scratching[id] = false
     this.post(id, { type: 'scratch', active: false, rate: 0 })
     if (this.decks[id].slip) this.post(id, { type: 'returnSlip' })
   }
 
   bend(id: DeckId, amount: number) {
-    this.post(id, { type: 'bend', value: clamp(amount, -0.16, 0.16) })
+    const next = clamp(amount, -0.16, 0.16)
+    if (this.decks[id].youtube) {
+      this.nudgeYoutube(id, next)
+      return
+    }
+    this.post(id, { type: 'bend', value: next })
   }
 
   endBend(id: DeckId) {
+    if (this.decks[id].youtube) {
+      this.endYoutubeNudge(id)
+      return
+    }
     this.post(id, { type: 'bend', value: 0 })
+  }
+
+  youtubeTurnSeconds(turns: number) {
+    return turns * YOUTUBE_SECONDS_PER_TURN
+  }
+
+  private scrubYoutube(id: DeckId, seconds: number) {
+    const deck = this.decks[id]
+    if (!deck.youtube) return
+    this.endYoutubeNudge(id, false)
+    let hold = this.youtubeHold[id]
+    if (!hold) {
+      hold = { resume: deck.playing, target: deck.playhead, lastSeek: 0, timer: 0 }
+      this.youtubeHold[id] = hold
+      pauseYoutubeDeck(id)
+    }
+    const limit = deck.duration > 0 ? Math.max(0, deck.duration - 0.01) : Number.POSITIVE_INFINITY
+    hold.target = clamp(hold.target + seconds, 0, limit)
+    deck.playhead = hold.target
+    deck.sliphead = hold.target
+    this.queueYoutubeSeek(id, false)
+    this.emit()
+  }
+
+  private releaseYoutubeScrub(id: DeckId) {
+    const hold = this.youtubeHold[id]
+    const deck = this.decks[id]
+    if (!hold || !deck.youtube) return
+    window.clearTimeout(hold.timer)
+    this.youtubeHold[id] = null
+    const limit = deck.duration > 0 ? Math.max(0, deck.duration - 0.01) : hold.target
+    const target = clamp(hold.target, 0, limit)
+    deck.playhead = target
+    deck.sliphead = target
+    seekYoutubeDeck(id, target, true)
+    if (hold.resume) {
+      deck.playing = true
+      playYoutubeDeck(id)
+      rateYoutubeDeck(id, deck.tempoRate)
+      this.syncYoutubeVolumes()
+    } else {
+      deck.playing = false
+      pauseYoutubeDeck(id)
+    }
+    this.emit()
+  }
+
+  private queueYoutubeSeek(id: DeckId, exact: boolean) {
+    const hold = this.youtubeHold[id]
+    if (!hold) return
+    const send = () => {
+      const current = this.youtubeHold[id]
+      if (!current) return
+      current.timer = 0
+      current.lastSeek = performance.now()
+      seekYoutubeDeck(id, current.target, exact)
+    }
+    if (exact) {
+      window.clearTimeout(hold.timer)
+      send()
+      return
+    }
+    const wait = YOUTUBE_SCRUB_SEEK_MS - (performance.now() - hold.lastSeek)
+    if (wait <= 0) {
+      window.clearTimeout(hold.timer)
+      send()
+      return
+    }
+    if (hold.timer) return
+    hold.timer = window.setTimeout(send, wait)
+  }
+
+  private nudgeYoutube(id: DeckId, amount: number) {
+    const deck = this.decks[id]
+    if (!deck.youtube || this.youtubeHold[id]) return
+    if (!deck.playing) return
+    let nudge = this.youtubeNudge[id]
+    if (!nudge) {
+      nudge = { amount, timer: 0, last: performance.now(), owed: 0 }
+      this.youtubeNudge[id] = nudge
+      nudge.timer = window.setInterval(() => this.tickYoutubeNudge(id), 80)
+    }
+    nudge.amount = amount
+    const desired = deck.tempoRate * (1 + amount)
+    rateYoutubeDeck(id, nearestYoutubeRate(id, desired))
+  }
+
+  private tickYoutubeNudge(id: DeckId) {
+    const deck = this.decks[id]
+    const nudge = this.youtubeNudge[id]
+    if (!nudge || !deck.youtube || !deck.playing) return
+    const now = performance.now()
+    const dt = Math.min(0.2, Math.max(0, (now - nudge.last) / 1000))
+    nudge.last = now
+    const desired = deck.tempoRate * (1 + nudge.amount)
+    const actual = nearestYoutubeRate(id, desired)
+    nudge.owed += (desired - actual) * dt
+    const live = youtubeDeckTime(id) || deck.playhead
+    const limit = deck.duration > 0 ? Math.max(0, deck.duration - 0.01) : live + nudge.owed
+    const target = clamp(live + nudge.owed, 0, limit)
+    deck.playhead = target
+    deck.sliphead = target
+    if (Math.abs(nudge.owed) >= 0.03) {
+      seekYoutubeDeck(id, target, false)
+      nudge.owed = 0
+    }
+  }
+
+  private endYoutubeNudge(id: DeckId, restore = true) {
+    const nudge = this.youtubeNudge[id]
+    if (!nudge) return
+    window.clearInterval(nudge.timer)
+    this.youtubeNudge[id] = null
+    if (!restore || !this.decks[id].youtube) return
+    rateYoutubeDeck(id, this.decks[id].tempoRate)
+    seekYoutubeDeck(id, this.decks[id].playhead, true)
+  }
+
+  private clearYoutubeGesture(id: DeckId) {
+    const hold = this.youtubeHold[id]
+    if (hold) window.clearTimeout(hold.timer)
+    this.youtubeHold[id] = null
+    const nudge = this.youtubeNudge[id]
+    if (nudge) window.clearInterval(nudge.timer)
+    this.youtubeNudge[id] = null
   }
 
   setPitch(id: DeckId, percent: number) {
@@ -1088,7 +1248,7 @@ export class Engine {
     deck.effectiveBpm = deck.originalBpm * deck.tempoRate
     deck.synced = false
     this.post(id, { type: 'tempo', value: deck.tempoRate })
-    if (deck.youtube) rateYoutubeDeck(id, deck.tempoRate)
+    if (deck.youtube && !this.youtubeNudge[id]) rateYoutubeDeck(id, deck.tempoRate)
     this.updateFxBpm()
     if (!this.automixing) this.emit()
   }

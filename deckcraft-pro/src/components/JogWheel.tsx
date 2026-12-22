@@ -138,6 +138,7 @@ export function JogWheel({ id, onOpenLibrary }: { id: DeckId; onOpenLibrary?: (d
   function pointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
     const active = gesture.current
     if (!active || active.pointer !== event.pointerId) return
+    event.preventDefault()
     const point = local(event)
     let delta = point.angle - active.angle
     if (delta > Math.PI) delta -= Math.PI * 2
@@ -150,8 +151,9 @@ export function JogWheel({ id, onOpenLibrary }: { id: DeckId; onOpenLibrary?: (d
       active.bend = Math.max(-0.12, Math.min(0.12, active.bend + delta / 1.5))
       engine.bend(id, active.bend)
     } else {
-      const rate = (delta / dt / (Math.PI * 2)) * 2.4
-      engine.scratch(id, Math.max(-14, Math.min(14, rate)))
+      const turns = delta / (Math.PI * 2)
+      const rate = (turns / dt) * 2.4
+      engine.scratch(id, Math.max(-14, Math.min(14, rate)), engine.youtubeTurnSeconds(turns))
     }
   }
 

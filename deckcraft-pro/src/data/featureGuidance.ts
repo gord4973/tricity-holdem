@@ -125,12 +125,12 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'A wide pitch move also changes the musical key unless Key is on. Stay near the center, and tap the readout to return to 0% instead of hunting for the middle by eye.',
   },
   platter: {
-    whatItDoes: 'The platter is the virtual record. The middle scratches. The outer rim nudges: it briefly speeds or slows the deck so a late beat can catch up, then the tempo returns when you let go. If the deck is empty, a tap on the center opens the library.',
+    whatItDoes: 'The platter is the virtual record. The middle scratches a local song, or scrubs a YouTube Stream. The outer rim nudges: it briefly speeds or slows the deck so a late beat can catch up, then the tempo returns when you let go. If the deck is empty, a tap on the center opens the library.',
     howToUse: [
       'If the deck is empty, tap the platter center to open the library and load a song.',
       'Touch the outer rim and drag a little. Release, and the tempo comes back.',
       'Use that rim nudge when the phase meter shows one deck a few milliseconds late.',
-      'Scratch from the middle only when you mean to. Scratching a YouTube Stream needs a linked local file.',
+      'Scratch from the middle only when you mean to. On a YouTube Stream, holding the middle pauses the video and dragging moves the YouTube timeline.',
     ],
     proTips: 'The rim nudge is the everyday beatmatch move. Scratching is a performance, and it waits until the blend itself feels calm.',
     rookieMistake: 'Dragging the middle of a playing platter scratches the song the room hears. Use the rim when you only meant to line the beats up.',
@@ -633,17 +633,18 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
       'Tap Link Local File to attach an MP3, WAV, or M4A.',
     ],
     proTips: 'Use Crowd Pleasers or a BPM chip to find a next song quickly, then Match Deck A if you want a closer tempo and key.',
-    rookieMistake: 'Loading a YouTube song without a linked file starts Stream Mode. Scratch, EQ, stems, and most FX wait until you link a local file.',
+    rookieMistake: 'Loading a YouTube song without a linked file starts Stream Mode. The platter can scrub that video. EQ, stems, and most FX wait until you link a local file.',
   },
   'youtube-stream': {
-    whatItDoes: 'YouTube Stream Mode plays a catalog song through the official YouTube player when no local file is linked. Stream Mode supports play, cue, loop, speed, the channel fader, and the crossfader. Scratching, EQ, stems, Beat FX, and reverse need a linked local MP3, WAV, or M4A. DeckCraft does not download YouTube audio.',
+    whatItDoes: 'YouTube Stream Mode plays a catalog song through the official YouTube player when no local file is linked. Stream Mode supports play, cue, loop, speed, platter scrub, rim nudge, the channel fader, and the crossfader. EQ, stems, Beat FX, and reverse need a linked local MP3, WAV, or M4A. DeckCraft does not download YouTube audio.',
     howToUse: [
       'Load a YouTube song that has no linked file. If the video is not saved yet, paste a YouTube URL or video id on the deck.',
       'Use Play, Cue, In, Out, Exit, Reloop, pitch, the channel fader, and the crossfader.',
-      'When you want the full deck, tap Link Local File on that song and choose your own audio file.',
+      'Hold the platter middle to pause the video, then drag to move the YouTube timeline. Release to keep playing if it was playing.',
+      'When you want EQ, stems, and FX, tap Link Local File on that song and choose your own audio file.',
     ],
-    proTips: 'Stream Mode is fine for learning blends and for songs you only need to play and crossfade. Link the files you plan to scratch or EQ.',
-    rookieMistake: 'Trying to scratch a YouTube Stream does nothing useful until a local file is linked. Link the MP3 first, then load the song again.',
+    proTips: 'Stream Mode is fine for learning blends. The platter moves the YouTube timeline. Link the files you plan to EQ.',
+    rookieMistake: 'The YouTube box and the platter share one timeline. If you scrub the platter, the video follows that new position.',
   },
   playlists: {
     whatItDoes: 'Saved Playlists keep songs from YouTube, OneDrive, Google Drive, local files, and demos in an order you choose.',
