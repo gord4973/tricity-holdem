@@ -85,7 +85,8 @@ export function LibraryDrawer({
       ? engine.decks.A
       : engine.decks.B
 
-  const crateName = (id: string) => catalog.crates.find((item) => item.id === id)?.name || ({ demo: 'Demo crate', local: 'On this iPad', cloud: 'Cloud links', onedrive: 'OneDrive Music', gdrive: 'Music for DJ' } as Record<string, string>)[id] || id
+  const crateName = (id: string) => catalog.crates.find((item) => item.id === id)?.name || ({ demo: 'Demo crate', local: 'On this iPad', cloud: 'Cloud links', onedrive: 'OneDrive Music', gdrive: 'Google Drive' } as Record<string, string>)[id] || id
+  const [shown, setShown] = useState(250)
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -94,7 +95,7 @@ export function LibraryDrawer({
       if (sourceFilter === 'demos' && track.source !== 'builtin') return false
       if (sourceFilter === 'onedrive' && track.source !== 'onedrive' && track.source !== 'onedrive-cloud') return false
       if (sourceFilter === 'gdrive' && track.source !== 'gdrive' && track.source !== 'google-drive') return false
-      if (q && !`${track.title} ${track.artist} ${track.album} ${track.key}`.toLowerCase().includes(q)) return false
+      if (q && !`${track.title} ${track.artist} ${track.album} ${track.key} ${track.relPath || ''}`.toLowerCase().includes(q)) return false
       if (bpmOnly && reference.loaded && !bpmCompatible(track.bpm, reference.effectiveBpm || reference.originalBpm)) return false
       if (matchDeck) {
         const deck = engine.decks[matchDeck]
@@ -109,6 +110,10 @@ export function LibraryDrawer({
     list = [...list].sort((a, b) => compare(a, b, sortKey) * (sortDir === 'asc' ? 1 : -1))
     return list
   }, [query, sortKey, sortDir, crate, bpmOnly, sourceFilter, matchDeck, reference.loaded, reference.effectiveBpm, reference.originalBpm, catalog.tracks, catalog.revision])
+
+  useEffect(() => {
+    setShown(250)
+  }, [query, crate, sourceFilter, matchDeck, bpmOnly])
 
   function header(key: SortKey, label: string) {
     return (
@@ -184,7 +189,7 @@ export function LibraryDrawer({
         <div className="lib-tabs" role="tablist" aria-label="Library sections">
           <button type="button" role="tab" aria-selected={tab === 'library'} className={tab === 'library' ? 'on' : ''} data-testid="library-tab" onClick={() => setTab('library')}>Library</button>
           <button type="button" role="tab" aria-selected={tab === 'onedrive'} className={tab === 'onedrive' ? 'on' : ''} data-testid="onedrive-tab" data-help="onedrive" onClick={() => setTab('onedrive')}>OneDrive Music</button>
-          <button type="button" role="tab" aria-selected={tab === 'gdrive'} className={tab === 'gdrive' ? 'on' : ''} data-testid="gdrive-tab" data-help="gdrive" onClick={() => setTab('gdrive')}>Google Drive — Music for DJ</button>
+          <button type="button" role="tab" aria-selected={tab === 'gdrive'} className={tab === 'gdrive' ? 'on' : ''} data-testid="gdrive-tab" data-help="gdrive" onClick={() => setTab('gdrive')}>Google Drive</button>
           <button type="button" role="tab" aria-selected={tab === 'youtube'} className={tab === 'youtube' ? 'on' : ''} data-testid="youtube-tab" data-help="youtube-songs" onClick={() => setTab('youtube')}>YouTube Songs{youtubeCount ? ` (${youtubeCount.toLocaleString()})` : ''}</button>
           <button type="button" role="tab" aria-selected={tab === 'playlists'} className={tab === 'playlists' ? 'on' : ''} data-testid="playlists-tab" data-help="playlists" onClick={() => setTab('playlists')}>Playlists</button>
           <button type="button" role="tab" aria-selected={tab === 'tags'} className={tab === 'tags' ? 'on' : ''} data-testid="tags-tab" data-help="tag-list" onClick={() => setTab('tags')}>Up Next</button>
@@ -213,6 +218,7 @@ export function LibraryDrawer({
             {note ? <p className="note">{note}</p> : null}
             <GoogleDrivePanel
               onNote={setNote}
+              onLoad={onLoad}
               onShowCrate={() => {
                 setSourceFilter('gdrive')
                 setTab('library')
@@ -243,7 +249,7 @@ export function LibraryDrawer({
         ) : (
         <>
         <div className="lib-tools">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, artist, album, key" aria-label="Search library" data-help="library-search" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, artist, album, folder, key" aria-label="Search library" data-help="library-search" />
           <label className="check">
             <input type="checkbox" checked={bpmOnly} onChange={(event) => setBpmOnly(event.target.checked)} />
             ±6% BPM
@@ -286,7 +292,7 @@ export function LibraryDrawer({
               </tr>
             </thead>
             <tbody>
-              {rows.map((track) => {
+              {rows.slice(0, shown).map((track) => {
                 const relation = reference.loaded ? harmonicRelation(track.key, reference.key) : 'unknown'
                 const tone = harmonicTone(relation)
                 const href = safeHref(track.url)
@@ -337,6 +343,11 @@ export function LibraryDrawer({
             </tbody>
           </table>
           {!rows.length ? <p className="empty">No tracks match. Power on to craft the demo crate, or import audio.</p> : null}
+          {rows.length > shown ? (
+            <button type="button" data-testid="library-show-more" onClick={() => setShown((count) => count + 250)}>
+              Show more ({rows.length - shown} left)
+            </button>
+          ) : null}
         </div>
         {cloudOpen ? <CloudForm onClose={() => setCloudOpen(false)} onNote={setNote} /> : null}
         {listOpen ? <ListForm onClose={() => setListOpen(false)} onNote={setNote} /> : null}
