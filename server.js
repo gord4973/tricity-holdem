@@ -12,7 +12,7 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.use(express.json({ limit: '1mb' }));
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
 const CLUB_MODE = process.env.APP_MODE === 'club';
@@ -38,6 +38,8 @@ app.use('/host/dj', express.static(DJ_DIR, { index: false, fallthrough: true, se
 } }));
 app.use('/host-dj', (q, r) => r.status(404).end());
 app.get(['/stage', '/stage/'], html('club/stage.html'));
+app.get(['/jukebox', '/jukebox/', '/host/jukebox', '/host/jukebox/'], html('jukebox/index.html'));
+app.get(['/jukebox/remote', '/jukebox/remote/', '/jukebox/r'], html('jukebox/remote.html'));
 app.get('/manifest-club.json', sendManifestSafe('manifest-club.json'));
 app.get('/manifest-club-host.json', sendManifestSafe('manifest-club-host.json'));
 app.get('/j/:pin', (q, r) => { const qs = q.originalUrl.includes('?') ? q.originalUrl.slice(q.originalUrl.indexOf('?')) : ''; r.redirect(302, '/play/j/' + encodeURIComponent(q.params.pin) + qs); });
@@ -119,7 +121,7 @@ app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeader
 const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /gorilla (memory only, last 100)
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });
 app.get('/gorilla/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: gorillaLogN, entries: gorillaLog }); });
-app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), craps: CRAPS.health(), roulette: ROULETTE.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) } }));
+app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), craps: CRAPS.health(), roulette: ROULETTE.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) }, jukebox: JUKEBOX.health() }));
 app.post('/api/login', (q, r) => r.json({ ok: pwOk(q.body && q.body.pw) }));
 app.get('/api/qr', async (q, r) => r.type('svg').send(await QR.toString(String(q.query.u || ''), { type: 'svg', margin: 1 })));
 
@@ -420,4 +422,5 @@ const CRAPS = require('./craps/server')({ io, pwOk });
 const ROULETTE = require('./roulette/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || TEAMQUIZ.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
 const TEAMQUIZ = require('./quiz/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || ROULETTE.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
 const CLUB = require('./club/server')({ app, io, pwOk });
+const JUKEBOX = require('./jukebox/server')({ app, io, pwOk });
 srv.listen(process.env.PORT || 3460, () => console.log('holdem on', process.env.PORT || 3460, CLUB_MODE ? '(club mode)' : ''));

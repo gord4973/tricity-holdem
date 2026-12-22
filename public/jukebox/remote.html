@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#c44a00">
+  <meta name="jukebox-v" content="__V__">
+  <title>Jukebox Remote · TriCity Club</title>
+  <link rel=stylesheet href=/jukebox/jukebox.css>
+</head>
+<body class="skin-classic remote" data-role="remote">
+  <header class="remoteTop">
+    <a href="/club">Club</a>
+    <b>Jukebox Remote</b>
+    <span id="modePill">DEMO</span>
+  </header>
+  <section class="nowCard" id="nowCard">Waiting for the jukebox…</section>
+  <input id="searchInput" type="search" placeholder="Search artist, album, song" autocomplete="off">
+  <div id="searchHits"></div>
+  <div class="remoteTabs">
+    <button type="button" data-view="albums" class="on">Albums</button>
+    <button type="button" data-view="artists">Artists</button>
+    <button type="button" data-view="songs">Songs</button>
+    <button type="button" data-view="playlist">Queue</button>
+  </div>
+  <div id="remoteGrid" class="remoteGrid"></div>
+  <div id="albumSheet" class="sheet hidden">
+    <div class="sheetCard">
+      <button type="button" class="closeX" data-close="albumSheet">✕</button>
+      <h2 id="albumTitle"></h2>
+      <p id="albumMeta"></p>
+      <div id="albumTracks"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast"></div>
+  <script src=/socket.io/socket.io.js></script>
+  <script src=/jukebox/remote.js></script>
+</body>
+</html>
