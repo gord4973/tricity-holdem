@@ -173,7 +173,10 @@ $('queueConfirm').addEventListener('click', e => { if (e.target === $('queueConf
     const now = Date.now();
     if (lastQid === qid && now - lastTap < 380) {
       lastTap = 0; lastQid = '';
-      sock.emit('playQueue', { qid }, r => toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song'));
+      sock.emit('playQueue', { qid }, r => {
+        if (r && r.ok && r.state) { ui.state = r.state; renderNow(); if (ui.view === 'playlist') renderQueueList(); }
+        toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song');
+      });
     } else {
       lastTap = now; lastQid = qid;
     }
