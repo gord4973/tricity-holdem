@@ -632,9 +632,30 @@ let queueConfirmQid = '';
 function queuedItem(qid) {
   return ((ui.state && ui.state.queue) || []).find(q => q.qid === qid) || null;
 }
+let pendingCutQid = '';
+function requestCut(qid) {
+  pendingCutQid = qid || '';
+}
 function playQueuedNow(qid) {
   if (!qid) return;
-  sock.emit('playQueue', { qid }, r => toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song'));
+  const item = queuedItem(qid);
+  if (ROLE === 'player' && item && window.JukeboxPlayer) {
+    player.prime(item);
+    requestCut(qid);
+  }
+  sock.emit('playQueue', { qid }, r => {
+    if (r && r.ok && r.state) applyState(r.state);
+    toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song');
+  });
+}
+function skipQueued() {
+  const queued = ui.state && ui.state.queue && ui.state.queue[0];
+  if (!queued) return;
+  if (ROLE === 'player' && window.JukeboxPlayer) {
+    player.prime(queued);
+    requestCut(queued.qid);
+  }
+  control('skip');
 }
 function openQueueDelete(qid) {
   const item = queuedItem(qid);
@@ -836,71 +857,35 @@ function applySkin(name) {
   localStorage.setItem('jukeboxSkin', name);
 }
 
-const audio = { A: $('audioA'), B: $('audioB') };
-let fading = false;
-function currentEl() { return audio[ui.activeAudio]; }
-function otherEl() { return audio[ui.activeAudio === 'A' ? 'B' : 'A']; }
+const player = (window.JukeboxPlayer && ROLE === 'player')
+  ? window.JukeboxPlayer.createPlayer({
+    audioA: $('audioA'),
+    audioB: $('audioB'),
+    onProgress: info => {
+      sock.emit('progress', info);
+      if (ui.state && ui.state.now && (!ui.state.now.duration || ui.state.now.duration < 1) && info.duration) ui.state.now.duration = info.duration;
+    },
+    onEnded: () => sock.emit('ended'),
+    onNeedGesture: () => toast('Tap Play to start audio'),
+  })
+  : null;
 
 function setVol() {
   const st = ui.state || {};
-  const v = st.muted ? 0 : (st.volume == null ? 0.85 : st.volume);
-  currentEl().volume = v;
-  otherEl().volume = fading ? otherEl().volume : 0;
+  if (player) player.setMix(st);
   $('volSlider').value = st.volume == null ? 0.85 : st.volume;
 }
 
-async function playNow(track) {
-  if (!track) { currentEl().pause(); otherEl().pause(); return; }
-  const el = currentEl();
-  if (el.dataset.qid === track.qid && !el.paused) return;
-  const fade = (ui.state && ui.state.crossfade) || 0;
-  if (fade > 0 && !el.paused && el.src) {
-    const nxt = otherEl();
-    nxt.src = track.url;
-    nxt.dataset.qid = track.qid;
-    nxt.volume = 0;
-    try { await nxt.play(); } catch (e) {}
-    fading = true;
-    const start = performance.now();
-    const from = el;
-    (function step(now) {
-      const t = Math.min(1, (now - start) / (fade * 1000));
-      from.volume = (ui.state.muted ? 0 : ui.state.volume) * (1 - t);
-      nxt.volume = (ui.state.muted ? 0 : ui.state.volume) * t;
-      if (t < 1) requestAnimationFrame(step);
-      else { from.pause(); fading = false; ui.activeAudio = ui.activeAudio === 'A' ? 'B' : 'A'; }
-    })(start);
-  } else {
-    el.src = track.url;
-    el.dataset.qid = track.qid;
-    el.volume = ui.state && ui.state.muted ? 0 : (ui.state && ui.state.volume) || 0.85;
-    try { await el.play(); } catch (e) { toast('Tap Play to start audio'); }
-  }
-}
-
-function bindAudio(el) {
-  el.addEventListener('ended', () => { if (el === currentEl() || !fading) sock.emit('ended'); });
-  el.addEventListener('timeupdate', () => {
-    if (el !== currentEl()) return;
-    sock.emit('progress', { playhead: el.currentTime, duration: el.duration || 0 });
-    if (ui.state && ui.state.now && (!ui.state.now.duration || ui.state.now.duration < 1) && el.duration) ui.state.now.duration = el.duration;
-  });
-}
-bindAudio(audio.A); bindAudio(audio.B);
-
-sock.on('connect', () => {
-  sock.emit('hello', { role: ROLE, name: ROLE === 'player' ? 'Jukebox' : 'Guest' });
-  requestBackgroundScan();
-});
-sock.on('state', st => {
+function applyState(st) {
+  if (!st) return;
+  const prev = ui.state;
+  const fromQueue = !!(st.now && prev && prev.now && st.now.qid !== prev.now.qid && (prev.queue || []).some(q => q.qid === st.now.qid));
+  const cut = !!((pendingCutQid && st.now && st.now.qid === pendingCutQid) || fromQueue);
+  if (cut) pendingCutQid = '';
   ui.state = st;
   if (!queueHold) renderQueue();
   setVol();
-  if (ROLE === 'player') {
-    if (st.now && st.playing) playNow(st.now);
-    else if (!st.playing) { currentEl().pause(); otherEl().pause(); }
-    if (!st.now) { currentEl().removeAttribute('src'); }
-  }
+  if (ROLE === 'player' && player) player.sync(st, { cut });
   if (ui.view === 'playlist') renderPlaylist();
   $('libNote').textContent = (st.library && st.library.note) || '';
   $('statsBox').textContent = 'History: ' + ((st.history || []).map(h => h.title).slice(-5).join(' · ') || 'none yet');
@@ -910,7 +895,13 @@ sock.on('state', st => {
   $('repeatSelect').value = st.repeat || 'off';
   $('crossfade').value = st.crossfade || 0;
   $('crossfadeV').textContent = (st.crossfade || 0) + 's';
+}
+
+sock.on('connect', () => {
+  sock.emit('hello', { role: ROLE, name: ROLE === 'player' ? 'Jukebox' : 'Guest' });
+  requestBackgroundScan();
 });
+sock.on('state', applyState);
 sock.on('tick', t => {
   if (!ui.state) return;
   ui.state.playhead = t.playhead; ui.state.playheadAt = t.playheadAt; ui.state.playing = t.playing;
@@ -985,9 +976,18 @@ $('playBtn').onclick = async () => {
     if (!await needPin(() => $('playBtn').click())) return;
     control('pause');
   } else control('play');
-  currentEl().play().catch(() => {});
+  if (player) player.unlock();
 };
-$('nextBtn').onclick = async () => { if (!await needPin(() => $('nextBtn').click())) return; control('skip'); };
+$('nextBtn').onclick = async () => {
+  const queued = ui.state && ui.state.queue && ui.state.queue[0];
+  if (!queued) return;
+  if (player) player.prime(queued);
+  if (!await needPin(() => $('nextBtn').click())) {
+    if (player) player.interrupt();
+    return;
+  }
+  skipQueued();
+};
 $('volBtn').onclick = async () => { if (!await needPin(() => $('volBtn').click())) return; $('volSheet').classList.toggle('hidden'); };
 $('volSlider').oninput = () => control('volume', { volume: Number($('volSlider').value) });
 $('muteBtn').onclick = () => control('mute', { muted: !(ui.state && ui.state.muted) });
@@ -1073,6 +1073,15 @@ addEventListener('keydown', e => {
     if (item) openItem({ id: item.id, type: item.type || 'album' });
   }
   if (e.key === 'Escape' || e.key === 'Backspace' && ui.detail) goBack();
+  if (e.key === 'MediaTrackNext' || e.key === 'MediaNextTrack') {
+    e.preventDefault();
+    $('nextBtn').click();
+  }
 });
+if (navigator.mediaSession && typeof navigator.mediaSession.setActionHandler === 'function') {
+  try { navigator.mediaSession.setActionHandler('nexttrack', () => $('nextBtn').click()); } catch (e) {}
+  try { navigator.mediaSession.setActionHandler('play', () => $('playBtn').click()); } catch (e) {}
+  try { navigator.mediaSession.setActionHandler('pause', () => $('playBtn').click()); } catch (e) {}
+}
 addEventListener('resize', () => { ui.page = Math.min(ui.page, maxPage()); renderStage(); });
 })();

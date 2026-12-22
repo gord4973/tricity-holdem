@@ -219,8 +219,7 @@ module.exports = function attach({ app, io, pwOk }) {
   function playQueueItem(sel) {
     const i = findQueueIndex(sel);
     if (i < 0 || i >= state.queue.length) return null;
-    const item = state.queue[i];
-    state.queue = state.queue.slice(i + 1);
+    const [item] = state.queue.splice(i, 1);
     state.now = item;
     state.playing = true;
     state.playhead = 0;
@@ -263,6 +262,17 @@ module.exports = function attach({ app, io, pwOk }) {
     state.playhead = 0;
     state.playheadAt = Date.now();
     if (next) bumpStat(next);
+  }
+
+  function skipQueued() {
+    if (!state.queue.length) return false;
+    const next = state.queue.shift();
+    state.now = next;
+    state.playing = true;
+    state.playhead = 0;
+    state.playheadAt = Date.now();
+    bumpStat(next);
+    return true;
   }
 
   async function pipeDrive(req, res, fileId) {
@@ -358,7 +368,9 @@ module.exports = function attach({ app, io, pwOk }) {
     if (admin.includes(action) && locked(pw)) return r.status(401).json({ ok: 0, error: 'Host PIN required', locked: 1 });
     if (action === 'play') { if (!state.now) startNext(); state.playing = !!state.now; state.playheadAt = Date.now(); }
     else if (action === 'pause') { if (state.playing) { state.playhead += (Date.now() - state.playheadAt) / 1000; state.playing = false; } }
-    else if (action === 'skip') startNext();
+    else if (action === 'skip') {
+      if (!skipQueued()) return r.json({ ok: 1, skipped: 0, state: snapshot() });
+    }
     else if (action === 'clear') state.queue = [];
     else return r.status(400).json({ ok: 0, error: 'Unknown action' });
     emitState();
@@ -431,7 +443,9 @@ module.exports = function attach({ app, io, pwOk }) {
       if (action === 'play') { if (!state.now) startNext(); state.playing = !!state.now; state.playheadAt = Date.now(); }
       else if (action === 'pause') {
         if (state.playing) { state.playhead += (Date.now() - state.playheadAt) / 1000; state.playing = false; }
-      } else if (action === 'skip') { startNext(); }
+      } else if (action === 'skip') {
+        if (!skipQueued()) return typeof cb === 'function' && cb({ ok: 1, skipped: 0, state: snapshot() });
+      }
       else if (action === 'remove') { state.queue = state.queue.filter(q => q.qid !== o.qid); }
       else if (action === 'clear') { state.queue = []; }
       else if (action === 'volume') {

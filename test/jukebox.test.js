@@ -57,6 +57,7 @@ test('jukebox routes and club hub links', async () => {
   assert.ok(page.includes('id="detailView"') && page.includes('id="searchView"') && page.includes('id="genreBar"') && page.includes('id="detailBack"'));
   assert.ok(page.includes('<span>Albums</span>') && page.includes('<span>Artists</span>') && page.includes('<span>Home</span>'));
   assert.ok(page.includes('/jukebox/jukebox.js?v=abc1234567') && page.includes('/jukebox/jukebox.css?v=abc1234567'));
+  assert.ok(page.includes('/jukebox/player.js?v=abc1234567'));
   const remote = await (await get('/jukebox/remote')).text();
   assert.ok(remote.includes('Jukebox Remote') && remote.includes('/jukebox/remote.js?v=abc1234567'));
   assert.ok(remote.includes('/jukebox/jukebox.css?v=abc1234567'));
@@ -479,6 +480,7 @@ test('jukebox client filters by letter and uses queue gestures', async () => {
   const page = await (await get('/jukebox')).text();
   assert.ok(js.includes('applyLetterFilter') && js.includes('No ') && js.includes('starting with'));
   assert.ok(js.includes("letter === '⚡'") && js.includes('playQueue') && js.includes('removeQueue'));
+  assert.ok(js.includes('skipQueued') && js.includes('player.prime') && js.includes('MediaTrackNext'));
   assert.ok(js.includes('Delete from queue') === false);
   assert.ok(page.includes('Delete from queue') && page.includes('id="queueConfirm"'));
   assert.ok(remote.includes('playQueue') && remote.includes('removeQueue') && remote.includes('data-queued'));
@@ -828,6 +830,223 @@ test('jukebox stylesheet keeps a filled portrait stage and compact chrome', asyn
   assert.ok(css.includes('.searchView .hit > div{min-width:0;padding-inline:4px;flex:0 0 auto}'));
   assert.ok(css.includes('.slot > div{min-width:0;overflow:hidden;padding-inline:8px}'));
   assert.ok(css.includes('.nowCard{padding:10px 12px;padding-inline:12px'));
+});
+
+async function unlockPlayer(player) {
+  const unlocked = await new Promise(resolve => player.emit('control', { action: 'unlock', pw: PIN }, resolve));
+  assert.equal(unlocked.ok, 1);
+}
+
+test('pressing Next with songs in the queue plays the next queued song and removes it from the queue', async () => {
+  await waitIdle();
+  const lib = await (await get('/api/jukebox/library')).json();
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    await new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); });
+    await new Promise(resolve => player.emit('hello', { role: 'player', name: 'Kiosk' }, resolve));
+    await unlockPlayer(player);
+    await new Promise(resolve => player.emit('control', { action: 'clear', pw: PIN }, resolve));
+    const playing = await new Promise(resolve => player.emit('queue', { id: lib.tracks[0].id, now: 1 }, resolve));
+    await new Promise(resolve => player.emit('control', { action: 'clear', pw: PIN }, resolve));
+    const queued = await new Promise(resolve => player.emit('queue', { id: lib.tracks[1].id }, resolve));
+    assert.equal(playing.ok, 1);
+    assert.equal(queued.ok, 1);
+    const before = await jukeStatus();
+    assert.equal(before.state.now.id, lib.tracks[0].id);
+    assert.equal(before.state.queue[0].id, lib.tracks[1].id);
+    const skipped = await new Promise(resolve => player.emit('control', { action: 'skip', pw: PIN }, resolve));
+    assert.equal(skipped.ok, 1);
+    const after = await jukeStatus();
+    assert.equal(after.state.now.id, lib.tracks[1].id);
+    assert.equal(after.state.now.qid, queued.item.qid);
+    assert.equal(after.state.queue.some(q => q.qid === queued.item.qid), false);
+    assert.equal(after.state.playing, true);
+    const httpSkip = await (await get('/api/jukebox/control', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-pin': PIN }, body: JSON.stringify({ action: 'skip', pw: PIN }) })).json();
+    assert.equal(httpSkip.ok, 1);
+    assert.equal(httpSkip.state.now.qid, after.state.now.qid);
+  } finally {
+    player.close();
+  }
+});
+
+test('pressing Next with an empty queue does nothing and does not play a library track', async () => {
+  await waitIdle();
+  const lib = await (await get('/api/jukebox/library')).json();
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    await new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); });
+    await new Promise(resolve => player.emit('hello', { role: 'player', name: 'Kiosk' }, resolve));
+    await unlockPlayer(player);
+    await new Promise(resolve => player.emit('control', { action: 'clear', pw: PIN }, resolve));
+    await new Promise(resolve => player.emit('control', { action: 'autoRandom', autoRandom: true, pw: PIN }, resolve));
+    const playing = await new Promise(resolve => player.emit('queue', { id: lib.tracks[2].id, now: 1 }, resolve));
+    await new Promise(resolve => player.emit('control', { action: 'clear', pw: PIN }, resolve));
+    assert.equal(playing.ok, 1);
+    const before = await jukeStatus();
+    assert.equal(before.state.now.id, lib.tracks[2].id);
+    assert.equal(before.state.queue.length, 0);
+    assert.equal(before.state.playing, true);
+    await sleep(120);
+    const mid = await jukeStatus();
+    const skipped = await new Promise(resolve => player.emit('control', { action: 'skip', pw: PIN }, resolve));
+    assert.equal(skipped.ok, 1);
+    assert.equal(skipped.skipped, 0);
+    const after = await jukeStatus();
+    assert.equal(after.state.now.qid, before.state.now.qid);
+    assert.equal(after.state.now.id, lib.tracks[2].id);
+    assert.equal(after.state.playing, true);
+    assert.equal(after.state.queue.length, 0);
+    assert.ok(after.state.playhead + 0.001 >= mid.state.playhead);
+    const httpSkip = await (await get('/api/jukebox/control', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-pin': PIN }, body: JSON.stringify({ action: 'skip', pw: PIN }) })).json();
+    assert.equal(httpSkip.ok, 1);
+    assert.equal(httpSkip.skipped, 0);
+    assert.equal(httpSkip.state.now.qid, before.state.now.qid);
+    const libraryIds = new Set(lib.tracks.map(t => t.id));
+    assert.equal(libraryIds.has(after.state.now.id), true);
+    assert.equal(after.state.now.id, lib.tracks[2].id);
+  } finally {
+    player.close();
+  }
+});
+
+function createFakeAudio() {
+  const listeners = {};
+  return {
+    src: '',
+    paused: true,
+    volume: 1,
+    currentTime: 0,
+    duration: 12,
+    dataset: {},
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+    removeAttribute(name) { if (name === 'src') this.src = ''; },
+    getAttribute(name) { return name === 'src' ? this.src : null; },
+    addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
+    dispatch(name) { for (const fn of listeners[name] || []) fn(); },
+  };
+}
+
+function createFakeClock() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const rafs = new Map();
+  return {
+    now: () => now,
+    schedule(fn, ms) {
+      const id = nextId++;
+      timers.set(id, { at: now + ms, fn });
+      return id;
+    },
+    unschedule(id) { timers.delete(id); },
+    raf(fn) {
+      const id = nextId++;
+      rafs.set(id, fn);
+      return id;
+    },
+    caf(id) { rafs.delete(id); },
+    async advance(ms) {
+      const target = now + ms;
+      while (now < target) {
+        now = Math.min(target, now + 16);
+        const due = [...timers.entries()].filter(([, t]) => t.at <= now);
+        for (const [id, t] of due) { timers.delete(id); t.fn(); }
+        const frames = [...rafs.entries()];
+        rafs.clear();
+        for (const [, fn] of frames) fn(now);
+        await Promise.resolve();
+      }
+    },
+  };
+}
+
+test('double-tapping a queued song switches playback immediately and leaves Next responsive', async () => {
+  const { createPlayer } = require('../public/jukebox/player');
+  const clock = createFakeClock();
+  const audioA = createFakeAudio();
+  const audioB = createFakeAudio();
+  const player = createPlayer({
+    audioA, audioB,
+    now: clock.now,
+    raf: clock.raf,
+    caf: clock.caf,
+    schedule: clock.schedule,
+    unschedule: clock.unschedule,
+  });
+  const songA = { qid: 'qid-a', url: '/a.wav', title: 'Witch Doctor' };
+  const songB = { qid: 'qid-b', url: '/b.wav', title: "Don't" };
+  const songC = { qid: 'qid-c', url: '/c.wav', title: 'Next Up' };
+
+  await player.sync({ now: songA, playing: true, volume: 0.85, muted: false, crossfade: 7 });
+  assert.equal(player.currentEl().dataset.qid, 'qid-a');
+  assert.equal(player.currentEl().paused, false);
+
+  player.prime(songB);
+  const switching = player.sync({ now: songB, playing: true, volume: 0.85, muted: false, crossfade: 7 }, { cut: true });
+  await switching;
+  assert.equal(player.currentQid(), 'qid-b');
+  assert.equal(player.currentEl().dataset.qid, 'qid-b');
+  assert.equal(player.currentEl().paused, false);
+  await clock.advance(400);
+  assert.equal(player.isFading(), false);
+  assert.equal(player.currentEl().dataset.qid, 'qid-b');
+  assert.equal(player.currentEl().paused, false);
+  assert.equal(audioA.paused && audioB.paused, false);
+  const live = player.currentEl();
+  const idle = player.otherEl();
+  assert.equal(live.paused, false);
+  assert.equal(idle.paused, true);
+  assert.ok(live.volume > 0.8);
+
+  player.prime(songC);
+  await player.sync({ now: songC, playing: true, volume: 0.85, muted: false, crossfade: 7 }, { cut: true });
+  await clock.advance(400);
+  assert.equal(player.isFading(), false);
+  assert.equal(player.currentEl().dataset.qid, 'qid-c');
+  assert.equal(player.currentEl().paused, false);
+
+  player.prime(songB);
+  const first = player.sync({ now: songB, playing: true, volume: 0.85, muted: false, crossfade: 7 }, { cut: true });
+  player.prime(songA);
+  const second = player.sync({ now: songA, playing: true, volume: 0.85, muted: false, crossfade: 7 }, { cut: true });
+  await Promise.all([first, second]);
+  await clock.advance(400);
+  assert.equal(player.isFading(), false);
+  assert.equal(player.currentEl().dataset.qid, 'qid-a');
+  assert.equal(player.currentEl().paused, false);
+});
+
+test('player recovers if play() fails during a queued switch', async () => {
+  const { createPlayer } = require('../public/jukebox/player');
+  const clock = createFakeClock();
+  const audioA = createFakeAudio();
+  const audioB = createFakeAudio();
+  let failNext = false;
+  audioB.play = function () {
+    if (failNext) { this.paused = true; return Promise.reject(new Error('NotAllowedError')); }
+    this.paused = false;
+    return Promise.resolve();
+  };
+  const player = createPlayer({
+    audioA, audioB,
+    now: clock.now,
+    raf: clock.raf,
+    caf: clock.caf,
+    schedule: clock.schedule,
+    unschedule: clock.unschedule,
+    onNeedGesture() {},
+  });
+  await player.sync({ now: { qid: 'qid-a', url: '/a.wav' }, playing: true, volume: 0.8, crossfade: 4 });
+  failNext = true;
+  await player.sync({ now: { qid: 'qid-b', url: '/b.wav' }, playing: true, volume: 0.8, crossfade: 4 }, { cut: true });
+  await clock.advance(400);
+  assert.equal(player.isFading(), false);
+  failNext = false;
+  await player.sync({ now: { qid: 'qid-c', url: '/c.wav' }, playing: true, volume: 0.8, crossfade: 4 }, { cut: true });
+  await clock.advance(400);
+  assert.equal(player.currentQid(), 'qid-c');
+  assert.equal(player.isFading(), false);
 });
 
 test('existing casino root still redirects', async () => {
