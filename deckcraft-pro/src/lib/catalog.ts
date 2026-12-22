@@ -13,7 +13,9 @@ import {
   dbDeleteRecording,
   dbDeleteSample,
   dbDeleteTrack,
+  dbDeleteTracks,
   dbPutCrate,
+  dbPutTracks,
   dbPutRecording,
   dbPutSample,
   dbPutTrack,
@@ -27,10 +29,14 @@ import {
   downloadDriveFile,
   drivePathFallback,
   fileFromGdriveFolder,
+  gdriveFolderId,
   listDriveMusic,
+  readDriveIndex,
   scanGdriveFolder,
+  writeDriveIndex,
   type DriveAudio,
   type DriveLinkedFile,
+  type DriveScanProgress,
 } from './gdrive'
 import {
   fileFromLinkedFolder,
@@ -86,12 +92,19 @@ export class Catalog {
     this.crates = crates
     this.recordings = recordings
     await this.ensureCrate('onedrive', 'OneDrive Music')
-    await this.ensureCrate('gdrive', 'Music for DJ')
+    await this.ensureCrate('gdrive', 'Google Drive')
     this.emit()
   }
 
   private async ensureCrate(id: string, name: string) {
-    if (this.crates.some((crate) => crate.id === id)) return
+    const existing = this.crates.find((crate) => crate.id === id)
+    if (existing) {
+      if (existing.name !== name) {
+        existing.name = name
+        await dbPutCrate(existing)
+      }
+      return
+    }
     const crate = { id, name }
     await dbPutCrate(crate)
     this.crates.push(crate)
@@ -149,14 +162,14 @@ export class Catalog {
     if (cached) return cached
     let blob = track.blob
     let persistBlob = false
-    if (!blob && track.relPath) {
+    if (!blob && track.source === 'gdrive' && track.graphId) {
+      blob = await downloadDriveFile(track.graphId)
+    } else if (!blob && track.relPath) {
       blob = track.source === 'gdrive'
         ? await fileFromGdriveFolder(track.relPath)
         : await fileFromLinkedFolder(track.relPath)
     } else if (!blob && track.graphId) {
-      blob = track.source === 'gdrive'
-        ? await downloadDriveFile(track.graphId)
-        : await this.graphBlob(track.graphId)
+      blob = await this.graphBlob(track.graphId)
     } else if (!blob && track.url) {
       const safe = safeHttpUrl(track.url)
       if (!safe) throw new Error('This library entry has a blocked link.')
@@ -263,7 +276,7 @@ export class Catalog {
   async importGdriveFiles(ctx: AudioContext | null, files: File[], onProgress?: (label: string, ratio: number) => void) {
     const audioFiles = files.filter((file) => AUDIO_EXT.test(file.name) || file.type.startsWith('audio/'))
     if (!audioFiles.length) throw new Error('No audio files found. Use MP3, WAV, M4A, FLAC, OGG, or AAC.')
-    await this.ensureCrate('gdrive', 'Music for DJ')
+    await this.ensureCrate('gdrive', 'Google Drive')
     let added = 0
     for (let i = 0; i < audioFiles.length; i++) {
       const file = audioFiles[i]
@@ -296,7 +309,7 @@ export class Catalog {
   }
 
   async syncGdriveFolder(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
-    await this.ensureCrate('gdrive', 'Music for DJ')
+    await this.ensureCrate('gdrive', 'Google Drive')
     const files = await scanGdriveFolder((label) => onProgress?.(label, 0.2))
     let added = 0
     let updated = 0
@@ -314,22 +327,45 @@ export class Catalog {
     return { added, updated, total: files.length }
   }
 
-  async syncDriveMusic(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
-    await this.ensureCrate('gdrive', 'Music for DJ')
-    const files = await listDriveMusic((label) => onProgress?.(label, 0.2))
-    let added = 0
-    let updated = 0
-    for (let i = 0; i < files.length; i++) {
-      onProgress?.(`Cataloging ${files[i].path}`, 0.2 + (i / Math.max(1, files.length)) * 0.7)
-      const result = await this.upsertDriveCloud(files[i])
-      if (result === 'added') added++
-      if (result === 'updated') updated++
+  async syncDriveMusic(
+    onProgress?: (progress: DriveScanProgress) => void,
+    options?: { refresh?: boolean; signal?: AbortSignal },
+  ) {
+    await this.ensureCrate('gdrive', 'Google Drive')
+    const folderId = gdriveFolderId()
+    if (!folderId) throw new Error('Save a Google Drive folder link or folder id first.')
+    if (!options?.refresh) {
+      const cached = await readDriveIndex(folderId)
+      if (cached?.tracks.length) {
+        onProgress?.({
+          foldersScanned: 0,
+          tracksFound: cached.tracks.length,
+          label: `Loaded ${cached.tracks.length} cached songs`,
+        })
+        const result = await this.applyDriveIndex(cached.tracks, options?.signal)
+        return { ...result, total: cached.tracks.length, cached: true, scannedAt: cached.scannedAt }
+      }
     }
-    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
-    this.emit()
-    if (ctx) void this.analyzePending(ctx)
-    onProgress?.(`Google Drive cloud synced. ${added} new, ${updated} updated.`, 1)
-    return { added, updated, total: files.length }
+    const files = await listDriveMusic(onProgress, options?.signal)
+    if (options?.signal?.aborted) throw new DOMException('Google Drive scan cancelled.', 'AbortError')
+    await writeDriveIndex(folderId, files)
+    const result = await this.applyDriveIndex(files, options?.signal)
+    onProgress?.({
+      foldersScanned: 0,
+      tracksFound: files.length,
+      label: `Google Drive index ready. ${result.added} new, ${result.updated} updated.`,
+    })
+    return { ...result, total: files.length, cached: false, scannedAt: Date.now() }
+  }
+
+  async loadCachedDriveMusic() {
+    const folderId = gdriveFolderId()
+    if (!folderId) return null
+    const cached = await readDriveIndex(folderId)
+    if (!cached) return null
+    await this.ensureCrate('gdrive', 'Google Drive')
+    const result = await this.applyDriveIndex(cached.tracks)
+    return { ...result, total: cached.tracks.length, scannedAt: cached.scannedAt }
   }
 
   async syncLinkedFolder(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
@@ -370,16 +406,17 @@ export class Catalog {
   }
 
   async analyzePending(ctx: AudioContext, onProgress?: (label: string, ratio: number) => void) {
-    const pending = this.tracks.filter((track) => (track.relPath || track.graphId) && (!track.bpm || !track.key || track.key === '—'))
+    const pending = this.tracks.filter((track) => {
+      if (track.source === 'gdrive' && track.graphId) return false
+      return (track.relPath || track.graphId) && (!track.bpm || !track.key || track.key === '—')
+    })
     for (let i = 0; i < pending.length; i++) {
       const track = pending[i]
       onProgress?.(`Analyzing ${track.title}`, i / Math.max(1, pending.length))
       try {
         const blob = track.relPath
           ? (track.source === 'gdrive' ? await fileFromGdriveFolder(track.relPath) : await fileFromLinkedFolder(track.relPath))
-          : track.source === 'gdrive'
-            ? await downloadDriveFile(track.graphId || '')
-            : await this.graphBlob(track.graphId || '')
+          : await this.graphBlob(track.graphId || '')
         await this.fillAnalysis(ctx, track, blob, false)
         await dbPutTrack(track)
         this.emit()
@@ -480,33 +517,58 @@ export class Catalog {
     return 'added' as const
   }
 
-  private async upsertDriveCloud(item: DriveAudio) {
-    const id = `gg-${item.id}`
-    const existing = this.tracks.find((track) => track.id === id || (track.source === 'gdrive' && track.graphId === item.id))
-    const fallback = drivePathFallback(item.path)
-    const named = tagsFromFilename(item.name)
-    const title = named.artist !== 'Unknown Artist' ? named.title : fallback.title
-    const artist = named.artist !== 'Unknown Artist' ? named.artist : fallback.artist
-    const album = fallback.album
-    if (existing) {
-      existing.title = existing.title && existing.title !== fallback.title ? existing.title : title
-      existing.artist = existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : artist
-      existing.album = existing.album && existing.album !== 'Music for DJ' ? existing.album : album
-      existing.graphId = item.id
-      existing.source = 'gdrive'
-      existing.crateId = existing.crateId || 'gdrive'
-      existing.blob = undefined
-      await dbPutTrack(existing)
-      return 'updated' as const
+  private async applyDriveIndex(files: DriveAudio[], signal?: AbortSignal) {
+    const byGraph = new Map(this.tracks.filter((track) => track.source === 'gdrive' && track.graphId).map((track) => [track.graphId || '', track]))
+    const writes: TrackRecord[] = []
+    let added = 0
+    let updated = 0
+    for (const item of files) {
+      if (signal?.aborted) throw new DOMException('Google Drive scan cancelled.', 'AbortError')
+      const fallback = drivePathFallback(item.path)
+      const named = tagsFromFilename(item.name)
+      const title = named.artist !== 'Unknown Artist' ? named.title : fallback.title
+      const artist = named.artist !== 'Unknown Artist' ? named.artist : fallback.artist
+      const album = fallback.album
+      const existing = byGraph.get(item.id)
+      if (existing) {
+        existing.title = existing.title && existing.bpm ? existing.title : title
+        existing.artist = existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : artist
+        existing.album = album
+        existing.graphId = item.id
+        existing.relPath = item.path
+        existing.source = 'gdrive'
+        existing.crateId = existing.crateId || 'gdrive'
+        existing.blob = undefined
+        writes.push(existing)
+        updated++
+        continue
+      }
+      const track = this.blankTrack({
+        id: `gg-${item.id}`,
+        title,
+        artist,
+        album,
+        source: 'gdrive',
+        crateId: 'gdrive',
+        graphId: item.id,
+        relPath: item.path,
+      })
+      this.tracks.push(track)
+      byGraph.set(item.id, track)
+      writes.push(track)
+      added++
     }
-    if (this.tracks.some((track) => track.source === 'gdrive' && track.title === title && track.artist === artist)) {
-      return 'skipped' as const
+    const keep = new Set(files.map((file) => file.id))
+    const removed = this.tracks.filter((track) => track.source === 'gdrive' && track.graphId && !keep.has(track.graphId))
+    if (removed.length) {
+      const gone = new Set(removed.map((track) => track.id))
+      this.tracks = this.tracks.filter((track) => !gone.has(track.id))
+      await dbDeleteTracks(removed.map((track) => track.id))
     }
-    const track = this.blankTrack({ id, title, artist, album, source: 'gdrive', crateId: 'gdrive', graphId: item.id })
-    await dbPutTrack(track)
-    this.tracks.push(track)
+    await dbPutTracks(writes)
+    this.tracks.sort((a, b) => a.title.localeCompare(b.title))
     this.emit()
-    return 'added' as const
+    return { added, updated, removed: removed.length }
   }
 
   private blankTrack(input: {

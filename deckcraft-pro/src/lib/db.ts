@@ -44,7 +44,13 @@ export type SampleRecord = {
 }
 
 const DB_NAME = 'deckcraft-pro'
-const DB_VERSION = 3
+const DB_VERSION = 4
+
+export type DriveIndexRecord = {
+  folderId: string
+  scannedAt: number
+  tracks: { id: string; name: string; path: string }[]
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -57,6 +63,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('samples')) db.createObjectStore('samples', { keyPath: 'slot' })
       if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('youtubeLinks')) db.createObjectStore('youtubeLinks', { keyPath: 'songId' })
+      if (!db.objectStoreNames.contains('driveIndex')) db.createObjectStore('driveIndex', { keyPath: 'folderId' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -89,6 +96,39 @@ export async function dbPutTrack(track: TrackRecord) {
   const db = await openDb()
   const tx = db.transaction('tracks', 'readwrite')
   tx.objectStore('tracks').put(normalizeTrack(track))
+  await txDone(tx)
+}
+
+export async function dbPutTracks(tracks: TrackRecord[]) {
+  if (!tracks.length) return
+  const db = await openDb()
+  const tx = db.transaction('tracks', 'readwrite')
+  const store = tx.objectStore('tracks')
+  for (const track of tracks) store.put(normalizeTrack(track))
+  await txDone(tx)
+}
+
+export async function dbDeleteTracks(ids: string[]) {
+  if (!ids.length) return
+  const db = await openDb()
+  const tx = db.transaction('tracks', 'readwrite')
+  const store = tx.objectStore('tracks')
+  for (const id of ids) store.delete(id)
+  await txDone(tx)
+}
+
+export async function dbGetDriveIndex(folderId: string): Promise<DriveIndexRecord | null> {
+  const db = await openDb()
+  if (!db.objectStoreNames.contains('driveIndex')) return null
+  const tx = db.transaction('driveIndex', 'readonly')
+  const row = await requestToPromise(tx.objectStore('driveIndex').get(folderId))
+  return (row as DriveIndexRecord | undefined) || null
+}
+
+export async function dbPutDriveIndex(record: DriveIndexRecord) {
+  const db = await openDb()
+  const tx = db.transaction('driveIndex', 'readwrite')
+  tx.objectStore('driveIndex').put(record)
   await txDone(tx)
 }
 

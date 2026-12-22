@@ -49,10 +49,10 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'On an iPad there is usually no keyboard. Use the on-screen buttons. Do not hunt for Q and P on a touch screen.',
   },
   library: {
-    whatItDoes: 'Library is the song drawer. It holds demo songs, files from this device, OneDrive Music, Google Drive — Music for DJ, the 14,093-song YouTube Songs catalog, saved Playlists, Up Next, and History.',
+    whatItDoes: 'Library is the song drawer. It holds demo songs, files from this device, OneDrive Music, Google Drive, the 14,093-song YouTube Songs catalog, saved Playlists, Up Next, and History.',
     howToUse: [
       'Tap Library, or press F. If a deck is empty, you can also tap that deck’s platter center or its empty waveform.',
-      'Use the tabs: Library, OneDrive Music, Google Drive — Music for DJ, YouTube Songs, Playlists, Up Next, and History.',
+      'Use the tabs: Library, OneDrive Music, Google Drive, YouTube Songs, Playlists, Up Next, and History.',
       'Load the next song onto the quiet deck with Load A or Load B. Leave the song that is playing to the room alone.',
       'Tap Close, or press Escape, to return to the console.',
     ],
@@ -530,7 +530,7 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'Auto Mix cannot rescue songs that are out of time. Sync and check the phase meter before you start it.',
   },
   'library-search': {
-    whatItDoes: 'Search and the filter chips narrow the song list. You can search a title, artist, album, or key, and limit the list to All, Demos, OneDrive, or Google Drive.',
+    whatItDoes: 'Search and the filter chips narrow the song list. You can search a title, artist, album, folder path, or key, and limit the list to All, Demos, OneDrive, or Google Drive.',
     howToUse: [
       'Open Library and type in Search.',
       'Tap All, Demos, OneDrive, or Google Drive to limit the source.',
@@ -538,7 +538,7 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
       'Hotkeys pause while you type, so letters go into Search.',
     ],
     proTips: 'Search by key or artist when you already know the vibe. Use Match Deck A or Match Deck B when you want songs that fit the one playing.',
-    rookieMistake: 'The Google Drive chip shows only songs you brought in from Music for DJ. An empty chip means those files are not imported yet.',
+    rookieMistake: 'The Google Drive chip shows only songs listed from the Drive folder. An empty chip means the folder has not been scanned yet.',
   },
   onedrive: {
     whatItDoes: 'OneDrive Music brings songs from your OneDrive Music folder into the library. You can sign in, link a synced folder on a computer, or import from the iPad Files app.',
@@ -552,15 +552,15 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'A song that is only in the cloud is not on a deck until you import or link it. Load it after it appears in the library.',
   },
   gdrive: {
-    whatItDoes: 'Google Drive — Music for DJ brings songs from your Music for DJ folder into the library. You can link a synced folder, import from iPad Files, or save your own Drive folder link.',
+    whatItDoes: 'Google Drive streams songs from Jukebox Music, or any Drive folder you paste, onto Deck A and Deck B. The song list is saved on this device. The audio stays in Google Drive.',
     howToUse: [
-      'Open Library, then Google Drive — Music for DJ.',
-      'On a computer with Google Drive for Desktop, use Link Local Synced Google Drive Folder and pick Music for DJ.',
-      'On iPad, tap Import from Google Drive and browse Files → Google Drive → Music for DJ.',
-      'Paste your own Drive folder link if you want the Open Music for DJ button. A Google API key is optional and only needed for cloud listing.',
+      'Open Library, then Google Drive. Jukebox Music is already selected. Music for DJ is the other preset.',
+      'Follow the 1-minute setup. Use an API key when the folder is shared by link, or a Google OAuth client ID when the folder stays private.',
+      'Tap Scan Folder. Nested artist and album folders are included. Refresh Folder picks up songs uploaded later.',
+      'Search by track name, artist, or folder path, then tap Load A or Load B. The same songs also appear in the Library tab.',
     ],
-    proTips: 'Keep the night’s crate in Music for DJ, import it once, and pin a playlist made from those songs.',
-    rookieMistake: 'The folder link stays on this device. DeckCraft does not ship a personal Drive address, so paste your own link if you want the Open button.',
+    proTips: 'Reopening the app uses the saved song list, so the library appears immediately. Scan again only after new uploads.',
+    rookieMistake: 'A cloud song is not on a deck until you tap Load A or Load B. The deck then streams that one song from Google Drive.',
   },
   'import-files': {
     whatItDoes: 'Import files, Import folder, Cloud link, and drag-and-drop add songs from this device or a web link.',
