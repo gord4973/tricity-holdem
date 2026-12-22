@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#c44a00">
+  <meta name="jukebox-v" content="__V__">
+  <title>TriCity Jukebox · MusicCenter</title>
+  <link rel=stylesheet href=/jukebox/jukebox.css>
+</head>
+<body class="skin-classic" data-role="player">
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">MusicCenter<small>TriCity Jukebox</small></div>
+      <div class="viewLabel" id="viewLabel">Albums</div>
+      <div class="titleBlock">
+        <div class="jukeTitle">Jukebox</div>
+        <div class="range" id="rangeLabel">1–12 of 0 albums</div>
+      </div>
+      <div class="topActions">
+        <span class="pill" id="modePill">DEMO</span>
+        <button type="button" class="ghostBtn" id="qrBtn" title="Phone remote">QR</button>
+        <button type="button" class="ghostBtn" id="settingsBtn" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <div id="setupBanner" class="setupBanner hidden"></div>
+
+    <main id="stage">
+      <button type="button" class="pageArrow left" id="prevPage" aria-label="Previous page">‹</button>
+      <div id="coverStage">
+        <div id="grid" class="grid"></div>
+        <div id="listView" class="listView hidden"></div>
+        <div id="flowView" class="flowView hidden"></div>
+      </div>
+      <button type="button" class="pageArrow right" id="nextPage" aria-label="Next page">›</button>
+    </main>
+
+    <div id="alphaBar">
+      <div id="letters"></div>
+      <button type="button" id="sortBtn" title="Sort / group">⇅</button>
+    </div>
+
+    <section id="queueStrip" aria-label="Now playing and up next"></section>
+
+    <nav id="dock">
+      <button type="button" data-view="albums"><i>▣</i><span>Albums</span></button>
+      <button type="button" data-view="artists"><i>☺</i><span>Artists</span></button>
+      <button type="button" data-view="songs"><i>♪</i><span>Songs</span></button>
+      <button type="button" data-view="genres"><i>♫</i><span>Genres</span></button>
+      <button type="button" data-view="years"><i>▦</i><span>Years</span></button>
+      <button type="button" data-view="search"><i>⌕</i><span>Search</span></button>
+      <button type="button" data-view="playlist"><i>☰</i><span>Playlist</span></button>
+      <button type="button" id="backBtn"><i>↩</i><span>Back</span></button>
+      <button type="button" id="playBtn"><i>❚❚</i><span>Pause</span></button>
+      <button type="button" id="nextBtn"><i>⏭</i><span>Next</span></button>
+      <button type="button" id="volBtn"><i>🔊</i><span>Volume</span></button>
+      <button type="button" id="homeBtn"><i>⌂</i><span>Home</span></button>
+    </nav>
+  </div>
+
+  <div id="albumSheet" class="sheet hidden">
+    <div class="sheetCard">
+      <button type="button" class="closeX" data-close="albumSheet">✕</button>
+      <div class="albumHead">
+        <img id="albumCover" alt="">
+        <div>
+          <h2 id="albumTitle"></h2>
+          <p id="albumMeta"></p>
+          <div class="rowBtns">
+            <button type="button" id="albumQueueAll">Queue album</button>
+            <button type="button" id="albumPlayNow">Play album now</button>
+          </div>
+        </div>
+      </div>
+      <div id="albumTracks"></div>
+    </div>
+  </div>
+
+  <div id="searchSheet" class="sheet hidden">
+    <div class="sheetCard">
+      <button type="button" class="closeX" data-close="searchSheet">✕</button>
+      <h2>Search</h2>
+      <input id="searchInput" type="search" placeholder="Artist, album, or song" autocomplete="off">
+      <div id="searchHits"></div>
+      <div id="touchKeys" class="touchKeys"></div>
+    </div>
+  </div>
+
+  <div id="settingsSheet" class="sheet hidden">
+    <div class="sheetCard settingsCard">
+      <button type="button" class="closeX" data-close="settingsSheet">✕</button>
+      <h2>Jukebox settings</h2>
+      <div id="lockNote" class="banner">Party Mode is on. Enter the host PIN to change skip, volume, and library settings.</div>
+      <label>Host PIN <input id="pinInput" type="password" inputmode="numeric" autocomplete="current-password"></label>
+      <button type="button" id="unlockBtn">Unlock admin</button>
+      <label>Skin
+        <select id="skinSelect">
+          <option value="classic">Classic amber</option>
+          <option value="midnight">Midnight</option>
+          <option value="gold">Gold lounge</option>
+          <option value="ice">Ice blue</option>
+          <option value="neon">Neon club</option>
+        </select>
+      </label>
+      <label>Browse mode
+        <select id="browseMode">
+          <option value="grid">Cover grid</option>
+          <option value="carousel">3D Carousel</option>
+          <option value="coverflow">Cover Flow</option>
+          <option value="list">List</option>
+        </select>
+      </label>
+      <label>Crossfade <input id="crossfade" type="range" min="0" max="12" value="4"> <b id="crossfadeV">4s</b></label>
+      <label><input id="shuffleToggle" type="checkbox"> Shuffle queue</label>
+      <label>Repeat
+        <select id="repeatSelect"><option value="off">Off</option><option value="one">One</option><option value="all">All</option></select>
+      </label>
+      <label><input id="autoRandom" type="checkbox" checked> Auto-play a random track when the queue is empty</label>
+      <label><input id="partyToggle" type="checkbox" checked> Party Mode (lock skip, delete, volume, settings)</label>
+      <label>Volume cap <input id="volumeCap" type="range" min="0.2" max="1" step="0.05" value="0.9"></label>
+      <div class="rowBtns">
+        <button type="button" id="rescanBtn">Rescan Google Drive</button>
+        <button type="button" id="clearQueueBtn">Clear queue</button>
+      </div>
+      <p id="libNote" class="hint"></p>
+      <p class="hint">To stream the real library: share Google Drive folder <b>Jukebox Music</b> (<code>12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E</code>) as Anyone with the link can view, set Render env <code>GOOGLE_DRIVE_API_KEY</code>, and optionally <code>JUKEBOX_DRIVE_FOLDER_ID</code>. Then tap Rescan Google Drive. Karaoke keeps its own <code>GOOGLE_DRIVE_FOLDER_ID</code>.</p>
+      <div id="statsBox" class="hint"></div>
+    </div>
+  </div>
+
+  <div id="qrSheet" class="sheet hidden">
+    <div class="sheetCard qrCard">
+      <button type="button" class="closeX" data-close="qrSheet">✕</button>
+      <h2>Phone remote</h2>
+      <p>Scan to browse and add songs to the live club queue.</p>
+      <img id="qrImg" alt="QR code for jukebox remote">
+      <p id="qrUrl" class="hint"></p>
+    </div>
+  </div>
+
+  <div id="volSheet" class="volPop hidden">
+    <input id="volSlider" type="range" min="0" max="1" step="0.01" value="0.85">
+    <button type="button" id="muteBtn">Mute</button>
+  </div>
+
+  <div id="pinSheet" class="sheet hidden">
+    <div class="sheetCard">
+      <h2>Host PIN</h2>
+      <input id="pinPrompt" type="password" inputmode="numeric">
+      <div class="rowBtns">
+        <button type="button" id="pinOk">Unlock</button>
+        <button type="button" data-close="pinSheet">Cancel</button>
+      </div>
+      <p id="pinErr" class="err"></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <audio id="audioA" preload="auto"></audio>
+  <audio id="audioB" preload="auto"></audio>
+  <script src=/socket.io/socket.io.js></script>
+  <script src=/jukebox/jukebox.js></script>
+</body>
+</html>

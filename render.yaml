@@ -33,3 +33,5 @@ services:
         value: 1bDYLrU2vQ7sBy1zT284Uu1xCdUb_fak9
       - key: GOOGLE_DRIVE_API_KEY
         sync: false
+      - key: JUKEBOX_DRIVE_FOLDER_ID
+        value: 12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E
