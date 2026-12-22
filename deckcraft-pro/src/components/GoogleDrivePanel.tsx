@@ -4,6 +4,8 @@ import type { TrackRecord } from '../lib/db'
 import { safeHttpUrl } from '../lib/cloud'
 import {
   DRIVE_PRESETS,
+  clearGdriveCredentials,
+  flushGdriveSettings,
   folderPickerSupported,
   gdriveApiKey,
   gdriveAuthMode,
@@ -15,6 +17,7 @@ import {
   linkGdriveFolder,
   linkedGdriveFolderName,
   readDriveIndex,
+  restoreGdriveSettings,
   saveGdriveApiKey,
   saveGdriveAuthMode,
   saveGdriveClientId,
@@ -48,6 +51,8 @@ export function GoogleDrivePanel({
   const [shown, setShown] = useState(200)
   const [cachedAt, setCachedAt] = useState(0)
   const [setupOpen, setSetupOpen] = useState(() => !gdriveCredentialsSaved())
+  const [showKey, setShowKey] = useState(false)
+  const [savedOnDevice, setSavedOnDevice] = useState(() => gdriveCredentialsSaved())
   const revision = useCatalogRevision()
   const abortRef = useRef<AbortController | null>(null)
   const picker = folderPickerSupported()
@@ -56,6 +61,22 @@ export function GoogleDrivePanel({
 
   useEffect(() => {
     void linkedGdriveFolderName().then(setFolderName).catch(() => setFolderName(''))
+  }, [])
+
+  useEffect(() => {
+    let cancel = false
+    void restoreGdriveSettings().then(() => {
+      if (cancel) return
+      setApiKey(gdriveApiKey())
+      setClientId(gdriveClientId())
+      setFolderInput(gdriveOpenUrl() || gdriveFolderId())
+      setMode(gdriveAuthMode())
+      setSavedOnDevice(gdriveCredentialsSaved())
+      setSetupOpen(!gdriveCredentialsSaved())
+    })
+    return () => {
+      cancel = true
+    }
   }, [])
 
   useEffect(() => {
@@ -99,18 +120,26 @@ export function GoogleDrivePanel({
     }
   }
 
+  function rememberSaved() {
+    setSavedOnDevice(gdriveCredentialsSaved())
+    setSetupOpen(!gdriveCredentialsSaved())
+  }
+
   function saveSettings() {
-    const saved = saveGdriveFolder(folderInput)
+    const saved = folderInput.trim() ? saveGdriveFolder(folderInput) : { id: gdriveFolderId(), url: gdriveOpenUrl() }
     saveGdriveApiKey(apiKey)
     saveGdriveClientId(clientId)
     saveGdriveAuthMode(mode)
+    setApiKey(gdriveApiKey())
+    setClientId(gdriveClientId())
     setFolderInput(saved.url || saved.id)
-    setSetupOpen(!gdriveCredentialsSaved())
+    rememberSaved()
     return saved
   }
 
   async function scanFolder(refresh: boolean) {
     saveSettings()
+    await flushGdriveSettings()
     const controller = new AbortController()
     abortRef.current = controller
     setScanning(true)
@@ -168,14 +197,35 @@ export function GoogleDrivePanel({
         </div>
         <label className="od-field">
           Google Drive folder link or id
-          <input
-            data-testid="gdrive-folder"
-            value={folderInput}
-            onChange={(event) => setFolderInput(event.target.value)}
-            aria-label="Google Drive folder link or id"
-            placeholder="https://drive.google.com/drive/folders/…"
-            autoComplete="off"
-          />
+            <input
+              data-testid="gdrive-folder"
+              value={folderInput}
+              onChange={(event) => {
+                const next = event.target.value
+                setFolderInput(next)
+                if (!next.trim()) return
+                try {
+                  saveGdriveFolder(next)
+                } catch {
+                  /* keep typing until the folder link is complete */
+                }
+              }}
+              onBlur={() => {
+                if (!folderInput.trim()) {
+                  setFolderInput(gdriveOpenUrl() || gdriveFolderId())
+                  return
+                }
+                try {
+                  const saved = saveGdriveFolder(folderInput)
+                  setFolderInput(saved.url || saved.id)
+                } catch {
+                  setFolderInput(gdriveOpenUrl() || gdriveFolderId())
+                }
+              }}
+              aria-label="Google Drive folder link or id"
+              placeholder="https://drive.google.com/drive/folders/…"
+              autoComplete="off"
+            />
         </label>
         <div className="od-actions" role="radiogroup" aria-label="Google Drive access">
           <label>
@@ -184,7 +234,10 @@ export function GoogleDrivePanel({
               name="gdrive-mode"
               data-testid="gdrive-mode-key"
               checked={mode === 'key'}
-              onChange={() => setMode('key')}
+              onChange={() => {
+                setMode('key')
+                saveGdriveAuthMode('key')
+              }}
             />
             API key, link-shared folder
           </label>
@@ -194,32 +247,79 @@ export function GoogleDrivePanel({
               name="gdrive-mode"
               data-testid="gdrive-mode-oauth"
               checked={mode === 'oauth'}
-              onChange={() => setMode('oauth')}
+              onChange={() => {
+                setMode('oauth')
+                saveGdriveAuthMode('oauth')
+              }}
             />
             Google sign-in, private folder
           </label>
         </div>
         <label className="od-field">
-          Google API key
-          <input
-            data-testid="gdrive-key"
-            type="password"
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            aria-label="Google API key"
-            autoComplete="off"
-          />
+          <span className="gd-cred-label">
+            Google API key
+            {savedOnDevice && gdriveApiKey() ? <span className="gd-saved" data-testid="gdrive-saved">Saved on this device</span> : null}
+          </span>
+          <span className="gd-key-row">
+            <input
+              data-testid="gdrive-key"
+              type={showKey ? 'text' : 'password'}
+              value={apiKey}
+              onChange={(event) => {
+                const next = event.target.value
+                setApiKey(next)
+                if (next.trim()) {
+                  saveGdriveApiKey(next)
+                  rememberSaved()
+                }
+              }}
+              onBlur={() => {
+                if (apiKey.trim()) {
+                  saveGdriveApiKey(apiKey)
+                  setApiKey(gdriveApiKey())
+                } else if (gdriveApiKey()) {
+                  setApiKey(gdriveApiKey())
+                }
+                rememberSaved()
+              }}
+              aria-label="Google API key"
+              autoComplete="off"
+            />
+            <button type="button" data-testid="gdrive-key-toggle" onClick={() => setShowKey((value) => !value)}>
+              {showKey ? 'Hide' : 'Show'}
+            </button>
+          </span>
         </label>
         <label className="od-field">
-          OAuth client ID
+          <span className="gd-cred-label">
+            OAuth client ID
+            {savedOnDevice && gdriveClientId() && !gdriveApiKey() ? <span className="gd-saved" data-testid="gdrive-saved">Saved on this device</span> : null}
+          </span>
           <input
             data-testid="gdrive-client"
             value={clientId}
-            onChange={(event) => setClientId(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value
+              setClientId(next)
+              if (next.trim()) {
+                saveGdriveClientId(next)
+                rememberSaved()
+              }
+            }}
+            onBlur={() => {
+              if (clientId.trim()) {
+                saveGdriveClientId(clientId)
+                setClientId(gdriveClientId())
+              } else if (gdriveClientId()) {
+                setClientId(gdriveClientId())
+              }
+              rememberSaved()
+            }}
             aria-label="Google OAuth client ID"
             autoComplete="off"
           />
         </label>
+        <p data-testid="gdrive-saved-note">Saved keys stay on this device and this website address. A PC and an iPad keep separate copies, and deckcraft-pro.apps.grok.bot does not share them with tricity-club.onrender.com.</p>
         <div className="od-actions">
           <button
             type="button"
@@ -227,10 +327,27 @@ export function GoogleDrivePanel({
             disabled={busy}
             onClick={() => void run(async () => {
               const saved = saveSettings()
-              return saved.id ? `Saved ${gdriveFolderLabel(saved.id)}.` : 'Cleared the Google Drive folder.'
+              await flushGdriveSettings()
+              return saved.id ? `Saved ${gdriveFolderLabel(saved.id)} on this device.` : 'Google Drive settings saved on this device.'
             })}
           >
             Save Drive settings
+          </button>
+          <button
+            type="button"
+            data-testid="gdrive-clear"
+            disabled={busy || !savedOnDevice}
+            onClick={() => void run(async () => {
+              clearGdriveCredentials()
+              await flushGdriveSettings()
+              setApiKey('')
+              setClientId('')
+              setSavedOnDevice(false)
+              setSetupOpen(true)
+              return 'Cleared the saved Google Drive API key and client ID on this device.'
+            })}
+          >
+            Clear saved credentials
           </button>
           <button
             type="button"
@@ -285,14 +402,14 @@ export function GoogleDrivePanel({
           <li>Enable the Google Drive API.</li>
           <li>Create an API key. Restrict it to the Google Drive API, and allow these websites: {ORIGINS.join(' and ')}.</li>
           <li>In Google Drive, share the folder so anyone with the link can view it.</li>
-          <li>Paste the API key above, choose API key, and tap Save Drive settings.</li>
+          <li>Paste the API key above and choose API key. DeckCraft saves it on this device as soon as you paste it.</li>
         </ol>
         <strong>OAuth client ID, private folder</strong>
         <ol className="od-steps">
           <li>In the same Google Cloud project, set up the OAuth consent screen.</li>
           <li>Create an OAuth 2.0 Client ID for a Web application.</li>
           <li>Add both Authorized JavaScript origins: {ORIGINS[0]} and {ORIGINS[1]}.</li>
-          <li>Paste the client ID above, choose Google sign-in, and tap Save Drive settings.</li>
+          <li>Paste the client ID above and choose Google sign-in. DeckCraft saves it on this device as soon as you paste it.</li>
           <li>Tap Scan Folder and sign in with the Google account that owns the folder. DeckCraft asks only for read access.</li>
         </ol>
       </details>

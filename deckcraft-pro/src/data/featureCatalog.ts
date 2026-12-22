@@ -928,7 +928,7 @@ export const FEATURE_CATALOG: FeatureHelp[] = [
     shortSummary: 'Google Drive streams Jukebox Music, or any pasted Drive folder, onto Deck A and Deck B without copying the audio onto this device.',
     howToUse: [
       'Open Library, then Google Drive. Jukebox Music is the default folder, and Music for DJ is the other preset.',
-      'Save an API key for a link-shared folder, or an OAuth client ID for a private folder. The setup steps list both website addresses.',
+      'Paste an API key for a link-shared folder, or an OAuth client ID for a private folder. The key is saved on this device and this website address.',
       'Tap Scan Folder to read nested folders, or Refresh Folder after new uploads.',
       'Search by track name, artist, or folder path, then tap Load A or Load B.',
     ],
