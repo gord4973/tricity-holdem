@@ -194,6 +194,8 @@ function cleanLabel(s) {
     .replace(/\s*complete discography.*$/i, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\s]*[-–—]+[\s]*$/g, '')
     .trim();
 }
 
@@ -389,4 +391,5 @@ async function indexLibrary(onProgress) {
 
 module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE,
+  cleanLabel, parseArtistTitle, buildLibrary,
 };

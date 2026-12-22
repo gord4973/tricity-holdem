@@ -218,6 +218,32 @@ test('background library refresh does not reset now playing or the queue', async
   }
 });
 
+test('drive artist names strip trailing dashes and whitespace', () => {
+  const { cleanLabel, parseArtistTitle, buildLibrary } = require('../jukebox/drive');
+  assert.equal(cleanLabel('Aerosmith -'), 'Aerosmith');
+  assert.equal(cleanLabel('Aerosmith –  '), 'Aerosmith');
+  assert.equal(cleanLabel('Aerosmith—'), 'Aerosmith');
+  assert.equal(cleanLabel('Jay-Z'), 'Jay-Z');
+  assert.deepEqual(parseArtistTitle('Aerosmith - Dream On.mp3'), { artist: 'Aerosmith', title: 'Dream On' });
+  const lib = buildLibrary([
+    { id: 'aaaaaaaaaa1', name: '01 Dream On.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Aerosmith -', 'Greatest Hits', '01 Dream On.mp3'] },
+    { id: 'aaaaaaaaaa2', name: '01 Walk This Way.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Aerosmith', 'Toys in the Attic', '01 Walk This Way.mp3'] },
+  ]);
+  const artists = [...new Set(lib.albums.map(a => a.artist))];
+  assert.deepEqual(artists, ['Aerosmith']);
+  assert.equal(lib.tracks.every(t => t.artist === 'Aerosmith'), true);
+});
+
+test('jukebox stylesheet keeps a filled portrait stage and compact chrome', async () => {
+  const css = await (await get('/jukebox/jukebox.css')).text();
+  assert.ok(css.includes('height:100dvh'));
+  assert.ok(css.includes('flex:1 1 0'));
+  assert.ok(css.includes('min-height:0'));
+  assert.ok(css.includes('grid-template-columns:repeat(6,minmax(0,1fr))'));
+  assert.ok(css.includes('#letters{display:flex;flex-wrap:wrap'));
+  assert.ok(css.includes('flex:0 0 calc(50% - 6px)'));
+});
+
 test('existing casino root still redirects', async () => {
   const root = await get('/');
   assert.equal(root.status, 302);
