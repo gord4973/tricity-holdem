@@ -120,8 +120,24 @@ export function pauseYoutubeDeck(id: DeckId) {
   readyPlayer(id)?.pauseVideo()
 }
 
-export function seekYoutubeDeck(id: DeckId, seconds: number) {
-  readyPlayer(id)?.seekTo(Math.max(0, seconds), true)
+export function seekYoutubeDeck(id: DeckId, seconds: number, allowSeekAhead = true) {
+  readyPlayer(id)?.seekTo(Math.max(0, seconds), allowSeekAhead)
+}
+
+export function youtubeDeckRates(id: DeckId) {
+  const player = readyPlayer(id)
+  if (!player || typeof player.getAvailablePlaybackRates !== 'function') return [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+  try {
+    const rates = player.getAvailablePlaybackRates()
+    return rates?.length ? rates : [1]
+  } catch {
+    return [1]
+  }
+}
+
+export function nearestYoutubeRate(id: DeckId, rate: number) {
+  const available = youtubeDeckRates(id)
+  return available.reduce((best, value) => (Math.abs(value - rate) < Math.abs(best - rate) ? value : best), available[0] || 1)
 }
 
 export function rateYoutubeDeck(id: DeckId, rate: number) {
