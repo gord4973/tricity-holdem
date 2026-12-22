@@ -485,6 +485,195 @@ test('jukebox client filters by letter and uses queue gestures', async () => {
   assert.ok(js.includes("ui.view === 'artists'") && js.includes('cardMeta'));
 });
 
+test('search keyboard has a period key under delete', async () => {
+  const js = await (await get('/jukebox/jukebox.js')).text();
+  const keysMatch = js.match(/const keys = \[([^\]]+)\]/);
+  assert.ok(keysMatch, 'search keyboard keys array');
+  const keys = keysMatch[1].split(',').map(part => part.trim().replace(/^'|'$/g, ''));
+  assert.equal(keys.length, 40);
+  assert.equal(keys.length % 10, 0);
+  assert.equal(keys[29], '⌫');
+  assert.equal(keys[39], '.');
+  assert.equal(keys[38], '-');
+  assert.ok(js.includes("inp.value += k === ' ' ? ' ' : k.toLowerCase()"));
+});
+
+test('search matching ignores periods, apostrophes, and hyphens', () => {
+  const { matchQuery, foldSearch, Library } = require('../jukebox/library');
+  assert.equal(foldSearch('Mr. Bojangles'), 'mr bojangles');
+  assert.equal(foldSearch("Don't"), 'dont');
+  assert.equal(foldSearch('Jay-Z'), 'jay z');
+  const dotted = { title: 'Mr. Bojangles', artist: 'Nitty Gritty Dirt Band', album: 'Uncle Charlie', genre: 'Country' };
+  const plain = { title: 'Mr Bojangles', artist: 'Nitty Gritty Dirt Band', album: 'Uncle Charlie', genre: 'Country' };
+  const apostrophe = { title: "Don't Stop Believin'", artist: 'Journey', album: 'Escape', genre: 'Rock' };
+  assert.equal(matchQuery(dotted, 'mr. bojangles'), true);
+  assert.equal(matchQuery(dotted, 'mr bojangles'), true);
+  assert.equal(matchQuery(plain, 'mr. bojangles'), true);
+  assert.equal(matchQuery(plain, 'mr bojangles'), true);
+  assert.equal(matchQuery(apostrophe, 'dont'), true);
+  assert.equal(matchQuery(apostrophe, "don't"), true);
+  assert.equal(matchQuery(dotted, 'amber'), false);
+
+  const built = {
+    albums: [
+      { id: 'alb-bojangles', title: 'Uncle Charlie', artist: 'Nitty Gritty Dirt Band', tracks: ['trk-dotted', 'trk-plain'], trackCount: 2, cover: '', genre: 'Country', year: 1970 },
+    ],
+    tracks: [
+      { id: 'trk-dotted', title: 'Mr. Bojangles', artist: 'Nitty Gritty Dirt Band', album: 'Uncle Charlie', albumId: 'alb-bojangles', cover: '', url: '/x', genre: 'Country' },
+      { id: 'trk-plain', title: 'Mr Bojangles', artist: 'Nitty Gritty Dirt Band', album: 'Uncle Charlie', albumId: 'alb-bojangles', cover: '', url: '/y', genre: 'Country' },
+    ],
+    note: 'mock',
+    files: 2,
+  };
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const dottedHits = lib.search('mr. bojangles').filter(hit => hit.type === 'track').map(hit => hit.title).sort();
+  const plainHits = lib.search('mr bojangles').filter(hit => hit.type === 'track').map(hit => hit.title).sort();
+  assert.deepEqual(dottedHits, ['Mr Bojangles', 'Mr. Bojangles']);
+  assert.deepEqual(plainHits, ['Mr Bojangles', 'Mr. Bojangles']);
+});
+
+test('duplicate albums consolidate across folders, punctuation, and discs', () => {
+  const { buildLibrary, parseDiscLabel, normalizeAlbumTitle } = require('../jukebox/drive');
+  const { Library } = require('../jukebox/library');
+
+  assert.deepEqual(parseDiscLabel('Greatest Hits CD1'), { disc: 1, title: 'Greatest Hits' });
+  assert.deepEqual(parseDiscLabel('Greatest Hits CD 2'), { disc: 2, title: 'Greatest Hits' });
+  assert.deepEqual(parseDiscLabel('Disc 1'), { disc: 1, title: '' });
+  assert.equal(normalizeAlbumTitle('A Night at the Opera!'), normalizeAlbumTitle('a night at the opera'));
+
+  const built = buildLibrary([
+    { id: 'fffffffffff1', name: '01 Dream On.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Aerosmith', 'Greatest Hits', '01 Dream On.mp3'] },
+    { id: 'fffffffffff2', name: '02 Walk This Way.mp3', mimeType: 'audio/mpeg', path: ['Backup', 'Aerosmith', 'Greatest Hits', '02 Walk This Way.mp3'] },
+    { id: 'fffffffffff3', name: '01 Dream On.mp3', mimeType: 'audio/mpeg', path: ['Copies', 'aerosmith', 'greatest hits!', '01 Dream On.mp3'] },
+    { id: 'fffffffffff4', name: '01 Love of My Life.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Queen', 'A Night at the Opera CD1', '01 Love of My Life.mp3'] },
+    { id: 'fffffffffff5', name: '01 Bohemian Rhapsody.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Queen', 'A Night at the Opera CD2', '01 Bohemian Rhapsody.mp3'] },
+    { id: 'fffffffffff6', name: 'cover.jpg', mimeType: 'image/jpeg', path: ['Rock', 'Queen', 'A Night at the Opera CD2', 'cover.jpg'] },
+    { id: 'fffffffffff7', name: '01 Killer Queen.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Queen', 'Greatest Hits', '01 Killer Queen.mp3'] },
+    { id: 'fffffffffff8', name: '01 Rocket Man.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Elton John', 'Greatest Hits', '01 Rocket Man.mp3'] },
+    { id: 'fffffffffff9', name: '01 Stayin Alive.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Various Artists', 'Disco Hits', '01 Stayin Alive.mp3'] },
+    { id: 'ffffffffff10', name: '02 YMCA.mp3', mimeType: 'audio/mpeg', path: ['More Compilations', 'Library', 'Disco Hits', '02 YMCA.mp3'] },
+  ]);
+
+  const aerosmithHits = built.albums.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits' && a.artist === 'Aerosmith');
+  assert.equal(aerosmithHits.length, 1);
+  assert.equal(aerosmithHits[0].trackCount, 2);
+  assert.deepEqual(built.tracks.filter(t => t.albumId === aerosmithHits[0].id).map(t => t.title).sort(), ['Dream On', 'Walk This Way']);
+
+  const opera = built.albums.filter(a => normalizeAlbumTitle(a.title) === 'a night at the opera');
+  assert.equal(opera.length, 1);
+  assert.equal(opera[0].artist, 'Queen');
+  assert.equal(opera[0].trackCount, 2);
+  assert.equal(/\/api\/jukebox\/stream\//.test(opera[0].cover), true);
+  const operaTracks = built.tracks.filter(t => t.albumId === opera[0].id).sort((a, b) => (a.disc - b.disc) || (a.track - b.track));
+  assert.deepEqual(operaTracks.map(t => t.title), ['Love of My Life', 'Bohemian Rhapsody']);
+  assert.deepEqual(operaTracks.map(t => t.disc), [1, 2]);
+
+  const greatestHits = built.albums.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits');
+  assert.equal(greatestHits.length, 3);
+  assert.deepEqual(greatestHits.map(a => a.artist).sort(), ['Aerosmith', 'Elton John', 'Queen']);
+
+  const disco = built.albums.filter(a => normalizeAlbumTitle(a.title) === 'disco hits');
+  assert.equal(disco.length, 1);
+  assert.equal(disco[0].trackCount, 2);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const browsed = lib.browse({ view: 'albums' });
+  assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits').length, 3);
+  assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'a night at the opera').length, 1);
+  assert.equal(lib.albums.length, browsed.length);
+  assert.equal(lib.status().albums, lib.albums.length);
+});
+
+test('background Drive rescan never switches a loaded Drive library to Demo', async () => {
+  const { Library } = require('../jukebox/library');
+  const driveLib = {
+    ok: 1,
+    albums: [{ id: 'alb-drive', title: 'Drive Album', artist: 'Drive Artist', tracks: ['trk-drive'], trackCount: 1, cover: '/api/jukebox/stream/cover1' }],
+    tracks: [{ id: 'trk-drive', title: 'Drive Song', artist: 'Drive Artist', album: 'Drive Album', albumId: 'alb-drive', cover: '/api/jukebox/stream/cover1', url: '/api/jukebox/stream/trk-drive' }],
+    note: 'drive',
+    files: 1,
+  };
+  let phase = 'ok';
+  let release;
+  const lib = new Library({
+    driveConfigured: true,
+    scanDelayMs: 0,
+    indexLibrary: async () => {
+      if (phase === 'hang') await new Promise(resolve => { release = resolve; });
+      if (phase === 'fail') return { ok: 0, albums: [], tracks: [], error: 'Drive unavailable', note: 'Drive unavailable' };
+      if (phase === 'throw') throw new Error('Drive timed out');
+      return driveLib;
+    },
+  });
+  assert.equal(lib.status().demo, false);
+  assert.equal(lib.tracks.length, 0);
+  await lib.scan();
+  assert.equal(lib.mode, 'drive');
+  assert.equal(lib.status().demo, false);
+  assert.equal(lib.tracks[0].id, 'trk-drive');
+
+  phase = 'hang';
+  const pending = lib.scan();
+  for (let i = 0; i < 40 && !release; i++) await sleep(10);
+  assert.equal(lib.scanning, true);
+  assert.equal(lib.status().demo, false);
+  assert.equal(lib.mode, 'drive');
+  assert.equal(lib.catalog().demo, false);
+  assert.equal(lib.tracks[0].id, 'trk-drive');
+  assert.equal(lib.albums[0].id, 'alb-drive');
+  release();
+  await pending;
+  assert.equal(lib.status().demo, false);
+  assert.equal(lib.tracks[0].id, 'trk-drive');
+
+  phase = 'fail';
+  const failed = await lib.scan();
+  assert.equal(failed.demo, false);
+  assert.equal(lib.mode, 'drive');
+  assert.equal(lib.tracks[0].id, 'trk-drive');
+  assert.equal(lib.albums.length, 1);
+
+  phase = 'throw';
+  const timedOut = await lib.scan();
+  assert.equal(timedOut.demo, false);
+  assert.equal(lib.tracks[0].title, 'Drive Song');
+  assert.equal(lib.status().demo, false);
+});
+
+test('client with a Drive library ignores transient demo payloads during a scan', () => {
+  const Sync = require('../public/jukebox/library-sync');
+  const drive = {
+    demo: false,
+    mode: 'drive',
+    scanning: false,
+    tracks: [{ id: 'trk-drive', title: 'Drive Song' }],
+    albums: [{ id: 'alb-drive', title: 'Drive Album' }],
+  };
+  const demoScan = { demo: true, mode: 'demo', scanning: true, tracks: [{ id: 'amber-nights-1' }], albums: [{ id: 'amber-nights' }] };
+  assert.equal(Sync.shouldIgnoreLibraryPayload(drive, demoScan), true);
+  assert.equal(Sync.shouldIgnoreLibraryPayload(drive, { demo: true, scanning: false, tracks: [] }), true);
+  assert.equal(Sync.shouldIgnoreLibraryPayload(null, demoScan), false);
+  assert.equal(Sync.shouldIgnoreLibraryPayload(drive, { demo: false, scanning: true, tracks: drive.tracks, albums: drive.albums }), false);
+  assert.equal(Sync.shouldShowDriveSearchOverlay(null, { driveConfigured: true, scanning: true, demo: false, tracks: [] }), true);
+  assert.equal(Sync.shouldShowDriveSearchOverlay(drive, demoScan), false);
+
+  const store = {
+    data: {},
+    getItem(key) { return this.data[key] || null; },
+    setItem(key, value) { this.data[key] = String(value); },
+  };
+  assert.equal(Sync.writeCachedDriveLibrary(drive, store), true);
+  const cached = Sync.readCachedDriveLibrary(store);
+  assert.equal(cached.demo, false);
+  assert.equal(cached.tracks[0].id, 'trk-drive');
+  store.setItem = () => { throw new Error('quota'); };
+  assert.equal(Sync.writeCachedDriveLibrary(drive, store), false);
+});
+
 test('jukebox stylesheet keeps a filled portrait stage and compact chrome', async () => {
   const css = await (await get('/jukebox/jukebox.css')).text();
   assert.ok(css.includes('height:100dvh'));
@@ -493,6 +682,10 @@ test('jukebox stylesheet keeps a filled portrait stage and compact chrome', asyn
   assert.ok(css.includes('grid-template-columns:repeat(6,minmax(0,1fr))'));
   assert.ok(css.includes('#letters{display:flex;flex-wrap:wrap'));
   assert.ok(css.includes('flex:0 0 calc(50% - 6px)'));
+  assert.ok(css.includes('.searchView .hit{') && css.includes('padding-inline:10px'));
+  assert.ok(css.includes('.searchView .hit > div{min-width:0;padding-inline:4px;flex:0 0 auto}'));
+  assert.ok(css.includes('.slot > div{min-width:0;overflow:hidden;padding-inline:8px}'));
+  assert.ok(css.includes('.nowCard{padding:10px 12px;padding-inline:12px'));
 });
 
 test('existing casino root still redirects', async () => {

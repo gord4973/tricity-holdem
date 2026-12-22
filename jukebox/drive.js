@@ -349,6 +349,200 @@ function canonicalizeArtists(albums, tracks) {
   return best;
 }
 
+function parseDiscLabel(name) {
+  const s = String(name || '').trim();
+  const only = s.match(/^(?:cd|disc|disk)\s*[-.]?\s*(\d{1,2})$/i);
+  if (only) return { disc: Number(only[1]) || 0, title: '' };
+  const m = s.match(/^(.*?)(?:[\s._\-–—(\[]+)(?:cd|disc|disk)\s*[-.]?\s*(\d{1,2})\s*[)\]]?\s*$/i);
+  if (m && String(m[1] || '').trim()) return { disc: Number(m[2]) || 0, title: String(m[1]).replace(/[\s._\-–—(\[]+$/, '').trim() };
+  return { disc: 0, title: s };
+}
+
+function displayAlbumTitle(title) {
+  const parsed = parseDiscLabel(cleanLabel(title));
+  return parsed.title || cleanLabel(title) || String(title || '').trim();
+}
+
+function normalizeAlbumTitle(title) {
+  return displayAlbumTitle(title)
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9\u00c0-\u024f]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeTrackTitle(title) {
+  return String(title || '')
+    .trim()
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9\u00c0-\u024f]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isCompilationArtist(artist) {
+  const key = artistKey(artist);
+  return !key || key === 'various artists' || key === 'various' || key === 'va' || key === 'library' || key === 'unknown artist';
+}
+
+function albumIsCompilation(album, tracksById) {
+  if (isCompilationArtist(album && album.artist)) return true;
+  const artists = new Set();
+  for (const id of (album && album.tracks) || []) {
+    const track = tracksById.get(id);
+    const key = artistKey(track && track.artist);
+    if (key) artists.add(key);
+  }
+  return artists.size > 1;
+}
+
+function coverScore(url) {
+  const s = String(url || '');
+  if (!s) return 0;
+  if (/\/api\/jukebox\/stream\//.test(s) || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(s)) return 3;
+  if (/\/api\/jukebox\/demo-cover\//.test(s)) return 2;
+  return 1;
+}
+
+function preferAlbumTitle(current, candidate) {
+  const a = displayAlbumTitle(current);
+  const b = displayAlbumTitle(candidate);
+  if (!a) return b;
+  if (!b) return a;
+  const sa = artistCaseScore(a);
+  const sb = artistCaseScore(b);
+  if (sb !== sa) return sb > sa ? b : a;
+  return a.length >= b.length ? a : b;
+}
+
+function betterTrack(current, candidate) {
+  if (!current) return candidate;
+  if (!candidate) return current;
+  const score = t => (Number(t.duration) || 0) + coverScore(t.cover) * 10 + (t.title ? 1 : 0);
+  return score(candidate) > score(current) ? candidate : current;
+}
+
+function consolidateAlbums(albums, tracks) {
+  const albumList = (albums || []).map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
+  const trackList = (tracks || []).map(t => ({ ...t }));
+  const tracksById = new Map(trackList.map(t => [t.id, t]));
+  const items = albumList.map(album => ({
+    album,
+    titleKey: normalizeAlbumTitle(album.title),
+    artistKey: artistKey(album.artist),
+    compilation: albumIsCompilation(album, tracksById),
+  }));
+  const parent = items.map((_, i) => i);
+  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const union = (i, j) => {
+    const a = find(i), b = find(j);
+    if (a !== b) parent[b] = a;
+  };
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (!items[i].titleKey || items[i].titleKey !== items[j].titleKey) continue;
+      if (items[i].artistKey && items[i].artistKey === items[j].artistKey) union(i, j);
+      else if (items[i].compilation && items[j].compilation) union(i, j);
+    }
+  }
+
+  const groups = new Map();
+  items.forEach((item, i) => {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(item);
+  });
+
+  const keptTracks = new Set();
+  const mergedAlbums = [];
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      const album = group[0].album;
+      album.title = displayAlbumTitle(album.title) || album.title;
+      for (const id of album.tracks) keptTracks.add(id);
+      album.trackCount = album.tracks.length;
+      mergedAlbums.push(album);
+      continue;
+    }
+
+    const primary = group.slice().sort((a, b) => (b.album.tracks.length - a.album.tracks.length) || String(a.album.id).localeCompare(String(b.album.id)))[0].album;
+    let title = primary.title;
+    let artist = primary.artist;
+    let year = Number(primary.year) || 0;
+    let genre = primary.genre || '';
+    let cover = primary.cover || '';
+    const ordered = [];
+    for (const item of group) {
+      title = preferAlbumTitle(title, item.album.title);
+      artist = preferArtistName(artist, item.album.artist);
+      if (!year && item.album.year) year = Number(item.album.year) || 0;
+      if ((!genre || genre === 'Library') && item.album.genre && item.album.genre !== 'Library') genre = item.album.genre;
+      else if (!genre && item.album.genre) genre = item.album.genre;
+      if (coverScore(item.album.cover) > coverScore(cover)) cover = item.album.cover;
+      const discHint = parseDiscLabel(item.album.title).disc;
+      for (const id of item.album.tracks) {
+        const track = tracksById.get(id);
+        if (!track) continue;
+        if (!track.disc && discHint) track.disc = discHint;
+        ordered.push(track);
+      }
+    }
+    ordered.sort((a, b) => (Number(a.disc) || 1) - (Number(b.disc) || 1) || (Number(a.track) || 0) - (Number(b.track) || 0) || String(a.title).localeCompare(String(b.title)));
+
+    const chosen = [];
+    const seen = new Map();
+    for (const track of ordered) {
+      const key = normalizeTrackTitle(track.title) + '|' + artistKey(track.artist);
+      if (!seen.has(key)) {
+        seen.set(key, track);
+        chosen.push(track);
+      } else {
+        const winner = betterTrack(seen.get(key), track);
+        if (winner !== seen.get(key)) {
+          const idx = chosen.indexOf(seen.get(key));
+          if (idx >= 0) chosen[idx] = winner;
+          seen.set(key, winner);
+        }
+      }
+    }
+
+    const merged = {
+      ...primary,
+      title: displayAlbumTitle(title) || title,
+      artist,
+      year,
+      genre: genre || primary.genre || 'Library',
+      cover: cover || primary.cover || '',
+      tracks: chosen.map(t => t.id),
+      trackCount: chosen.length,
+    };
+    for (const track of chosen) {
+      track.album = merged.title;
+      track.albumId = merged.id;
+      if (merged.cover) track.cover = merged.cover;
+      if (!track.year && merged.year) track.year = merged.year;
+      if ((!track.genre || track.genre === 'Library') && merged.genre) track.genre = merged.genre;
+      keptTracks.add(track.id);
+    }
+    mergedAlbums.push(merged);
+  }
+
+  const nextTracks = trackList.filter(t => keptTracks.has(t.id) || !albumList.some(a => (a.tracks || []).includes(t.id)));
+  for (const album of mergedAlbums) {
+    for (const id of album.tracks) {
+      const track = nextTracks.find(t => t.id === id);
+      if (track) {
+        track.album = album.title;
+        track.albumId = album.id;
+      }
+    }
+  }
+  mergedAlbums.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+  return { albums: mergedAlbums, tracks: nextTracks };
+}
+
 function pickCover(images) {
   if (!images.length) return null;
   return images.find(f => COVER_NAMES.test(f.name)) || images.find(f => IMAGE_RE.test(f.name)) || images[0];
@@ -375,21 +569,33 @@ function buildLibrary(files) {
     let album = 'Singles';
     let genre = 'Library';
     let year = 0;
-    if (folders.length >= 2) {
+    let disc = 0;
+    const leaf = folders.length ? cleanLabel(folders[folders.length - 1]) : '';
+    const discLabel = parseDiscLabel(leaf);
+    if (discLabel.disc && !discLabel.title && folders.length >= 2) {
+      disc = discLabel.disc;
+      const albumFolder = cleanLabel(folders[folders.length - 2]);
+      album = displayAlbumTitle(albumFolder) || albumFolder || album;
+      artist = cleanArtist(folders[folders.length - 3] || albumFolder) || artist;
+      year = yearFrom(albumFolder) || yearFrom(leaf);
+      if (folders.length >= 4) genre = cleanLabel(folders[0]) || genre;
+    } else if (folders.length >= 2) {
       artist = cleanArtist(folders[folders.length - 2]) || artist;
-      album = cleanLabel(folders[folders.length - 1]) || album;
-      year = yearFrom(folders[folders.length - 1]) || yearFrom(folders[folders.length - 2]);
+      album = displayAlbumTitle(leaf) || leaf || album;
+      if (discLabel.disc) disc = discLabel.disc;
+      year = yearFrom(leaf) || yearFrom(folders[folders.length - 2]);
       if (folders.length >= 3) genre = cleanLabel(folders[0]) || genre;
     } else if (folders.length === 1) {
       const folder = cleanArtist(folders[0]);
       year = yearFrom(folders[0]);
       if (year && /[-–]/.test(folders[0])) {
-        album = cleanLabel(folders[0].replace(/^\s*(?:19|20)\d{2}\s*[-–.]\s*/, '')) || folder;
+        album = displayAlbumTitle(folders[0].replace(/^\s*(?:19|20)\d{2}\s*[-–.]\s*/, '')) || folder;
         artist = folder;
       } else {
         artist = folder || artist;
-        album = folder || album;
+        album = displayAlbumTitle(folders[0]) || folder || album;
       }
+      if (discLabel.disc) disc = discLabel.disc;
     }
     const albumId = 'alb-' + crypto.createHash('sha1').update(dir || album).digest('hex').slice(0, 12);
     const albumTracks = [];
@@ -407,6 +613,7 @@ function buildLibrary(files) {
         album,
         albumId,
         track: parseTrackNumber(f.name) || (i + 1),
+        disc: disc || 1,
         year: year || yearFrom(f.name),
         genre,
         duration: 0,
@@ -434,8 +641,8 @@ function buildLibrary(files) {
     });
   }
   canonicalizeArtists(albums, tracks);
-  albums.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
-  return { albums, tracks };
+  const consolidated = consolidateAlbums(albums, tracks);
+  return consolidated;
 }
 
 function coverSvg(album) {
@@ -525,4 +732,5 @@ module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE, PLAYLIST_RE,
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
   cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
+  parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums,
 };

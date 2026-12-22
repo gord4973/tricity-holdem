@@ -15,8 +15,20 @@ function esc(s) {
 }
 
 async function load() {
-  const lib = await (await fetch('/api/jukebox/library')).json();
-  $('modePill').textContent = lib.demo ? 'DEMO' : 'DRIVE';
+  const Sync = window.JukeboxLibrarySync || {};
+  const cached = typeof Sync.readCachedDriveLibrary === 'function' ? Sync.readCachedDriveLibrary() : null;
+  if (!ui.library && cached) ui.library = cached;
+  let lib = null;
+  try { lib = await (await fetch('/api/jukebox/library')).json(); } catch (e) { lib = null; }
+  if (lib && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library || cached, lib)) {
+    lib = ui.library || cached;
+  }
+  if (lib) ui.library = lib;
+  else if (!ui.library && cached) ui.library = cached;
+  if (ui.library && typeof Sync.isDriveLibrary === 'function' && Sync.isDriveLibrary(ui.library) && typeof Sync.writeCachedDriveLibrary === 'function') {
+    Sync.writeCachedDriveLibrary(ui.library);
+  }
+  $('modePill').textContent = ui.library && ui.library.demo ? 'DEMO' : 'DRIVE';
   await browse();
 }
 
@@ -90,7 +102,11 @@ function setScanBadge(msg, show) {
 }
 sock.on('connect', () => sock.emit('hello', { role: 'remote', name: 'Phone' }));
 sock.on('state', st => { ui.state = st; renderNow(); if (ui.view === 'playlist' && !queueHold) renderQueueList(); });
-sock.on('library', () => load());
+sock.on('library', payload => {
+  const Sync = window.JukeboxLibrarySync || {};
+  if (payload && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library, payload)) return;
+  load();
+});
 sock.on('scan', info => {
   if (info && (info.scanning || info.started)) setScanBadge('Checking Drive for new music…', true);
   else if (info && info.addedTracks > 0) {

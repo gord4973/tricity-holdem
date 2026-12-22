@@ -82,6 +82,31 @@ function showLoad(on) {
     $('loadFill').style.width = ui.loadPct + '%';
   }, 700);
 }
+function showDriveSearch(on) {
+  const card = $('loadCard');
+  if (!card) return;
+  if (!on) {
+    showLoad(false);
+    return;
+  }
+  card.classList.remove('hidden');
+  clearInterval(showLoad._tm);
+  $('loadStatus').textContent = 'Searching for new music…';
+  $('loadFill').style.width = '28%';
+}
+function librarySync() {
+  return window.JukeboxLibrarySync || {};
+}
+function applyLibraryChrome() {
+  const lib = ui.library || {};
+  const drive = !lib.demo;
+  $('modePill').textContent = drive ? 'DRIVE' : 'DEMO';
+  const banner = $('setupBanner');
+  if (lib.demo) {
+    banner.classList.remove('hidden');
+    banner.innerHTML = '<b>Demo mode.</b> Share Jukebox Music as Anyone with the link and set GOOGLE_DRIVE_API_KEY. The jukebox checks Drive automatically when it opens. Details are in Settings.';
+  } else banner.classList.add('hidden');
+}
 function fmt(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
@@ -139,24 +164,56 @@ function maxPage() {
 }
 function allTracks() { return (ui.library && ui.library.tracks) || []; }
 function allAlbums() { return (ui.library && ui.library.albums) || []; }
-
-async function loadLibrary() {
-  const cold = !ui.library || !(ui.library.tracks || []).length;
-  if (cold) showLoad(true);
-  ui.library = await (await fetch('/api/jukebox/library')).json();
-  $('modePill').textContent = ui.library.demo ? 'DEMO' : 'DRIVE';
-  const banner = $('setupBanner');
-  if (ui.library.demo) {
-    banner.classList.remove('hidden');
-    banner.innerHTML = '<b>Demo mode.</b> Share Jukebox Music as Anyone with the link and set GOOGLE_DRIVE_API_KEY. The jukebox checks Drive automatically when it opens. Details are in Settings.';
-  } else banner.classList.add('hidden');
-  await refreshBrowse();
-  if ((ui.library.tracks || []).length) showLoad(false);
-  else showLoad(true);
+function foldSearch(value) {
+  return String(value || '').toLowerCase().replace(/['’]/g, '').replace(/[.\-]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function searchIncludes(hay, needle) {
+  const h = String(hay || '').toLowerCase();
+  const n = String(needle || '').trim().toLowerCase();
+  if (!n) return false;
+  if (h.includes(n)) return true;
+  const foldedNeedle = foldSearch(n);
+  return !!(foldedNeedle && foldSearch(h).includes(foldedNeedle));
 }
 
-async function refreshBrowse() {
-  hideDetail();
+async function loadLibrary(opts) {
+  const silent = !!(opts && opts.silent);
+  const Sync = librarySync();
+  const cached = typeof Sync.readCachedDriveLibrary === 'function' ? Sync.readCachedDriveLibrary() : null;
+  if (!ui.library && cached) {
+    ui.library = cached;
+    applyLibraryChrome();
+    await refreshBrowse({ silent: true });
+    showDriveSearch(false);
+  }
+  const hadDrive = typeof Sync.isDriveLibrary === 'function' && Sync.isDriveLibrary(ui.library);
+  if (!hadDrive && !silent) showLoad(true);
+  let incoming = null;
+  try { incoming = await (await fetch('/api/jukebox/library')).json(); } catch (e) { incoming = null; }
+  if (incoming && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library || cached, incoming)) {
+    incoming = ui.library || cached;
+  }
+  if (incoming) ui.library = incoming;
+  else if (!ui.library && cached) ui.library = cached;
+  if (typeof Sync.isDriveLibrary === 'function' && Sync.isDriveLibrary(ui.library) && typeof Sync.writeCachedDriveLibrary === 'function') {
+    Sync.writeCachedDriveLibrary(ui.library);
+  }
+  applyLibraryChrome();
+  const waitingForDrive = typeof Sync.shouldShowDriveSearchOverlay === 'function' && Sync.shouldShowDriveSearchOverlay(ui.library, incoming || ui.library);
+  if (waitingForDrive) {
+    showDriveSearch(true);
+    return;
+  }
+  await refreshBrowse({ silent: silent || hadDrive });
+  if ((ui.library && ui.library.tracks || []).length) showDriveSearch(false);
+  else if (ui.library && ui.library.demo) showLoad(true);
+  else showDriveSearch(!!(ui.library && ui.library.driveConfigured));
+}
+
+async function refreshBrowse(opts) {
+  const silent = !!(opts && opts.silent);
+  const keepDetail = silent && ui.detail;
+  if (!silent) hideDetail();
   if (ui.view === 'playlist') {
     renderPlaylist();
     return;
@@ -184,6 +241,10 @@ async function refreshBrowse() {
   }
   applyLetterFilter();
   ui.page = Math.min(ui.page, maxPage());
+  if (keepDetail) {
+    renderDetail();
+    return;
+  }
   renderStage();
 }
 function jumpToLetter(letter, animate) {
@@ -713,13 +774,13 @@ async function runSearch(q) {
   const hits = [];
   if (needle) {
     for (const t of allTracks()) {
-      if ([t.title, t.artist, t.album, t.genre].join(' ').toLowerCase().includes(needle)) hits.push({ type: 'track', id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover });
+      if (searchIncludes([t.title, t.artist, t.album, t.genre].join(' '), needle)) hits.push({ type: 'track', id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover });
       if (hits.length >= 16) break;
     }
     if (hits.length < 16) {
       const seen = new Set();
       for (const a of allAlbums()) {
-        if (!seen.has(a.artist) && (String(a.artist).toLowerCase().includes(needle) || String(a.genre || '').toLowerCase().includes(needle))) {
+        if (!seen.has(a.artist) && (searchIncludes(a.artist, needle) || searchIncludes(a.genre, needle))) {
           seen.add(a.artist);
           hits.push({ type: 'artist', id: 'art-' + a.artist, title: a.artist, artist: a.artist, album: a.title, cover: a.cover });
         }
@@ -728,7 +789,7 @@ async function runSearch(q) {
     }
     if (hits.length < 16) {
       for (const a of allAlbums()) {
-        if (String(a.title + ' ' + (a.genre || '')).toLowerCase().includes(needle)) hits.push({ type: 'album', id: a.id, title: a.title, artist: a.artist, album: a.title, cover: a.cover });
+        if (searchIncludes(String(a.title || '') + ' ' + String(a.genre || ''), needle)) hits.push({ type: 'album', id: a.id, title: a.title, artist: a.artist, album: a.title, cover: a.cover });
         if (hits.length >= 16) break;
       }
     }
@@ -743,7 +804,7 @@ async function runSearch(q) {
 }
 
 function buildKeys() {
-  const keys = ['1','2','3','4','5','6','7','8','9','0','Q','W','E','R','T','Y','U','I','O','P','A','S','D','F','G','H','J','K','L','⌫','Z','X','C','V','B','N','M',' ','-'];
+  const keys = ['1','2','3','4','5','6','7','8','9','0','Q','W','E','R','T','Y','U','I','O','P','A','S','D','F','G','H','J','K','L','⌫','Z','X','C','V','B','N','M',' ','-','.'];
   $('touchKeys').innerHTML = keys.map(k => '<button type="button" data-k="' + k + '">' + (k === ' ' ? '␣' : k) + '</button>').join('');
   $('touchKeys').onclick = e => {
     const k = e.target.dataset.k; if (!k) return;
@@ -856,10 +917,17 @@ sock.on('tick', t => {
   if (ui.state.now && t.duration) ui.state.now.duration = t.duration;
   if (!queueHold) renderQueue();
 });
-sock.on('library', () => loadLibrary());
+sock.on('library', payload => {
+  const Sync = librarySync();
+  if (payload && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library, payload)) return;
+  loadLibrary({ silent: true });
+});
 sock.on('scan', info => {
   applyScanStatus(info);
-  if (info && !info.scanning) loadLibrary();
+  if (info && (info.scanning || info.started) && librarySync().shouldShowDriveSearchOverlay && librarySync().shouldShowDriveSearchOverlay(ui.library, info)) {
+    showDriveSearch(true);
+  }
+  if (info && !info.scanning) loadLibrary({ silent: true });
 });
 
 document.querySelectorAll('#dock [data-view]').forEach(b => b.onclick = () => {
@@ -973,7 +1041,7 @@ $('rescanBtn').onclick = async () => {
   const j = await r.json();
   applyScanStatus({ ...j, scanning: 0 });
   toast(j.ok ? (j.note || 'Scan complete') : (j.error || 'Scan failed'));
-  loadLibrary();
+  loadLibrary({ silent: true });
 };
 $('clearQueueBtn').onclick = async () => { if (!await needPin()) return; control('clear'); };
 
