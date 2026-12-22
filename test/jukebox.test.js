@@ -311,6 +311,180 @@ test('numbered compilation filenames drop track prefixes from artist names', () 
   assert.equal(lib.browse({ view: 'artists', letter: 'Q' }).some(item => item.artist === 'Queen'), true);
 });
 
+test('playlist files are never indexed as audio tracks', () => {
+  const { isAudioFile, isPlaylistFile, buildLibrary } = require('../jukebox/drive');
+  assert.equal(isPlaylistFile({ name: 'Road Songs.m3u', mimeType: 'audio/x-mpegurl' }), true);
+  assert.equal(isPlaylistFile({ name: 'live.m3u8', mimeType: 'application/vnd.apple.mpegurl' }), true);
+  assert.equal(isPlaylistFile({ name: 'hits.pls', mimeType: 'audio/x-scpls' }), true);
+  assert.equal(isAudioFile({ name: 'Road Songs.m3u', mimeType: 'audio/x-mpegurl' }), false);
+  assert.equal(isAudioFile({ name: 'live.m3u8', mimeType: 'audio/mpegurl' }), false);
+  assert.equal(isAudioFile({ name: 'hits.pls', mimeType: 'audio/x-scpls' }), false);
+  assert.equal(isAudioFile({ name: 'song.mp3', mimeType: 'audio/mpeg' }), true);
+  assert.equal(isAudioFile({ name: 'song.opus', mimeType: 'audio/ogg' }), true);
+  const lib = buildLibrary([
+    { id: 'cccccccccc1', name: '01 Real Song.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Queen', 'Hits', '01 Real Song.mp3'] },
+    { id: 'cccccccccc2', name: 'Hits.m3u', mimeType: 'audio/x-mpegurl', path: ['Rock', 'Queen', 'Hits', 'Hits.m3u'] },
+    { id: 'cccccccccc3', name: 'Hits.m3u8', mimeType: 'application/vnd.apple.mpegurl', path: ['Rock', 'Queen', 'Hits', 'Hits.m3u8'] },
+    { id: 'cccccccccc4', name: 'Hits.pls', mimeType: 'audio/x-scpls', path: ['Rock', 'Queen', 'Hits', 'Hits.pls'] },
+  ]);
+  assert.equal(lib.tracks.length, 1);
+  assert.equal(lib.tracks[0].title, 'Real Song');
+  assert.equal(lib.tracks.some(t => /\.(m3u8?|pls)$/i.test(t.title) || /Hits\.m3u/i.test(t.title)), false);
+});
+
+test('bare-number compilation filenames never become the artist', () => {
+  const { parseArtistTitle, parseTrackNumber, cleanArtist, buildLibrary } = require('../jukebox/drive');
+  const { Library } = require('../jukebox/library');
+  assert.equal(parseTrackNumber('10 - Forever Young.mp3'), 10);
+  assert.deepEqual(parseArtistTitle('10 - Forever Young.mp3'), { artist: '', title: 'Forever Young' });
+  assert.deepEqual(parseArtistTitle('11 - Some Song.mp3'), { artist: '', title: 'Some Song' });
+  assert.deepEqual(parseArtistTitle('10 - Queen - Bohemian Rhapsody.mp3'), { artist: 'Queen', title: 'Bohemian Rhapsody' });
+  assert.deepEqual(parseArtistTitle('21 - Madonna - Like a Prayer.mp3'), { artist: 'Madonna', title: 'Like a Prayer' });
+  assert.equal(cleanArtist('10'), '');
+  assert.equal(cleanArtist('31'), '');
+  assert.equal(cleanArtist('311'), '311');
+  assert.equal(cleanArtist('1975'), '1975');
+  assert.deepEqual(parseArtistTitle('311 - Down.mp3'), { artist: '311', title: 'Down' });
+
+  const built = buildLibrary([
+    { id: 'dddddddddd1', name: '10 - Forever Young.mp3', mimeType: 'audio/mpeg', path: ['Top 100 Hits Forever Hits', '10 - Forever Young.mp3'] },
+    { id: 'dddddddddd2', name: '11 - Born to Be Wild.mp3', mimeType: 'audio/mpeg', path: ['Harley Davidson Road Songs', '11 - Born to Be Wild.mp3'] },
+    { id: 'dddddddddd3', name: '12 - Queen - Bohemian Rhapsody.mp3', mimeType: 'audio/mpeg', path: ['Rolling Stone 500', '12 - Queen - Bohemian Rhapsody.mp3'] },
+    { id: 'dddddddddd4', name: '13 - Title Track.mp3', mimeType: 'audio/mpeg', path: ['The Descendants', '13 - Title Track.mp3'] },
+  ]);
+  assert.equal(built.tracks.every(t => !/^\d{1,2}$/.test(t.artist)), true);
+  const byTitle = Object.fromEntries(built.tracks.map(t => [t.title, t]));
+  assert.equal(byTitle['Forever Young'].artist, 'Top 100 Hits Forever Hits');
+  assert.equal(byTitle['Born to Be Wild'].artist, 'Harley Davidson Road Songs');
+  assert.equal(byTitle['Bohemian Rhapsody'].artist, 'Queen');
+  assert.equal(byTitle['Title Track'].artist, 'The Descendants');
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const artists = lib.browse({ view: 'artists' }).map(item => item.artist);
+  assert.equal(artists.some(name => /^\d{1,2}$/.test(name)), false);
+});
+
+test('artists that differ only by capitalization merge to one canonical name', () => {
+  const { buildLibrary, canonicalizeArtists } = require('../jukebox/drive');
+  const { Library } = require('../jukebox/library');
+  const built = buildLibrary([
+    { id: 'eeeeeeeeee1', name: '01 Like a Prayer.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'MADONNA', 'Like a Prayer', '01 Like a Prayer.mp3'] },
+    { id: 'eeeeeeeeee2', name: 'Madonna - Vogue.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'Madonna', 'Vogue', 'Madonna - Vogue.mp3'] },
+    { id: 'eeeeeeeeee3', name: '01 It Must Have Been Love.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'ROXETTE', 'Joyride', '01 It Must Have Been Love.mp3'] },
+    { id: 'eeeeeeeeee4', name: 'Roxette - Listen To Your Heart.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'Roxette', 'Look Sharp', 'Roxette - Listen To Your Heart.mp3'] },
+    { id: 'eeeeeeeeee5', name: '01 Dream On.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'aerosmith', 'Hits', '01 Dream On.mp3'] },
+    { id: 'eeeeeeeeee6', name: 'Aerosmith - Walk This Way.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Aerosmith', 'Toys', 'Aerosmith - Walk This Way.mp3'] },
+  ]);
+  const artists = [...new Set(built.tracks.map(t => t.artist))].sort();
+  assert.deepEqual(artists, ['Aerosmith', 'Madonna', 'Roxette']);
+  assert.equal(built.albums.every(a => ['Aerosmith', 'Madonna', 'Roxette'].includes(a.artist)), true);
+  const mixed = [{ artist: 'MADONNA' }, { artist: 'Madonna' }];
+  canonicalizeArtists([], mixed);
+  assert.deepEqual(mixed.map(t => t.artist), ['Madonna', 'Madonna']);
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const browse = lib.browse({ view: 'artists' }).map(item => item.artist).sort();
+  assert.deepEqual(browse, ['Aerosmith', 'Madonna', 'Roxette']);
+});
+
+test('A-Z browse filter keeps only names starting with the chosen letter', () => {
+  const { Library, letterOf } = require('../jukebox/library');
+  const lib = new Library();
+  lib.rebuild();
+  assert.equal(letterOf('Madonna'), 'M');
+  assert.equal(letterOf('10cc'), '#');
+  assert.equal(letterOf('The Amber Lights'), 'T');
+  const allArtists = lib.browse({ view: 'artists' });
+  const cArtists = lib.browse({ view: 'artists', letter: 'C' });
+  assert.ok(cArtists.length >= 1);
+  assert.equal(cArtists.every(item => letterOf(item.artist) === 'C'), true);
+  assert.ok(cArtists.length < allArtists.length);
+  const hash = lib.browse({ view: 'artists', letter: '#' });
+  assert.equal(hash.every(item => letterOf(item.artist) === '#'), true);
+  const albumsS = lib.browse({ view: 'albums', letter: 'S' });
+  assert.equal(albumsS.every(item => letterOf(item.title) === 'S'), true);
+  const songsA = lib.browse({ view: 'songs', letter: 'A' });
+  assert.ok(songsA.length >= 1);
+  assert.equal(songsA.every(item => letterOf(item.title) === 'A'), true);
+  const cleared = lib.browse({ view: 'artists', letter: 'ALL' });
+  assert.equal(cleared.length, allArtists.length);
+  const lightning = lib.browse({ view: 'artists', letter: '⚡' });
+  assert.equal(lightning.length, allArtists.length);
+  const tilde = lib.browse({ view: 'artists', letter: '~' });
+  assert.equal(tilde.length, allArtists.length);
+  const none = lib.browse({ view: 'artists', letter: 'X' });
+  assert.equal(none.length, 0);
+});
+
+test('queue play-now and queue delete sync without a host PIN', async () => {
+  await waitIdle();
+  const lib = await (await get('/api/jukebox/library')).json();
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  const remote = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    await Promise.all([
+      new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); }),
+      new Promise((resolve, reject) => { remote.on('connect', resolve); remote.on('connect_error', reject); }),
+    ]);
+    await new Promise(resolve => player.emit('hello', { role: 'player', name: 'Kiosk' }, resolve));
+    await new Promise(resolve => remote.emit('hello', { role: 'remote', name: 'Phone' }, resolve));
+    await new Promise(resolve => player.emit('queue', { id: lib.tracks[0].id, now: 1 }, resolve));
+    const second = await new Promise(resolve => player.emit('queue', { id: lib.tracks[1].id }, resolve));
+    const third = await new Promise(resolve => player.emit('queue', { id: lib.tracks[2].id }, resolve));
+    assert.equal(second.ok, 1);
+    assert.equal(third.ok, 1);
+    const before = await jukeStatus();
+    assert.equal(before.state.now.id, lib.tracks[0].id);
+    assert.equal(before.state.queue.length >= 2, true);
+    const jump = before.state.queue[1];
+    const remoteState = new Promise(resolve => remote.once('state', resolve));
+    const played = await new Promise(resolve => remote.emit('playQueue', { qid: jump.qid }, resolve));
+    assert.equal(played.ok, 1);
+    const afterPlay = await Promise.race([remoteState, sleep(4000).then(() => { throw new Error('playQueue state missing'); })]);
+    assert.equal(afterPlay.now.id, jump.id);
+    assert.equal(afterPlay.playing, true);
+    assert.equal(afterPlay.queue.some(q => q.qid === jump.qid), false);
+    const httpPlayTarget = afterPlay.queue[0];
+    if (httpPlayTarget) {
+      const httpPlay = await (await get('/api/jukebox/queue/play-now', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qid: httpPlayTarget.qid }) })).json();
+      assert.equal(httpPlay.ok, 1);
+      assert.equal(httpPlay.state.now.qid, httpPlayTarget.qid);
+    }
+    const queuedAgain = await new Promise(resolve => player.emit('queue', { id: lib.tracks[3].id }, resolve));
+    assert.equal(queuedAgain.ok, 1);
+    const mid = await jukeStatus();
+    const victim = mid.state.queue[mid.state.queue.length - 1];
+    const removed = await new Promise(resolve => remote.emit('removeQueue', { qid: victim.qid }, resolve));
+    assert.equal(removed.ok, 1);
+    const afterRemove = await jukeStatus();
+    assert.equal(afterRemove.state.queue.some(q => q.qid === victim.qid), false);
+    const extra = await new Promise(resolve => player.emit('queue', { id: lib.tracks[4].id }, resolve));
+    const httpRemove = await (await get('/api/jukebox/queue/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qid: extra.item.qid }) })).json();
+    assert.equal(httpRemove.ok, 1);
+    const finalState = await jukeStatus();
+    assert.equal(finalState.state.queue.some(q => q.qid === extra.item.qid), false);
+    const lockedSkip = await new Promise(resolve => player.emit('control', { action: 'skip' }, resolve));
+    assert.equal(lockedSkip.locked, 1);
+  } finally {
+    player.close();
+    remote.close();
+  }
+});
+
+test('jukebox client filters by letter and uses queue gestures', async () => {
+  const js = await (await get('/jukebox/jukebox.js')).text();
+  const remote = await (await get('/jukebox/remote.js')).text();
+  const page = await (await get('/jukebox')).text();
+  assert.ok(js.includes('applyLetterFilter') && js.includes('No ') && js.includes('starting with'));
+  assert.ok(js.includes("letter === '⚡'") && js.includes('playQueue') && js.includes('removeQueue'));
+  assert.ok(js.includes('Delete from queue') === false);
+  assert.ok(page.includes('Delete from queue') && page.includes('id="queueConfirm"'));
+  assert.ok(remote.includes('playQueue') && remote.includes('removeQueue') && remote.includes('data-queued'));
+  assert.ok(js.includes("ui.view === 'artists'") && js.includes('cardMeta'));
+});
+
 test('jukebox stylesheet keeps a filled portrait stage and compact chrome', async () => {
   const css = await (await get('/jukebox/jukebox.css')).text();
   assert.ok(css.includes('height:100dvh'));

@@ -3,6 +3,8 @@
 const $ = id => document.getElementById(id);
 const sock = io('/jukebox');
 const ui = { view: 'albums', items: [], state: null };
+let queueHold = false;
+let queueConfirmQid = '';
 
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -37,7 +39,7 @@ function renderQueueList() {
   if (st.now) rows.push({ ...st.now, now: true });
   rows.push(...(st.queue || []));
   $('remoteGrid').innerHTML = rows.map(t =>
-    '<div class="listRow"><img src="' + (t.cover || '') + '" alt=""><div><b>' + esc(t.title) + '</b><div>' + esc(t.artist) + (t.now ? ' · NOW' : '') + '</div></div></div>'
+    '<div class="listRow"' + (t.now ? '' : ' data-qid="' + esc(t.qid || '') + '" data-queued="1"') + '><img src="' + (t.cover || '') + '" alt=""><div><b>' + esc(t.title) + '</b><div>' + esc(t.artist) + (t.now ? ' · NOW' : '') + '</div></div></div>'
   ).join('') || '<p>Queue is empty.</p>';
 }
 
@@ -87,7 +89,7 @@ function setScanBadge(msg, show) {
   el.classList.remove('hidden');
 }
 sock.on('connect', () => sock.emit('hello', { role: 'remote', name: 'Phone' }));
-sock.on('state', st => { ui.state = st; renderNow(); if (ui.view === 'playlist') renderQueueList(); });
+sock.on('state', st => { ui.state = st; renderNow(); if (ui.view === 'playlist' && !queueHold) renderQueueList(); });
 sock.on('library', () => load());
 sock.on('scan', info => {
   if (info && (info.scanning || info.started)) setScanBadge('Checking Drive for new music…', true);
@@ -104,5 +106,65 @@ document.querySelectorAll('.remoteTabs [data-view]').forEach(b => b.onclick = ()
 });
 $('searchInput').oninput = () => runSearch($('searchInput').value);
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => $(b.dataset.close).classList.add('hidden'));
+function queuedItem(qid) {
+  return ((ui.state && ui.state.queue) || []).find(q => q.qid === qid) || null;
+}
+function closeQueueDelete() {
+  queueConfirmQid = '';
+  $('queueConfirm').classList.add('hidden');
+}
+$('queueConfirmCancel').onclick = closeQueueDelete;
+$('queueConfirmDelete').onclick = () => {
+  const qid = queueConfirmQid;
+  closeQueueDelete();
+  if (!qid) return;
+  sock.emit('removeQueue', { qid }, r => toast(r && r.ok ? 'Removed from queue' : (r && r.error) || 'Could not remove song'));
+};
+$('queueConfirm').addEventListener('click', e => { if (e.target === $('queueConfirm')) closeQueueDelete(); });
+(() => {
+  const container = $('remoteGrid');
+  let pressTimer = null, startX = 0, startY = 0, longFired = false, lastTap = 0, lastQid = '', activeQid = '';
+  const clearPress = () => { clearTimeout(pressTimer); pressTimer = null; };
+  const queuedEl = e => e.target.closest('[data-qid][data-queued="1"]');
+  container.addEventListener('pointerdown', e => {
+    const el = queuedEl(e);
+    if (!el) return;
+    queueHold = true;
+    activeQid = el.dataset.qid;
+    startX = e.clientX; startY = e.clientY;
+    longFired = false;
+    clearPress();
+    pressTimer = setTimeout(() => {
+      longFired = true;
+      const item = queuedItem(activeQid);
+      if (!item) return;
+      queueConfirmQid = activeQid;
+      $('queueConfirmSong').innerHTML = '<b>' + esc(item.title) + '</b>' + esc(item.artist || '');
+      $('queueConfirm').classList.remove('hidden');
+    }, 500);
+  });
+  container.addEventListener('pointermove', e => {
+    if (!pressTimer) return;
+    if (Math.abs(e.clientX - startX) > 12 || Math.abs(e.clientY - startY) > 12) clearPress();
+  });
+  container.addEventListener('pointerup', e => {
+    const el = queuedEl(e);
+    const qid = (el && el.dataset.qid) || activeQid;
+    clearPress();
+    queueHold = false;
+    if (longFired) { longFired = false; activeQid = ''; return; }
+    if (!qid || !el) { activeQid = ''; return; }
+    const now = Date.now();
+    if (lastQid === qid && now - lastTap < 380) {
+      lastTap = 0; lastQid = '';
+      sock.emit('playQueue', { qid }, r => toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song'));
+    } else {
+      lastTap = now; lastQid = qid;
+    }
+    activeQid = '';
+  });
+  container.addEventListener('pointercancel', () => { clearPress(); queueHold = false; longFired = false; activeQid = ''; });
+  container.addEventListener('contextmenu', e => { if (queuedEl(e)) e.preventDefault(); });
+})();
 load();
 })();
