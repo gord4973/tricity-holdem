@@ -1412,6 +1412,22 @@ export const FEATURE_CATALOG: FeatureHelp[] = [
     videoTopicId: 'video-library',
     helpTarget: 'library',
   }),
+  feature({
+    id: 'dual-youtube',
+    calloutNumber: 83,
+    name: 'Dual YouTube Play',
+    category: 'topbar',
+    shortSummary: 'Dual YT chooses whether two YouTube decks can play at the same time.',
+    howToUse: [
+      'Tap Dual YT in the top bar. On means both YouTube decks can play together. Off means starting one YouTube deck pauses the other YouTube deck.',
+      'A YouTube deck and a local or Google Drive song can still play together when Dual YT is off.',
+    ],
+    beginnerTip: 'Leave Dual YT on for a desktop mix. On an iPad or phone, off keeps one YouTube song steady.',
+    controls: { touch: 'Tap Dual YT', pointer: 'Click Dual YT', keyboard: 'No shortcut.' },
+    manualSectionId: 'library',
+    videoTopicId: 'video-library',
+    helpTarget: 'dual-youtube',
+  }),
 ]
 
 for (const item of FEATURE_CATALOG) {

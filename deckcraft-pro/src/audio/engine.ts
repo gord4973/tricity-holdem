@@ -6,6 +6,7 @@ import { ColorFx } from './colorfx'
 import { ColorFilter, Isolator, StemSplitter } from './stems'
 import { notePlayed, trackKey } from '../lib/crate'
 import { readSettings } from '../lib/settings'
+import { readDualYoutubePlay, saveDualYoutubePlay } from '../lib/dualYoutube'
 import type {
   AutomixStyle,
   BusSource,
@@ -32,6 +33,7 @@ import {
   onYoutubeSampleTick,
   pauseYoutubeDeck,
   playYoutubeDeck,
+  setYoutubeDualPlay,
   playYoutubeSample,
   prepareYoutubeSampler,
   nearestYoutubeRate,
@@ -242,6 +244,7 @@ export class Engine {
   usingWorklet = false
   sampleRate = 48000
   quantize = true
+  dualYoutubePlay = readDualYoutubePlay()
   decks: Record<DeckId, DeckState> = { A: emptyDeck(188), B: emptyDeck(18) }
   crossfader = 0.5
   curve: CrossCurve = 'smooth'
@@ -662,7 +665,9 @@ export class Engine {
       this.finishPlayClock(id)
       this.emit()
     })
+    setYoutubeDualPlay(this.dualYoutubePlay)
     onYoutubeBlocked((id) => {
+      if (!this.dualYoutubePlay) return
       this.flash(`Deck ${id} was paused by this browser when the other YouTube player started. Desktop browsers usually keep both decks playing. Some phones and tablets allow only one video at a time.`)
     })
     onYoutubeSampleTick((padIndex, _time, _playing, ended) => {
@@ -1095,6 +1100,24 @@ export class Engine {
     else this.play(id)
   }
 
+  setDualYoutubePlay(on: boolean) {
+    this.dualYoutubePlay = on
+    saveDualYoutubePlay(on)
+    setYoutubeDualPlay(on)
+    if (!on && this.decks.A.youtube && this.decks.B.youtube && this.decks.A.playing && this.decks.B.playing) {
+      const keep = this.masterDeck
+      this.pause(keep === 'A' ? 'B' : 'A')
+    }
+    this.flash(on ? 'Dual YouTube Play is on. Both YouTube decks can play together.' : 'Dual YouTube Play is off. Starting a YouTube deck pauses the other YouTube deck.')
+    this.emit()
+  }
+
+  private yieldOtherYoutubeDeck(id: DeckId) {
+    if (this.dualYoutubePlay) return
+    const other: DeckId = id === 'A' ? 'B' : 'A'
+    if (this.decks[other].youtube && this.decks[other].playing) this.pause(other)
+  }
+
   play(id: DeckId) {
     const deck = this.decks[id]
     if (!deck.loaded) {
@@ -1108,6 +1131,7 @@ export class Engine {
     this.post(id, { type: 'tempo', value: deck.tempoRate })
     this.post(id, { type: 'playing', value: true })
     if (deck.youtube) {
+      this.yieldOtherYoutubeDeck(id)
       const hold = this.youtubeHold[id]
       if (hold) hold.resume = true
       else {
@@ -1151,7 +1175,10 @@ export class Engine {
     }
     this.heldCue[id] = -1
     this.post(id, { type: 'playing', value: true })
-    if (deck.youtube) playYoutubeDeck(id)
+    if (deck.youtube) {
+      this.yieldOtherYoutubeDeck(id)
+      playYoutubeDeck(id)
+    }
   }
 
   cueUp(id: DeckId) {
@@ -1255,6 +1282,7 @@ export class Engine {
     seekYoutubeDeck(id, target, true)
     if (hold.resume) {
       deck.playing = true
+      this.yieldOtherYoutubeDeck(id)
       playYoutubeDeck(id)
       rateYoutubeDeck(id, deck.tempoRate)
       this.syncYoutubeVolumes()

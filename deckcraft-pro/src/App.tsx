@@ -342,6 +342,17 @@ export function App() {
           <button type="button" title="YouTube Songs" data-testid="youtube-songs" data-help="youtube-songs" onClick={() => { setLibraryTarget(null); setLibraryTab('youtube'); setPanel('library') }}>
             <span>YouTube Songs</span>
           </button>
+          <button
+            type="button"
+            className={engine.dualYoutubePlay ? 'on' : ''}
+            data-testid="dual-youtube"
+            data-help="dual-youtube"
+            aria-pressed={engine.dualYoutubePlay}
+            title="Dual YouTube Play"
+            onClick={() => engine.setDualYoutubePlay(!engine.dualYoutubePlay)}
+          >
+            Dual YT {engine.dualYoutubePlay ? 'On' : 'Off'}
+          </button>
           <button type="button" data-testid="settings" data-help="settings" onClick={() => setPanel('settings')}>Settings</button>
           <button type="button" data-testid="routing" data-help="routing" onClick={() => setPanel('routing')}>Routing</button>
           <button type="button" title="Record (R)" data-testid="record" data-help="record" onClick={() => setPanel('recorder')}>
