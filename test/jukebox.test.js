@@ -18,7 +18,7 @@ function rawGet(urlPath, headers) {
 test.before(async () => {
   try { require('node:fs').unlinkSync(STATE); } catch (e) {}
   srv = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
-    env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, JUKEBOX_STATE_PATH: STATE, JUKEBOX_REFRESH_MS: '3600000', RENDER_GIT_COMMIT: 'abc1234567' },
+    env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, JUKEBOX_STATE_PATH: STATE, JUKEBOX_REFRESH_MS: '3600000', JUKEBOX_SCAN_COOLDOWN_MS: '700', JUKEBOX_SCAN_DELAY_MS: '180', RENDER_GIT_COMMIT: 'abc1234567' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   for (let i = 0; i < 120; i++) {
@@ -29,6 +29,22 @@ test.before(async () => {
 });
 test.after(() => { srv && srv.kill(); });
 const get = (p, o) => fetch(B + p, { redirect: 'manual', ...o });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function jukeStatus() { return (await get('/api/jukebox/status')).json(); }
+async function waitIdle() {
+  for (let i = 0; i < 80; i++) {
+    const st = await jukeStatus();
+    if (!st.scanning) return st;
+    await sleep(50);
+  }
+  throw new Error('jukebox scan did not finish');
+}
+async function waitCooldown() {
+  const st = await waitIdle();
+  const wait = Math.max(0, (st.scannedAt || 0) + 750 - Date.now());
+  if (wait) await sleep(wait);
+  return jukeStatus();
+}
 
 test('jukebox routes and club hub links', async () => {
   for (const p of ['/jukebox', '/host/jukebox', '/jukebox/remote', '/club', '/host/club', '/casino']) {
@@ -36,6 +52,10 @@ test('jukebox routes and club hub links', async () => {
   }
   const page = await (await get('/jukebox')).text();
   assert.ok(page.includes('MusicCenter') && page.includes('Jukebox') && page.includes('id="queueStrip"') && page.includes('id="dock"'));
+  assert.ok(page.includes('id="pillGrid"') && page.includes('id="listHead"') && page.includes('id="themeName"') && page.includes('id="pagePane"'));
+  assert.ok(page.includes('id="loadCard"') && page.includes('id="detailAddAll"') && page.includes('Add all') && page.includes('id="cube"'));
+  assert.ok(page.includes('id="detailView"') && page.includes('id="searchView"') && page.includes('id="genreBar"') && page.includes('id="detailBack"'));
+  assert.ok(page.includes('<span>Albums</span>') && page.includes('<span>Artists</span>') && page.includes('<span>Home</span>'));
   assert.ok(page.includes('/jukebox/jukebox.js?v=abc1234567') && page.includes('/jukebox/jukebox.css?v=abc1234567'));
   const remote = await (await get('/jukebox/remote')).text();
   assert.ok(remote.includes('Jukebox Remote') && remote.includes('/jukebox/remote.js?v=abc1234567'));
@@ -102,6 +122,100 @@ test('rescan requires host PIN and party mode locks skip', async () => {
   const skipped = await new Promise(resolve => player.emit('control', { action: 'skip', pw: PIN }, resolve));
   assert.equal(skipped.ok, 1);
   player.close();
+});
+
+test('library scan coalesces concurrent callers onto one Drive walk', async () => {
+  const { Library } = require('../jukebox/library');
+  let calls = 0;
+  const lib = new Library({
+    scanDelayMs: 80,
+    indexLibrary: async () => {
+      calls += 1;
+      return { albums: [{ id: 'alb-mock', title: 'Mock', artist: 'Mock', tracks: ['trk-mock'], trackCount: 1, cover: '' }], tracks: [{ id: 'trk-mock', title: 'Mock Song', artist: 'Mock', album: 'Mock', albumId: 'alb-mock', cover: '', url: '/x' }], note: 'mock', files: 1 };
+    },
+  });
+  const first = lib.scan();
+  const second = lib.scan();
+  assert.equal(lib.scanning, true);
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(calls, 1);
+  assert.equal(lib.scanCount, 1);
+  assert.equal(a.tracks, 1);
+  assert.equal(b.tracks, 1);
+});
+
+test('opening the jukebox starts a PIN-free background scan and coalesces overlaps', async () => {
+  await waitCooldown();
+  const before = await jukeStatus();
+  const page = await (await get('/jukebox')).text();
+  assert.ok(page.includes('id="scanBadge"') && page.includes('Checking Drive for new music'));
+  const refresh = await (await get('/api/jukebox/refresh', { method: 'POST' })).json();
+  assert.equal(refresh.ok, 1);
+  assert.equal(refresh.started, 1);
+  const overlap = await Promise.all([
+    get('/api/jukebox/refresh', { method: 'POST' }).then(r => r.json()),
+    get('/api/jukebox/refresh', { method: 'POST' }).then(r => r.json()),
+  ]);
+  assert.ok(overlap.every(r => r.ok === 1 && (r.coalesced === 1 || r.scanning)));
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  await new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); });
+  const sockRefresh = await new Promise(resolve => player.emit('refresh', { reason: 'open' }, resolve));
+  assert.equal(sockRefresh.ok, 1);
+  assert.ok(sockRefresh.coalesced === 1 || sockRefresh.scanning || sockRefresh.skipped === 1);
+  player.close();
+  const after = await waitIdle();
+  assert.equal(after.scanCount, before.scanCount + 1);
+});
+
+test('automatic open scans honor cooldown while Settings rescan forces a fresh scan', async () => {
+  await waitIdle();
+  const cooled = await (await get('/api/jukebox/refresh', { method: 'POST' })).json();
+  assert.equal(cooled.ok, 1);
+  assert.equal(cooled.skipped, 1);
+  const denied = await get('/api/jukebox/rescan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(denied.status, 401);
+  const before = await jukeStatus();
+  const forced = await (await get('/api/jukebox/rescan', { method: 'POST', headers: { 'x-host-pin': PIN, 'Content-Type': 'application/json' }, body: '{}' })).json();
+  assert.equal(forced.ok, 1);
+  const after = await waitIdle();
+  assert.equal(after.scanCount, before.scanCount + 1);
+});
+
+test('background library refresh does not reset now playing or the queue', async () => {
+  await waitIdle();
+  const lib = await (await get('/api/jukebox/library')).json();
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  const remote = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    await Promise.all([
+      new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); }),
+      new Promise((resolve, reject) => { remote.on('connect', resolve); remote.on('connect_error', reject); }),
+    ]);
+    await new Promise(resolve => player.emit('hello', { role: 'player', name: 'Kiosk' }, resolve));
+    await new Promise(resolve => remote.emit('hello', { role: 'remote', name: 'Phone' }, resolve));
+    const queuedNow = await new Promise(resolve => player.emit('queue', { id: lib.tracks[0].id, now: 1 }, resolve));
+    assert.equal(queuedNow.ok, 1);
+    const queuedNext = await new Promise(resolve => player.emit('queue', { id: lib.tracks[1].id }, resolve));
+    assert.equal(queuedNext.ok, 1);
+    const before = await jukeStatus();
+    assert.equal(before.state.now.id, lib.tracks[0].id);
+    assert.equal(before.state.playing, true);
+    assert.ok(before.state.queue.some(q => q.id === lib.tracks[1].id));
+    const libraryPush = new Promise(resolve => remote.once('library', resolve));
+    const scanDone = new Promise(resolve => remote.on('scan', info => { if (info && !info.scanning) resolve(info); }));
+    const forced = await (await get('/api/jukebox/rescan', { method: 'POST', headers: { 'x-host-pin': PIN, 'Content-Type': 'application/json' }, body: '{}' })).json();
+    assert.equal(forced.ok, 1);
+    await Promise.race([libraryPush, sleep(8000).then(() => { throw new Error('library broadcast missing'); })]);
+    await Promise.race([scanDone, sleep(8000).then(() => { throw new Error('scan complete missing'); })]);
+    const after = await jukeStatus();
+    assert.equal(after.state.now.qid, before.state.now.qid);
+    assert.equal(after.state.now.id, before.state.now.id);
+    assert.equal(after.state.playing, true);
+    assert.deepEqual(after.state.queue.map(q => q.qid), before.state.queue.map(q => q.qid));
+  } finally {
+    player.close();
+    remote.close();
+  }
 });
 
 test('existing casino root still redirects', async () => {

@@ -9,15 +9,18 @@
   <link rel=stylesheet href=/jukebox/jukebox.css>
 </head>
 <body class="skin-classic" data-role="player">
+  <div class="bgGlow" aria-hidden="true"></div>
+  <div class="bgWaves" aria-hidden="true"></div>
+  <div id="loadCard" class="loadCard hidden">
+    <div class="loadBrand">MusicCenter</div>
+    <div id="loadStatus">Importing Music…</div>
+    <div class="loadBar"><i id="loadFill"></i></div>
+  </div>
   <div id="app">
     <header id="topbar">
       <div class="brand">MusicCenter<small>TriCity Jukebox</small></div>
-      <div class="viewLabel" id="viewLabel">Albums</div>
-      <div class="titleBlock">
-        <div class="jukeTitle">Jukebox</div>
-        <div class="range" id="rangeLabel">1–12 of 0 albums</div>
-      </div>
       <div class="topActions">
+        <span class="pill scanBadge hidden" id="scanBadge">Checking Drive for new music…</span>
         <span class="pill" id="modePill">DEMO</span>
         <button type="button" class="ghostBtn" id="qrBtn" title="Phone remote">QR</button>
         <button type="button" class="ghostBtn" id="settingsBtn" title="Settings">⚙</button>
@@ -26,65 +29,75 @@
 
     <div id="setupBanner" class="setupBanner hidden"></div>
 
+    <div id="listHead">
+      <button type="button" class="detailBack hidden" id="detailBack" aria-label="Back">‹</button>
+      <div class="viewLabel" id="viewLabel">Albums</div>
+      <div class="themeName" id="themeName">TriCity</div>
+      <div class="range" id="rangeLabel">1-12 of 0 albums</div>
+    </div>
+
     <main id="stage">
-      <button type="button" class="pageArrow left" id="prevPage" aria-label="Previous page">‹</button>
+      <button type="button" class="pageArrow left" id="prevPage" aria-label="Previous page"></button>
       <div id="coverStage">
-        <div id="grid" class="grid"></div>
-        <div id="listView" class="listView hidden"></div>
-        <div id="flowView" class="flowView hidden"></div>
+        <div id="cube" class="cube">
+          <div id="pagePane" class="pagePane cubeFace front">
+            <div id="grid" class="grid"></div>
+            <div id="pillGrid" class="pillGrid hidden"></div>
+            <div id="listView" class="listView hidden"></div>
+            <div id="flowView" class="flowView hidden"></div>
+          </div>
+          <div id="pagePaneB" class="pagePane cubeFace side" aria-hidden="true"></div>
+        </div>
+        <div id="detailView" class="detailView hidden">
+          <div class="detailLeft">
+            <img id="detailCover" alt="">
+            <div class="detailActions">
+              <button type="button" id="detailAddAll">Add all</button>
+              <button type="button" id="detailShuffle" class="hidden">Shuffle</button>
+              <button type="button" id="detailDeleteAll" class="hidden">Delete all</button>
+            </div>
+          </div>
+          <div class="detailCenter">
+            <h2 id="detailTitle"></h2>
+            <dl id="detailMeta" class="detailMeta"></dl>
+          </div>
+          <div class="detailRight">
+            <button type="button" class="trackArrow up" id="trackPrev" aria-label="Previous tracks">⌃</button>
+            <div id="detailTracks" class="detailTracks"></div>
+            <button type="button" class="trackArrow down" id="trackNext" aria-label="Next tracks">⌄</button>
+          </div>
+        </div>
+        <div id="searchView" class="searchView hidden">
+          <div id="searchHits" class="searchHits"></div>
+          <input id="searchInput" type="search" placeholder="Artist, album, or song" autocomplete="off">
+          <div id="touchKeys" class="touchKeys"></div>
+        </div>
+        <div class="glassReflect" aria-hidden="true"></div>
       </div>
-      <button type="button" class="pageArrow right" id="nextPage" aria-label="Next page">›</button>
+      <button type="button" class="pageArrow right" id="nextPage" aria-label="Next page"></button>
     </main>
 
     <div id="alphaBar">
       <div id="letters"></div>
-      <button type="button" id="sortBtn" title="Sort / group">⇅</button>
+      <div id="genreBar" class="genreBar hidden"></div>
     </div>
 
     <section id="queueStrip" aria-label="Now playing and up next"></section>
 
     <nav id="dock">
-      <button type="button" data-view="albums"><i>▣</i><span>Albums</span></button>
-      <button type="button" data-view="artists"><i>☺</i><span>Artists</span></button>
-      <button type="button" data-view="songs"><i>♪</i><span>Songs</span></button>
-      <button type="button" data-view="genres"><i>♫</i><span>Genres</span></button>
-      <button type="button" data-view="years"><i>▦</i><span>Years</span></button>
-      <button type="button" data-view="search"><i>⌕</i><span>Search</span></button>
-      <button type="button" data-view="playlist"><i>☰</i><span>Playlist</span></button>
-      <button type="button" id="backBtn"><i>↩</i><span>Back</span></button>
-      <button type="button" id="playBtn"><i>❚❚</i><span>Pause</span></button>
-      <button type="button" id="nextBtn"><i>⏭</i><span>Next</span></button>
-      <button type="button" id="volBtn"><i>🔊</i><span>Volume</span></button>
-      <button type="button" id="homeBtn"><i>⌂</i><span>Home</span></button>
+      <button type="button" data-view="albums"><i class="ico ico-albums"></i><span>Albums</span></button>
+      <button type="button" data-view="artists"><i class="ico ico-artists"></i><span>Artists</span></button>
+      <button type="button" data-view="songs"><i class="ico ico-songs"></i><span>Songs</span></button>
+      <button type="button" data-view="genres"><i class="ico ico-genres"></i><span>Genres</span></button>
+      <button type="button" data-view="years"><i class="ico ico-years"></i><span>Years</span></button>
+      <button type="button" data-view="search"><i class="ico ico-search"></i><span>Search</span></button>
+      <button type="button" data-view="playlist"><i class="ico ico-playlist"></i><span>Playlist</span></button>
+      <button type="button" id="backBtn"><i class="ico ico-back"></i><span>Back</span></button>
+      <button type="button" id="playBtn"><i class="ico ico-pause"></i><span>Pause</span></button>
+      <button type="button" id="nextBtn"><i class="ico ico-next"></i><span>Next</span></button>
+      <button type="button" id="volBtn"><i class="ico ico-volume"></i><span>Volume</span></button>
+      <button type="button" id="homeBtn"><i class="ico ico-home"></i><span>Home</span></button>
     </nav>
-  </div>
-
-  <div id="albumSheet" class="sheet hidden">
-    <div class="sheetCard">
-      <button type="button" class="closeX" data-close="albumSheet">✕</button>
-      <div class="albumHead">
-        <img id="albumCover" alt="">
-        <div>
-          <h2 id="albumTitle"></h2>
-          <p id="albumMeta"></p>
-          <div class="rowBtns">
-            <button type="button" id="albumQueueAll">Queue album</button>
-            <button type="button" id="albumPlayNow">Play album now</button>
-          </div>
-        </div>
-      </div>
-      <div id="albumTracks"></div>
-    </div>
-  </div>
-
-  <div id="searchSheet" class="sheet hidden">
-    <div class="sheetCard">
-      <button type="button" class="closeX" data-close="searchSheet">✕</button>
-      <h2>Search</h2>
-      <input id="searchInput" type="search" placeholder="Artist, album, or song" autocomplete="off">
-      <div id="searchHits"></div>
-      <div id="touchKeys" class="touchKeys"></div>
-    </div>
   </div>
 
   <div id="settingsSheet" class="sheet hidden">
@@ -124,7 +137,7 @@
         <button type="button" id="clearQueueBtn">Clear queue</button>
       </div>
       <p id="libNote" class="hint"></p>
-      <p class="hint">To stream the real library: share Google Drive folder <b>Jukebox Music</b> (<code>12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E</code>) as Anyone with the link can view, set Render env <code>GOOGLE_DRIVE_API_KEY</code>, and optionally <code>JUKEBOX_DRIVE_FOLDER_ID</code>. Then tap Rescan Google Drive. Karaoke keeps its own <code>GOOGLE_DRIVE_FOLDER_ID</code>.</p>
+      <p class="hint">To stream the real library: share Google Drive folder <b>Jukebox Music</b> (<code>12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E</code>) as Anyone with the link can view, set Render env <code>GOOGLE_DRIVE_API_KEY</code>, and optionally <code>JUKEBOX_DRIVE_FOLDER_ID</code>. The jukebox checks Drive automatically when it opens. Use Rescan Google Drive to force a fresh scan. Karaoke keeps its own <code>GOOGLE_DRIVE_FOLDER_ID</code>.</p>
       <div id="statsBox" class="hint"></div>
     </div>
   </div>
