@@ -8,6 +8,7 @@ const { Library } = require('./library');
 
 const STATE_PATH = process.env.JUKEBOX_STATE_PATH || path.join(__dirname, '..', 'data', 'jukebox-state.json');
 const REFRESH_MS = Math.max(60000, Number(process.env.JUKEBOX_REFRESH_MS) || 10 * 60 * 1000);
+const AUTO_SCAN_COOLDOWN_MS = Math.max(0, Number(process.env.JUKEBOX_SCAN_COOLDOWN_MS) || 60000);
 
 module.exports = function attach({ app, io, pwOk }) {
   const nsp = io.of('/jukebox');
@@ -121,6 +122,70 @@ module.exports = function attach({ app, io, pwOk }) {
 
   function emitState() { nsp.emit('state', snapshot()); persist(); }
 
+  function catalogFingerprint() {
+    return lib.tracks.map(t => [t.id, t.title, t.artist, t.album, t.cover, t.url].join('\t')).join('\n')
+      + '\n#\n'
+      + lib.albums.map(a => [a.id, a.title, a.artist, a.cover, a.trackCount].join('\t')).join('\n');
+  }
+
+  let scanJob = null;
+
+  function publicScan(extra) {
+    const { promise, ...rest } = extra || {};
+    return { ok: 1, cooldownMs: AUTO_SCAN_COOLDOWN_MS, ...lib.status(), ...rest };
+  }
+
+  async function runScan({ force, reason }) {
+    const beforeFp = catalogFingerprint();
+    const beforeMode = lib.mode;
+    const beforeTracks = new Set(lib.tracks.map(t => t.id));
+    const beforeAlbums = new Set(lib.albums.map(a => a.id));
+    nsp.emit('scan', publicScan({ scanning: 1, reason, force: force ? 1 : 0, note: 'Checking Drive for new music…' }));
+    try {
+      const status = await lib.scan();
+      const addedTracks = lib.tracks.filter(t => !beforeTracks.has(t.id)).length;
+      const removedTracks = [...beforeTracks].filter(id => !lib.tracksById.has(id)).length;
+      const addedAlbums = lib.albums.filter(a => !beforeAlbums.has(a.id)).length;
+      const removedAlbums = [...beforeAlbums].filter(id => !lib.albumsById.has(id)).length;
+      const changed = beforeFp !== catalogFingerprint() || beforeMode !== lib.mode;
+      const note = addedTracks
+        ? ('+' + addedTracks + ' new track' + (addedTracks === 1 ? '' : 's') + ' added')
+        : (changed ? 'Library updated' : (status.note || 'Library is up to date'));
+      const result = publicScan({
+        scanning: 0,
+        reason,
+        force: force ? 1 : 0,
+        addedTracks,
+        removedTracks,
+        addedAlbums,
+        removedAlbums,
+        changed: changed ? 1 : 0,
+        note,
+        error: status.error || null,
+      });
+      nsp.emit('scan', result);
+      nsp.emit('library', changed ? lib.catalog() : lib.status());
+      emitState();
+      return result;
+    } catch (e) {
+      const result = publicScan({ scanning: 0, reason, force: force ? 1 : 0, ok: 0, error: e.message });
+      nsp.emit('scan', result);
+      emitState();
+      return result;
+    }
+  }
+
+  function requestScan({ force = false, reason = 'auto' } = {}) {
+    if (scanJob || lib.scanning) {
+      return publicScan({ started: 0, coalesced: 1, skipped: 0, scanning: 1, reason, force: force ? 1 : 0, promise: scanJob || lib.scanPromise });
+    }
+    if (!force && lib.scannedAt && (Date.now() - lib.scannedAt) < AUTO_SCAN_COOLDOWN_MS) {
+      return publicScan({ started: 0, coalesced: 0, skipped: 1, scanning: 0, reason, force: 0 });
+    }
+    scanJob = runScan({ force, reason }).finally(() => { scanJob = null; });
+    return publicScan({ started: 1, coalesced: 0, skipped: 0, scanning: 1, reason, force: force ? 1 : 0, promise: scanJob });
+  }
+
   function enqueue(track, { next, now, by } = {}) {
     const item = { ...publicTrack(track), qid: tok(), queuedBy: by || '' };
     if (now) {
@@ -230,10 +295,15 @@ module.exports = function attach({ app, io, pwOk }) {
   });
   app.get('/api/jukebox/stream/:fileId', (q, r) => pipeDrive(q, r, q.params.fileId));
 
+  app.post('/api/jukebox/refresh', (q, r) => {
+    const job = requestScan({ force: false, reason: 'open' });
+    r.set('Cache-Control', 'no-store');
+    r.json(publicScan(job));
+  });
   app.post('/api/jukebox/rescan', async (q, r) => {
     if (!hostOk(q.headers['x-host-pin'] || (q.body && q.body.pw))) return r.status(401).json({ ok: 0, error: 'Host PIN required' });
-    const status = await lib.scan();
-    emitState();
+    const job = requestScan({ force: true, reason: 'manual' });
+    const status = await (job.promise || Promise.resolve(job));
     r.json({ ok: 1, ...status });
   });
   app.post('/api/jukebox/login', (q, r) => r.json({ ok: hostOk(q.body && q.body.pw) ? 1 : 0 }));
@@ -260,8 +330,8 @@ module.exports = function attach({ app, io, pwOk }) {
   const ready = (async () => {
     Demo.ensureDemo();
     lib.rebuild();
-    lib.scan().then(() => emitState()).catch(e => console.error('jukebox scan', e.message));
-    setInterval(() => { lib.scan().then(() => emitState()).catch(() => {}); }, REFRESH_MS).unref();
+    requestScan({ force: true, reason: 'boot' });
+    setInterval(() => { requestScan({ force: true, reason: 'interval' }); }, REFRESH_MS).unref();
     console.log('jukebox library', lib.status().mode, lib.tracks.length, 'tracks');
   })().catch(e => console.error('jukebox boot failed', e));
 
@@ -272,7 +342,12 @@ module.exports = function attach({ app, io, pwOk }) {
       s.data.role = o.role === 'player' ? 'player' : 'remote';
       s.data.name = String(o.name || '').slice(0, 24);
       if (s.data.role === 'player' && (!state.playerSid || !nsp.sockets.get(state.playerSid))) state.playerSid = s.id;
+      if (s.data.role === 'player') requestScan({ force: false, reason: 'open' });
       if (typeof cb === 'function') cb({ ok: 1, player: state.playerSid === s.id, state: snapshot() });
+    });
+    s.on('refresh', (o = {}, cb) => {
+      const job = requestScan({ force: false, reason: String(o.reason || 'open').slice(0, 24) });
+      if (typeof cb === 'function') cb(publicScan(job));
     });
     s.on('progress', (o = {}) => {
       if (s.id !== state.playerSid) return;
@@ -337,7 +412,7 @@ module.exports = function attach({ app, io, pwOk }) {
 
   return {
     ready,
-    health: () => ({ mode: lib.mode, tracks: lib.tracks.length, queue: state.queue.length, playing: state.playing, partyMode: state.partyMode }),
+    health: () => ({ mode: lib.mode, tracks: lib.tracks.length, queue: state.queue.length, playing: state.playing, partyMode: state.partyMode, scanning: lib.scanning, scanCount: lib.scanCount }),
     library: lib,
   };
 };

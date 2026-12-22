@@ -6,7 +6,9 @@ function letterOf(name) {
   const s = String(name || '').trim().toUpperCase();
   if (!s) return '#';
   const ch = s[0];
-  return /[A-Z]/.test(ch) ? ch : '#';
+  if (/[A-Z]/.test(ch)) return ch;
+  if (/[0-9]/.test(ch)) return '#';
+  return '~';
 }
 
 function hay(item) {
@@ -21,13 +23,17 @@ function matchQuery(item, q) {
 }
 
 class Library {
-  constructor() {
+  constructor(opts = {}) {
     this.demo = Demo.ensureDemo();
     this.drive = { albums: [], tracks: [], note: '', private: true, files: 0 };
     this.mode = 'demo';
     this.scanning = false;
     this.progress = null;
     this.scannedAt = 0;
+    this.scanCount = 0;
+    this.scanPromise = null;
+    this.scanDelayMs = Math.max(0, Number(opts.scanDelayMs != null ? opts.scanDelayMs : process.env.JUKEBOX_SCAN_DELAY_MS) || 0);
+    this.indexLibrary = typeof opts.indexLibrary === 'function' ? opts.indexLibrary : (onProgress => Drive.indexLibrary(onProgress));
     this.albumsById = new Map();
     this.tracksById = new Map();
     this.rebuild();
@@ -50,6 +56,7 @@ class Library {
       scanning: this.scanning,
       progress: this.progress,
       scannedAt: this.scannedAt,
+      scanCount: this.scanCount,
       albums: this.albums.length,
       tracks: this.tracks.length,
       folderId: Drive.folderId(),
@@ -165,19 +172,26 @@ class Library {
     return pool[Math.floor(Math.random() * pool.length)] || this.tracks[0];
   }
 
-  async scan() {
-    if (this.scanning) return this.status();
+  scan() {
+    if (this.scanPromise) return this.scanPromise;
     this.scanning = true;
+    this.scanCount += 1;
     this.progress = { folders: 0, files: 0, queued: 0 };
-    try {
-      const result = await Drive.indexLibrary(p => { this.progress = p; });
-      this.drive = result;
-      this.scannedAt = Date.now();
-      this.rebuild();
-      return { ...this.status(), error: result.error || null };
-    } finally {
-      this.scanning = false;
-    }
+    this.scanPromise = (async () => {
+      try {
+        if (this.scanDelayMs) await new Promise(resolve => setTimeout(resolve, this.scanDelayMs));
+        const result = await this.indexLibrary(p => { this.progress = p; });
+        this.drive = result;
+        this.scannedAt = Date.now();
+        this.rebuild();
+        return { ...this.status(), error: result.error || null };
+      } finally {
+        this.scanning = false;
+        this.progress = null;
+        this.scanPromise = null;
+      }
+    })();
+    return this.scanPromise;
   }
 }
 

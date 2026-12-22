@@ -79,8 +79,24 @@ function renderNow() {
   $('nowCard').innerHTML = '<b>Now playing</b><div>' + esc(st.now.title) + ' · ' + esc(st.now.artist) + '</div><div>' + ((st.queue || []).length) + ' up next</div>';
 }
 
+function setScanBadge(msg, show) {
+  const el = $('scanBadge');
+  if (!el) return;
+  if (!show) { el.classList.add('hidden'); return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
 sock.on('connect', () => sock.emit('hello', { role: 'remote', name: 'Phone' }));
 sock.on('state', st => { ui.state = st; renderNow(); if (ui.view === 'playlist') renderQueueList(); });
+sock.on('library', () => load());
+sock.on('scan', info => {
+  if (info && (info.scanning || info.started)) setScanBadge('Checking Drive for new music…', true);
+  else if (info && info.addedTracks > 0) {
+    setScanBadge('+' + info.addedTracks + ' new track' + (info.addedTracks === 1 ? '' : 's') + ' added', true);
+    setTimeout(() => setScanBadge('', false), 2400);
+  } else setScanBadge('', false);
+  if (info && !info.scanning) load();
+});
 document.querySelectorAll('.remoteTabs [data-view]').forEach(b => b.onclick = () => {
   ui.view = b.dataset.view;
   document.querySelectorAll('.remoteTabs [data-view]').forEach(x => x.classList.toggle('on', x === b));
