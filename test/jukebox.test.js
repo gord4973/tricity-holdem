@@ -234,6 +234,83 @@ test('drive artist names strip trailing dashes and whitespace', () => {
   assert.equal(lib.tracks.every(t => t.artist === 'Aerosmith'), true);
 });
 
+test('numbered compilation filenames drop track prefixes from artist names', () => {
+  const { cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary } = require('../jukebox/drive');
+  const { Library } = require('../jukebox/library');
+
+  const compilations = [
+    ['0001. Queen - Bohemian Rhapsody.mp3', 1, 'Queen', 'Bohemian Rhapsody'],
+    ['0027. Aerosmith - Dream On.mp3', 27, 'Aerosmith', 'Dream On'],
+    ['01 - Metallica - Enter Sandman.mp3', 1, 'Metallica', 'Enter Sandman'],
+    ['[05] Eagles - Hotel California.mp3', 5, 'Eagles', 'Hotel California'],
+    ['0102 Nirvana - Smells Like Teen Spirit.mp3', 102, 'Nirvana', 'Smells Like Teen Spirit'],
+    ['(01) Queen - Bohemian Rhapsody.mp3', 1, 'Queen', 'Bohemian Rhapsody'],
+    ['01_Artist - Title.mp3', 1, 'Artist', 'Title'],
+    ['1-01. Queen - Bohemian Rhapsody.mp3', 1, 'Queen', 'Bohemian Rhapsody'],
+    ['001 Queen - Bohemian Rhapsody.mp3', 1, 'Queen', 'Bohemian Rhapsody'],
+    ['1. Queen - Bohemian Rhapsody.mp3', 1, 'Queen', 'Bohemian Rhapsody'],
+    ['01) Queen - Bohemian Rhapsody.mp3', 1, 'Queen', 'Bohemian Rhapsody'],
+  ];
+  for (const [filename, track, artist, title] of compilations) {
+    assert.equal(parseTrackNumber(filename), track, filename);
+    assert.deepEqual(parseArtistTitle(filename), { artist, title }, filename);
+    assert.equal(stripTrackPrefix(filename).startsWith(artist), true, filename);
+  }
+
+  assert.equal(cleanArtist('0001. Queen'), 'Queen');
+  assert.equal(cleanArtist('0002. Metallica'), 'Metallica');
+  assert.equal(cleanArtist('0027. Aerosmith'), 'Aerosmith');
+  assert.equal(cleanArtist('Aerosmith -'), 'Aerosmith');
+
+  const numericArtists = [
+    ['3 Doors Down - Kryptonite.mp3', '3 Doors Down', 'Kryptonite'],
+    ['50 Cent - In Da Club.mp3', '50 Cent', 'In Da Club'],
+    ['38 Special - Hold On Loosely.mp3', '38 Special', 'Hold On Loosely'],
+    ['10cc - Im Not In Love.mp3', '10cc', 'Im Not In Love'],
+    ['311 - Down.mp3', '311', 'Down'],
+    ['98 Degrees - Because Of You.mp3', '98 Degrees', 'Because Of You'],
+    ['4 Non Blondes - Whats Up.mp3', '4 Non Blondes', 'Whats Up'],
+    ['2Pac - California Love.mp3', '2Pac', 'California Love'],
+    ['2 Chainz - No Lie.mp3', '2 Chainz', 'No Lie'],
+    ['10,000 Maniacs - These Are Days.mp3', '10,000 Maniacs', 'These Are Days'],
+    ['21 Savage - Bank Account.mp3', '21 Savage', 'Bank Account'],
+    ['The 1975 - Chocolate.mp3', 'The 1975', 'Chocolate'],
+  ];
+  for (const [filename, artist, title] of numericArtists) {
+    assert.equal(parseTrackNumber(filename), 0, filename);
+    assert.deepEqual(parseArtistTitle(filename), { artist, title }, filename);
+    assert.equal(cleanArtist(artist), artist, artist);
+  }
+  assert.equal(cleanArtist('1975'), '1975');
+  assert.equal(cleanArtist('The 1975'), 'The 1975');
+  assert.equal(cleanArtist('Twenty One Pilots'), 'Twenty One Pilots');
+
+  const files = compilations.slice(0, 5).map((row, i) => ({
+    id: 'bbbbbbbbbb' + i,
+    name: row[0],
+    mimeType: 'audio/mpeg',
+    path: ['Compilations', 'M1 Radio All Time Top 1000 Oldies', row[0]],
+  }));
+  const built = buildLibrary(files);
+  const byTitle = Object.fromEntries(built.tracks.map(t => [t.title, t]));
+  assert.equal(byTitle['Bohemian Rhapsody'].artist, 'Queen');
+  assert.equal(byTitle['Bohemian Rhapsody'].track, 1);
+  assert.equal(byTitle['Dream On'].artist, 'Aerosmith');
+  assert.equal(byTitle['Dream On'].track, 27);
+  assert.equal(byTitle['Enter Sandman'].artist, 'Metallica');
+  assert.equal(byTitle['Hotel California'].artist, 'Eagles');
+  assert.equal(byTitle['Smells Like Teen Spirit'].artist, 'Nirvana');
+  assert.equal(byTitle['Smells Like Teen Spirit'].track, 102);
+  assert.equal(built.tracks.some(t => /^\d/.test(t.artist) && /Queen|Metallica|Aerosmith|Eagles|Nirvana/.test(t.artist)), false);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const artists = lib.browse({ view: 'artists' }).map(item => item.artist).sort();
+  assert.deepEqual(artists, ['Aerosmith', 'Eagles', 'Metallica', 'Nirvana', 'Queen']);
+  assert.equal(lib.browse({ view: 'artists', letter: 'Q' }).some(item => item.artist === 'Queen'), true);
+});
+
 test('jukebox stylesheet keeps a filled portrait stage and compact chrome', async () => {
   const css = await (await get('/jukebox/jukebox.css')).text();
   assert.ok(css.includes('height:100dvh'));

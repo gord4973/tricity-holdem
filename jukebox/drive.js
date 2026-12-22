@@ -204,19 +204,72 @@ function yearFrom(text) {
   return m ? Number(m[1]) : 0;
 }
 
+function restAfterPrefix(name, prefix) {
+  return String(name || '').slice(String(prefix || '').length);
+}
+
+function hasUsableRest(rest) {
+  return !!String(rest || '').replace(/\.(mp3|m4a|flac|ogg|wav|aac)$/i, '').trim();
+}
+
+function looksLikeArtistTitle(text) {
+  return /\s[-–—]\s/.test(String(text || ''));
+}
+
+function matchTrackPrefix(name) {
+  const s = String(name || '');
+  const candidates = [
+    // [01] Artist / (01) Artist
+    s.match(/^\s*[\(\[]\s*(\d{1,4})\s*[\)\]](?:\s*[.)\]_])?\s*/),
+    // 1-01. Artist / 01-02) Artist
+    s.match(/^\s*\d{1,2}\s*-\s*(\d{1,3})\s*[.)\]_]\s*/),
+    // 1-01 - Artist - Title
+    s.match(/^\s*\d{1,2}\s*-\s*(\d{1,3})\s+[-–—]\s+/),
+    // 0001. Artist / 01) Artist / 01_Artist
+    s.match(/^\s*(\d{1,4})\s*[.)\]_]\s*/),
+    // Zero-padded 01 - Artist / 001 – Artist
+    s.match(/^\s*(0\d{1,3})\s*[-–—]\s+/),
+    // Unpadded 1 - Artist - Title, but not "311 - Down" or "50 Cent - ..."
+    s.match(/^\s*(\d{1,4})\s+[-–—]\s+/),
+    // Zero-padded index plus whitespace: 01 Queen / 001 Queen / 0102 Nirvana
+    s.match(/^\s*(0\d{1,3})\s+/),
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    const m = candidates[i];
+    if (!m) continue;
+    const rest = restAfterPrefix(s, m[0]);
+    if (!hasUsableRest(rest)) continue;
+    // Unpadded "N - …" is a track index only when the remainder is still Artist - Title.
+    if (i === 5 && !looksLikeArtistTitle(rest)) continue;
+    return { track: Number(m[1]), rest, prefix: m[0] };
+  }
+  return null;
+}
+
 function parseTrackNumber(name) {
-  const m = String(name || '').match(/^\s*(\d{1,3})\s*[-._)\]]\s*/);
-  return m ? Number(m[1]) : 0;
+  const matched = matchTrackPrefix(name);
+  return matched ? matched.track : 0;
 }
 
 function stripTrackPrefix(name) {
-  return cleanLabel(String(name || '').replace(/^\s*\d{1,3}\s*[-._)\]]\s*/, ''));
+  let s = String(name || '');
+  const first = matchTrackPrefix(s);
+  if (first) s = first.rest;
+  s = cleanLabel(s);
+  const second = matchTrackPrefix(s);
+  if (second && String(second.rest).trim()) s = cleanLabel(second.rest);
+  return s;
+}
+
+function cleanArtist(s) {
+  const cleaned = stripTrackPrefix(s);
+  return cleaned || cleanLabel(s);
 }
 
 function parseArtistTitle(filename) {
   const base = stripTrackPrefix(filename);
-  const m = base.match(/^(.+?)\s+[-–]\s+(.+)$/);
-  if (m) return { artist: cleanLabel(m[1]), title: cleanLabel(m[2]) };
+  const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (m) return { artist: cleanArtist(m[1]), title: cleanLabel(m[2]) };
   return { artist: '', title: base };
 }
 
@@ -247,12 +300,12 @@ function buildLibrary(files) {
     let genre = 'Library';
     let year = 0;
     if (folders.length >= 2) {
-      artist = cleanLabel(folders[folders.length - 2]) || artist;
+      artist = cleanArtist(folders[folders.length - 2]) || artist;
       album = cleanLabel(folders[folders.length - 1]) || album;
       year = yearFrom(folders[folders.length - 1]) || yearFrom(folders[folders.length - 2]);
       if (folders.length >= 3) genre = cleanLabel(folders[0]) || genre;
     } else if (folders.length === 1) {
-      const folder = cleanLabel(folders[0]);
+      const folder = cleanArtist(folders[0]);
       year = yearFrom(folders[0]);
       if (year && /[-–]/.test(folders[0])) {
         album = cleanLabel(folders[0].replace(/^\s*(?:19|20)\d{2}\s*[-–.]\s*/, '')) || folder;
@@ -267,7 +320,7 @@ function buildLibrary(files) {
     bucket.audio.sort((a, b) => (parseTrackNumber(a.name) - parseTrackNumber(b.name)) || a.name.localeCompare(b.name));
     bucket.audio.forEach((f, i) => {
       const parsed = parseArtistTitle(f.name);
-      const trackArtist = parsed.artist || artist;
+      const trackArtist = cleanArtist(parsed.artist || artist) || artist;
       const title = parsed.title || stripTrackPrefix(f.name) || f.name;
       const track = {
         id: 'trk-' + f.id,
@@ -391,5 +444,5 @@ async function indexLibrary(onProgress) {
 
 module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE,
-  cleanLabel, parseArtistTitle, buildLibrary,
+  cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
 };
