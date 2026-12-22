@@ -353,6 +353,12 @@ function parseDiscLabel(name) {
   const s = String(name || '').trim();
   const only = s.match(/^(?:cd|disc|disk)\s*[-.]?\s*(\d{1,2})$/i);
   if (only) return { disc: Number(only[1]) || 0, title: '' };
+  const onlyOf = s.match(/^(?:\(|\[)?\s*(?:(?:cd|disc|disk|part)\s*[-.]?\s*)?(\d{1,2})\s*of\s*\d{1,2}\s*(?:\)|\])?\s*$/i);
+  if (onlyOf) return { disc: Number(onlyOf[1]) || 0, title: '' };
+  const ofM = s.match(/^(.*?)(?:[\s._\-–—(\[]+)(?:(?:cd|disc|disk|part)\s*[-.]?\s*)?(\d{1,2})\s*of\s*\d{1,2}\s*[)\]]?\s*$/i);
+  if (ofM && String(ofM[1] || '').trim()) {
+    return { disc: Number(ofM[2]) || 0, title: String(ofM[1]).replace(/[\s._\-–—(\[]+$/, '').trim() };
+  }
   const m = s.match(/^(.*?)(?:[\s._\-–—(\[]+)(?:cd|disc|disk)\s*[-.]?\s*(\d{1,2})\s*[)\]]?\s*$/i);
   if (m && String(m[1] || '').trim()) return { disc: Number(m[2]) || 0, title: String(m[1]).replace(/[\s._\-–—(\[]+$/, '').trim() };
   return { disc: 0, title: s };
@@ -387,6 +393,29 @@ function isCompilationArtist(artist) {
   return !key || key === 'various artists' || key === 'various' || key === 'va' || key === 'library' || key === 'unknown artist';
 }
 
+const GENERIC_ALBUM_TITLES = new Set([
+  'greatest hits', 'best of', 'anthology', 'live', 'gold', 'essentials',
+  'collection', 'singles', 'unplugged', 'unknown album', 'hits',
+]);
+
+function isYearAlbumTitle(title) {
+  return /^\d{4}$/.test(normalizeAlbumTitle(title));
+}
+
+function isGenericAlbumTitle(title) {
+  const key = normalizeAlbumTitle(title);
+  if (!key) return true;
+  if (isYearAlbumTitle(title)) return true;
+  if (GENERIC_ALBUM_TITLES.has(key) || GENERIC_ALBUM_TITLES.has(key.replace(/^the /, ''))) return true;
+  return false;
+}
+
+function artistPhraseIn(haystack, needle) {
+  const hay = ' ' + normalizeAlbumTitle(haystack) + ' ';
+  const bit = ' ' + normalizeAlbumTitle(needle) + ' ';
+  return bit.trim().length >= 3 && hay.includes(bit);
+}
+
 function albumIsCompilation(album, tracksById) {
   if (isCompilationArtist(album && album.artist)) return true;
   const artists = new Set();
@@ -396,6 +425,66 @@ function albumIsCompilation(album, tracksById) {
     if (key) artists.add(key);
   }
   return artists.size > 1;
+}
+
+function displayArtistName(key, tracks, albums) {
+  let name = '';
+  for (const item of [...(tracks || []), ...(albums || [])]) {
+    if (artistKey(item && item.artist) === key) name = preferArtistName(name, item.artist);
+  }
+  return name;
+}
+
+function pickMergedAlbumArtist(groupAlbums, albumTracks, allTracks) {
+  const titleKeys = new Set();
+  for (const album of groupAlbums || []) {
+    titleKeys.add(normalizeAlbumTitle(album.title));
+    if (normalizeAlbumTitle(album.artist) === normalizeAlbumTitle(album.title)) {
+      titleKeys.add(normalizeAlbumTitle(album.artist));
+    }
+  }
+  const counts = new Map();
+  for (const track of albumTracks || []) {
+    const key = artistKey(track && track.artist);
+    if (!key || isCompilationArtist(track.artist)) continue;
+    if (titleKeys.has(normalizeAlbumTitle(track.artist))) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const counted = ranked.reduce((sum, row) => sum + row[1], 0);
+  if (ranked.length === 1) return displayArtistName(ranked[0][0], albumTracks, groupAlbums) || ranked[0][0];
+  if (ranked.length && ranked[0][1] > counted / 2) {
+    return displayArtistName(ranked[0][0], albumTracks, groupAlbums) || ranked[0][0];
+  }
+
+  const libraryArtists = new Map();
+  for (const track of allTracks || []) {
+    const key = artistKey(track && track.artist);
+    if (!key || isCompilationArtist(track.artist)) continue;
+    if (titleKeys.has(normalizeAlbumTitle(track.artist))) continue;
+    libraryArtists.set(key, preferArtistName(libraryArtists.get(key), track.artist));
+  }
+  const featured = [];
+  for (const [key, name] of libraryArtists) {
+    let score = 0;
+    let contained = 0;
+    for (const track of albumTracks || []) {
+      if (artistKey(track.artist) === key) score += 1;
+      else if (artistPhraseIn(track.artist, name)) {
+        score += 1;
+        contained += 1;
+      }
+    }
+    if (score && contained) featured.push({ key, name, score, contained });
+  }
+  featured.sort((a, b) => b.score - a.score || b.contained - a.contained || a.name.localeCompare(b.name));
+  if (featured.length && featured[0].score >= 2 && (!featured[1] || featured[0].score > featured[1].score)) {
+    return featured[0].name;
+  }
+
+  if (ranked.length > 1) return 'Various Artists';
+  const fallback = (groupAlbums || []).map(a => a.artist).find(name => name && !isCompilationArtist(name) && !titleKeys.has(normalizeAlbumTitle(name)));
+  return fallback || 'Various Artists';
 }
 
 function coverScore(url) {
@@ -433,6 +522,7 @@ function consolidateAlbums(albums, tracks) {
     titleKey: normalizeAlbumTitle(album.title),
     artistKey: artistKey(album.artist),
     compilation: albumIsCompilation(album, tracksById),
+    generic: isGenericAlbumTitle(album.title),
   }));
   const parent = items.map((_, i) => i);
   const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
@@ -443,8 +533,12 @@ function consolidateAlbums(albums, tracks) {
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       if (!items[i].titleKey || items[i].titleKey !== items[j].titleKey) continue;
-      if (items[i].artistKey && items[i].artistKey === items[j].artistKey) union(i, j);
-      else if (items[i].compilation && items[j].compilation) union(i, j);
+      if (items[i].generic || items[j].generic) {
+        if (items[i].artistKey && items[i].artistKey === items[j].artistKey) union(i, j);
+        else if (items[i].compilation && items[j].compilation) union(i, j);
+        continue;
+      }
+      union(i, j);
     }
   }
 
@@ -474,14 +568,18 @@ function consolidateAlbums(albums, tracks) {
     let genre = primary.genre || '';
     let cover = primary.cover || '';
     const ordered = [];
+    const folderArtistNames = new Set();
     for (const item of group) {
       title = preferAlbumTitle(title, item.album.title);
-      artist = preferArtistName(artist, item.album.artist);
       if (!year && item.album.year) year = Number(item.album.year) || 0;
       if ((!genre || genre === 'Library') && item.album.genre && item.album.genre !== 'Library') genre = item.album.genre;
       else if (!genre && item.album.genre) genre = item.album.genre;
       if (coverScore(item.album.cover) > coverScore(cover)) cover = item.album.cover;
       const discHint = parseDiscLabel(item.album.title).disc;
+      if (normalizeAlbumTitle(item.album.artist) === normalizeAlbumTitle(item.album.title) || artistKey(item.album.artist) === artistKey(item.album.title)) {
+        folderArtistNames.add(normalizeAlbumTitle(item.album.artist));
+        folderArtistNames.add(normalizeAlbumTitle(item.album.title));
+      }
       for (const id of item.album.tracks) {
         const track = tracksById.get(id);
         if (!track) continue;
@@ -508,6 +606,7 @@ function consolidateAlbums(albums, tracks) {
       }
     }
 
+    artist = pickMergedAlbumArtist(group.map(item => item.album), chosen, trackList);
     const merged = {
       ...primary,
       title: displayAlbumTitle(title) || title,
@@ -519,6 +618,9 @@ function consolidateAlbums(albums, tracks) {
       trackCount: chosen.length,
     };
     for (const track of chosen) {
+      if (artist === 'Various Artists' && folderArtistNames.has(normalizeAlbumTitle(track.artist))) {
+        track.artist = 'Various Artists';
+      }
       track.album = merged.title;
       track.albumId = merged.id;
       if (merged.cover) track.cover = merged.cover;
@@ -539,7 +641,12 @@ function consolidateAlbums(albums, tracks) {
       }
     }
   }
-  mergedAlbums.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+  mergedAlbums.sort((a, b) => {
+    if (isYearAlbumTitle(a.title) && isYearAlbumTitle(b.title) && artistKey(a.artist) === artistKey(b.artist)) {
+      return Number(a.title) - Number(b.title);
+    }
+    return a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title);
+  });
   return { albums: mergedAlbums, tracks: nextTracks };
 }
 
@@ -733,4 +840,5 @@ module.exports = {
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
   cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
   parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums,
+  isGenericAlbumTitle, isYearAlbumTitle, pickMergedAlbumArtist,
 };

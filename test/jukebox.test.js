@@ -541,7 +541,13 @@ test('duplicate albums consolidate across folders, punctuation, and discs', () =
   assert.deepEqual(parseDiscLabel('Greatest Hits CD1'), { disc: 1, title: 'Greatest Hits' });
   assert.deepEqual(parseDiscLabel('Greatest Hits CD 2'), { disc: 2, title: 'Greatest Hits' });
   assert.deepEqual(parseDiscLabel('Disc 1'), { disc: 1, title: '' });
+  assert.deepEqual(parseDiscLabel('Trance Classics (1 of 2)'), { disc: 1, title: 'Trance Classics' });
+  assert.deepEqual(parseDiscLabel('Trance Classics (2 of 2)'), { disc: 2, title: 'Trance Classics' });
+  assert.deepEqual(parseDiscLabel('Hits (Disc 1 of 2)'), { disc: 1, title: 'Hits' });
+  assert.deepEqual(parseDiscLabel('Hits (CD 2 of 2)'), { disc: 2, title: 'Hits' });
+  assert.deepEqual(parseDiscLabel('Hits Part 1 of 2'), { disc: 1, title: 'Hits' });
   assert.equal(normalizeAlbumTitle('A Night at the Opera!'), normalizeAlbumTitle('a night at the opera'));
+  assert.equal(normalizeAlbumTitle('Trance Classics (1 of 2)'), normalizeAlbumTitle('Trance Classics (2 of 2)'));
 
   const built = buildLibrary([
     { id: 'fffffffffff1', name: '01 Dream On.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Aerosmith', 'Greatest Hits', '01 Dream On.mp3'] },
@@ -586,6 +592,142 @@ test('duplicate albums consolidate across folders, punctuation, and discs', () =
   assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'a night at the opera').length, 1);
   assert.equal(lib.albums.length, browsed.length);
   assert.equal(lib.status().albums, lib.albums.length);
+});
+
+test('multi-artist and multi-disc Drive albums consolidate to one album entry', () => {
+  const { buildLibrary, normalizeAlbumTitle } = require('../jukebox/drive');
+  const { Library } = require('../jukebox/library');
+  const file = (id, name, path) => ({ id, name, mimeType: 'audio/mpeg', path });
+
+  const built = buildLibrary([
+    file('junos000001', '12 (Make Me Do) Anything You Want.mp3', ['A Foot In Coldwater', 'Junos 1996 - Disk 1', '12 (Make Me Do) Anything You Want.mp3']),
+    file('junos000002', '17 You Oughta Know.mp3', ['Alanis Morissette', 'Junos 1996 - Disk 2', '17 You Oughta Know.mp3']),
+    file('junos000003', 'Black Velvet.mp3', ['Alannah Myles', 'Junos 1996 - Disk 3', 'Black Velvet.mp3']),
+    file('junos000004', '01 Snowbird.mp3', ['Anne Murray', 'Junos 1996 - Disk 3', '01 Snowbird.mp3']),
+    file('junos000005', '11 You Needed Me.mp3', ['Anne Murray', 'Junos 1996 - Disk 4', '11 You Needed Me.mp3']),
+    file('junos000006', 'cover.jpg', ['Anne Murray', 'Junos 1996 - Disk 4', 'cover.jpg']),
+
+    file('onthe60001', '12 Talk About Us.mp3', ['7 Mile Claytoven Richardson Dan Shea', 'On the 6', '12 Talk About Us.mp3']),
+    file('onthe60002', '03 Too Late.mp3', ['Al West Corey Rooney Jennifer Lopez', 'On the 6', '03 Too Late.mp3']),
+    file('onthe60003', '09 Open Off My Love.mp3', ['Al West Jennifer Lopez Kyra Lawrence', 'On the 6', '09 Open Off My Love.mp3']),
+    file('onthe60004', '06 Could This Be Love.mp3', ['Angie Chirino Edwin Bonilla Jack Sta', 'On the 6', '06 Could This Be Love.mp3']),
+    file('onthe60005', '05 Let\'s Get Loud.mp3', ['Betty Wright Donna Allen Edwin Bonil', 'On the 6', '05 Let\'s Get Loud.mp3']),
+    file('onthe60006', 'Jennifer Lopez - Waiting For Tonight.mp3', ['Pop', 'Jennifer Lopez', 'On the 6 Radio', 'Jennifer Lopez - Waiting For Tonight.mp3']),
+
+    file('dance920001', '16 Twilight Zone.mp3', ['2 Unlimited', 'Dance Mix \'92', '16 Twilight Zone.mp3']),
+    file('dance920002', '17 Get Ready For This.mp3', ['2 Unlimited', 'Dance Mix \'92', '17 Get Ready For This.mp3']),
+    file('dance920003', '12 Killer.mp3', ['Adamski', 'Dance Mix \'92', '12 Killer.mp3']),
+    file('dance920004', '15 Doin\' The Do.mp3', ['Betty Boo', 'Dance Mix \'92', '15 Doin\' The Do.mp3']),
+
+    file('countryh001', 'I wouldn\'t have it any other way.mp3', ['Aaron Tippin', 'Country Heat 3', 'I wouldn\'t have it any other way.mp3']),
+    file('countryh002', 'I\'m in a hurry.mp3', ['Alabama', 'Country Heat 3', 'I\'m in a hurry.mp3']),
+    file('countryh003', 'Don\'t Rock the Jukebox.mp3', ['Alan Jackson', 'Country Heat 3', 'Don\'t Rock the Jukebox.mp3']),
+
+    file('cajon00001', 'La Bomba.mp3', ['Azul Azul', 'Las De Cajon', 'La Bomba.mp3']),
+    file('cajon00002', '13 Al Gato y Al Raton.mp3', ['Banda Machos', 'Las De Cajon', '13 Al Gato y Al Raton.mp3']),
+    file('cajon00003', 'La Chica Fresa.mp3', ['Banda Zeta', 'Las De Cajon', 'La Chica Fresa.mp3']),
+
+    file('wedding0001', '13 Somebody Kill Me.mp3', ['Adam sandler', 'The Wedding Singer', '13 Somebody Kill Me.mp3']),
+    file('wedding0002', '08 White Wedding.mp3', ['Billy Idol', 'The Wedding Singer', '08 White Wedding.mp3']),
+    file('wedding0003', '01 Come On, Come On.mp3', ['Billy Idol', 'Billy Idol', '01 Come On, Come On.mp3']),
+
+    file('rattle0001', '07 Freedom for My People.mp3', ['U2', 'Rattle and Hum', '07 Freedom for My People.mp3']),
+    file('rattle0002', '01 Desire.mp3', ['U2', 'Rattle and Hum', '01 Desire.mp3']),
+    file('rattle0003', '02 Hawkmoon 269.mp3', ['U2', 'Rattle and Hum', '02 Hawkmoon 269.mp3']),
+    file('rattle0004', '15 The Star Spangled Banner.mp3', ['Jimi Hendrix', 'Rattle and Hum', '15 The Star Spangled Banner.mp3']),
+    file('rattle0005', 'cover.jpg', ['U2', 'Rattle and Hum', 'cover.jpg']),
+
+    file('trance0001', '01 Encore une Fois.mp3', ['Trance Classics (1 of 2)', '01 Encore une Fois.mp3']),
+    file('trance0002', '02 Sandstorm.mp3', ['Trance Classics (1 of 2)', '02 Sandstorm.mp3']),
+    file('trance0003', '07 9pm (Till I Come).mp3', ['ATB', 'Trance Classics (1 of 2)', '07 9pm (Till I Come).mp3']),
+    file('trance0004', '01 Zombie Nation.mp3', ['Trance Classics (2 of 2)', '01 Zombie Nation.mp3']),
+    file('trance0005', '03 Seven Days & One Week.mp3', ['Bbe', 'Trance Classics (2 of 2)', '03 Seven Days & One Week.mp3']),
+    file('trance0006', 'cover.jpg', ['Trance Classics (1 of 2)', 'cover.jpg']),
+
+    file('generic0001', '01 Dream On.mp3', ['Aerosmith', 'Greatest Hits', '01 Dream On.mp3']),
+    file('generic0002', '01 Livin On A Prayer.mp3', ['Bon Jovi', 'Greatest Hits', '01 Livin On A Prayer.mp3']),
+    file('generic0003', '01 Best Song.mp3', ['Queen', 'Best Of', '01 Best Song.mp3']),
+    file('generic0004', '01 Other Best.mp3', ['Eagles', 'Best Of', '01 Other Best.mp3']),
+
+    file('billbd0001', '01 Rock Around the Clock.mp3', ['Billboard Top 100 Hits Of 1956-2012', '1956', '01 Rock Around the Clock.mp3']),
+    file('billbd0002', '01 Jailhouse Rock.mp3', ['Billboard Top 100 Hits Of 1956-2012', '1957', '01 Jailhouse Rock.mp3']),
+    file('billbd0003', '01 The Twist.mp3', ['Billboard Top 100 Hits Of 1956-2012', '1960', '01 The Twist.mp3']),
+  ]);
+
+  const albumNamed = title => built.albums.filter(a => normalizeAlbumTitle(a.title) === normalizeAlbumTitle(title));
+  const tracksOf = album => built.tracks.filter(t => t.albumId === album.id);
+
+  const junos = albumNamed('Junos 1996');
+  assert.equal(junos.length, 1);
+  assert.equal(junos[0].artist, 'Various Artists');
+  assert.equal(junos[0].trackCount, 5);
+  assert.deepEqual(tracksOf(junos[0]).map(t => t.artist).sort(), ['A Foot In Coldwater', 'Alanis Morissette', 'Alannah Myles', 'Anne Murray', 'Anne Murray']);
+  assert.equal(/\/api\/jukebox\/stream\//.test(junos[0].cover), true);
+
+  const onThe6 = albumNamed('On the 6');
+  assert.equal(onThe6.length, 1);
+  assert.equal(onThe6[0].artist, 'Jennifer Lopez');
+  assert.equal(onThe6[0].trackCount, 5);
+  assert.equal(tracksOf(onThe6[0]).some(t => t.artist === 'Al West Corey Rooney Jennifer Lopez'), true);
+
+  for (const title of ["Dance Mix '92", 'Country Heat 3', 'Las De Cajon', 'The Wedding Singer']) {
+    const albums = albumNamed(title);
+    assert.equal(albums.length, 1, title);
+    assert.equal(albums[0].artist, 'Various Artists', title);
+    assert.ok(albums[0].trackCount >= 2, title);
+  }
+  assert.equal(albumNamed('The Wedding Singer')[0].trackCount, 2);
+  assert.deepEqual(tracksOf(albumNamed('The Wedding Singer')[0]).map(t => t.artist).sort(), ['Adam sandler', 'Billy Idol']);
+  assert.equal(albumNamed('Billy Idol').length, 1);
+  assert.equal(albumNamed('Billy Idol')[0].artist, 'Billy Idol');
+
+  const rattle = albumNamed('Rattle and Hum');
+  assert.equal(rattle.length, 1);
+  assert.equal(rattle[0].artist, 'U2');
+  assert.equal(rattle[0].trackCount, 4);
+  assert.equal(tracksOf(rattle[0]).some(t => t.artist === 'Jimi Hendrix'), true);
+  assert.equal(tracksOf(rattle[0]).filter(t => t.artist === 'U2').length, 3);
+  const rattleOrder = tracksOf(rattle[0]).slice().sort((a, b) => (a.disc - b.disc) || (a.track - b.track) || a.title.localeCompare(b.title));
+  assert.deepEqual(rattle[0].tracks, rattleOrder.map(t => t.id));
+
+  const trance = albumNamed('Trance Classics');
+  assert.equal(trance.length, 1);
+  assert.equal(trance[0].title, 'Trance Classics');
+  assert.equal(built.albums.some(a => /\(\s*\d+\s*of\s*\d+\s*\)/i.test(a.title)), false);
+  assert.equal(trance[0].artist, 'Various Artists');
+  assert.equal(trance[0].trackCount, 5);
+  assert.equal(tracksOf(trance[0]).some(t => t.artist === 'ATB' || t.artist === 'Atb'), true);
+  assert.equal(tracksOf(trance[0]).some(t => t.artist === 'Bbe'), true);
+  const tranceTracks = tracksOf(trance[0]).slice().sort((a, b) => (a.disc - b.disc) || (a.track - b.track));
+  assert.deepEqual([...new Set(tranceTracks.map(t => t.disc))], [1, 2]);
+
+  const greatestHits = albumNamed('Greatest Hits');
+  assert.equal(greatestHits.length, 2);
+  assert.deepEqual(greatestHits.map(a => a.artist).sort(), ['Aerosmith', 'Bon Jovi']);
+  const bestOf = albumNamed('Best Of');
+  assert.equal(bestOf.length, 2);
+  assert.deepEqual(bestOf.map(a => a.artist).sort(), ['Eagles', 'Queen']);
+
+  const years = built.albums.filter(a => /^\d{4}$/.test(a.title)).sort((a, b) => Number(a.title) - Number(b.title));
+  assert.deepEqual(years.map(a => a.title), ['1956', '1957', '1960']);
+  assert.equal(years.every(a => a.artist === 'Billboard Top 100 Hits Of 1956-2012'), true);
+  assert.equal(new Set(years.map(a => a.id)).size, 3);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const browsed = lib.browse({ view: 'albums' });
+  assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'junos 1996').length, 1);
+  assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'on the 6').length, 1);
+  assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'trance classics').length, 1);
+  assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits').length, 2);
+  const browsedYears = lib.browse({ view: 'albums', sort: 'title' }).filter(a => /^\d{4}$/.test(a.title));
+  assert.deepEqual(browsedYears.map(a => a.title), ['1956', '1957', '1960']);
+  const artists = lib.browse({ view: 'artists' }).map(item => item.artist);
+  assert.equal(artists.includes('Jennifer Lopez'), true);
+  assert.equal(artists.includes('U2'), true);
+  assert.equal(artists.includes('Jimi Hendrix'), true);
+  assert.equal(artists.includes('Billy Idol'), true);
 });
 
 test('background Drive rescan never switches a loaded Drive library to Demo', async () => {
