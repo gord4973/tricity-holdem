@@ -929,10 +929,10 @@ export const FEATURE_CATALOG: FeatureHelp[] = [
     howToUse: [
       'Open Library, then Google Drive. Jukebox Music is the default folder, and Music for DJ is the other preset.',
       'Paste an API key for a link-shared folder, or an OAuth client ID for a private folder. The key is saved on this device and this website address.',
-      'Tap Scan Folder to read nested folders, or Refresh Folder after new uploads.',
+      'Tap Scan Folder to read nested folders and deckcraft-metadata.json, or Refresh Folder after new uploads. Analyze Time & BPM fills any song that is still missing those values.',
       'Search by track name, artist, or folder path, then tap Load A or Load B.',
     ],
-    beginnerTip: 'The saved song list is names and folder paths only. Loading a deck streams that song from Google Drive.',
+    beginnerTip: 'The saved song list keeps names, folder paths, Time, and BPM. Loading a deck streams that song from Google Drive.',
     controls: { touch: 'Use the Google Drive tab', pointer: 'Use the Google Drive tab', keyboard: 'F opens the library.' },
     manualSectionId: 'library',
     videoTopicId: 'video-library',

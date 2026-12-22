@@ -26,7 +26,14 @@ export const DRIVE_PRESETS = [JUKEBOX_FOLDER, DJ_FOLDER] as const
 
 export type DriveAuthMode = 'key' | 'oauth'
 export type DriveLinkedFile = { path: string; name: string; file: File }
-export type DriveAudio = { id: string; name: string; path: string }
+export type DriveAudio = { id: string; name: string; path: string; duration?: number; bpm?: number; artist?: string; title?: string }
+export type DriveMetadataTrack = { name?: string; path?: string; duration?: number; bpm?: number; artist?: string; title?: string }
+export type DriveMetadataFile = {
+  version?: number
+  folderId?: string
+  updatedAt?: string
+  tracks: Record<string, DriveMetadataTrack>
+}
 export type DriveScanProgress = { foldersScanned: number; tracksFound: number; label: string }
 
 type DriveFile = { id: string; name: string; mimeType: string }
@@ -373,8 +380,134 @@ export async function listDriveMusic(
   report(`Scanning ${gdriveFolderLabel(folderId)}`, true)
   await walkDrive(folderId, '', files, state, report, signal)
   throwIfAborted(signal)
+  const previous = await readDriveIndex(folderId)
+  if (previous?.tracks.length) mergeDriveAudio(files, previous.tracks)
+  const metadata = await loadDriveMetadata(folderId, signal)
+  if (metadata) {
+    const matched = mergeDriveMetadata(files, metadata)
+    report(`Loaded Time and BPM for ${matched} songs from deckcraft-metadata.json`, true)
+  }
   report(`Found ${files.length} songs in ${state.foldersScanned} folders`, true)
   return files
+}
+
+export async function loadDriveMetadata(folderId = gdriveFolderId(), signal?: AbortSignal) {
+  await restoreGdriveSettings()
+  if (!folderId || !ID_RE.test(folderId)) return null
+  try {
+    await ensureDriveAccess()
+    const fileId = await findDriveMetadataId(folderId, signal)
+    if (!fileId) return null
+    const response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
+      alt: 'media',
+      supportsAllDrives: 'true',
+    }, signal)
+    if (!response.ok) return null
+    const data = await response.json() as unknown
+    return parseDriveMetadata(data)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    return null
+  }
+}
+
+export function mergeDriveMetadata(files: DriveAudio[], metadata: DriveMetadataFile) {
+  const byPath = new Map<string, DriveMetadataTrack>()
+  const byName = new Map<string, DriveMetadataTrack>()
+  for (const [id, entry] of Object.entries(metadata.tracks || {})) {
+    if (entry.path) byPath.set(normalizeDrivePath(entry.path), entry)
+    if (entry.name) {
+      byName.set(entry.name.toLowerCase(), entry)
+      byName.set(driveNameStem(entry.name), entry)
+    }
+    if (entry.title) byName.set(entry.title.toLowerCase(), entry)
+    const file = files.find((item) => item.id === id)
+    if (file) applyDriveMetadata(file, entry)
+  }
+  let matched = 0
+  for (const file of files) {
+    const entry = metadata.tracks[file.id]
+      || byPath.get(normalizeDrivePath(file.path))
+      || byName.get(file.name.toLowerCase())
+      || byName.get(driveNameStem(file.name))
+    if (!entry) continue
+    applyDriveMetadata(file, entry)
+    matched += 1
+  }
+  return matched
+}
+
+export async function applyDriveMetadataToIndex(folderId = gdriveFolderId(), signal?: AbortSignal) {
+  const index = await readDriveIndex(folderId)
+  if (!index?.tracks.length) return index
+  const metadata = await loadDriveMetadata(folderId, signal)
+  if (!metadata) return index
+  mergeDriveMetadata(index.tracks, metadata)
+  await writeDriveIndex(folderId, index.tracks)
+  return index
+}
+
+function mergeDriveAudio(files: DriveAudio[], previous: DriveAudio[]) {
+  const byId = new Map(previous.map((item) => [item.id, item]))
+  for (const file of files) {
+    const prior = byId.get(file.id)
+    if (!prior) continue
+    if (!file.duration && prior.duration) file.duration = prior.duration
+    if (!file.bpm && prior.bpm) file.bpm = prior.bpm
+    if (!file.title && prior.title) file.title = prior.title
+    if (!file.artist && prior.artist) file.artist = prior.artist
+  }
+}
+
+function applyDriveMetadata(file: DriveAudio, entry: DriveMetadataTrack) {
+  const duration = metadataNumber(entry.duration)
+  const bpm = metadataNumber(entry.bpm)
+  if (duration) file.duration = duration
+  if (bpm) file.bpm = bpm
+  if (entry.title) file.title = entry.title
+  if (entry.artist) file.artist = entry.artist
+  if (entry.name && !file.name) file.name = entry.name
+  if (entry.path) file.path = entry.path
+}
+
+function metadataNumber(value: unknown) {
+  const next = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
+  return Number.isFinite(next) && next > 0 ? next : 0
+}
+
+function driveNameStem(name: string) {
+  return name.replace(/\.[^.]+$/, '').toLowerCase()
+}
+
+function parseDriveMetadata(data: unknown): DriveMetadataFile | null {
+  if (!data || typeof data !== 'object') return null
+  const row = data as Record<string, unknown>
+  const tracks = row.tracks
+  if (!tracks || typeof tracks !== 'object' || Array.isArray(tracks)) return null
+  return {
+    version: typeof row.version === 'number' ? row.version : undefined,
+    folderId: typeof row.folderId === 'string' ? row.folderId : undefined,
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : undefined,
+    tracks: tracks as Record<string, DriveMetadataTrack>,
+  }
+}
+
+function normalizeDrivePath(path: string) {
+  return path.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase()
+}
+
+async function findDriveMetadataId(folderId: string, signal?: AbortSignal) {
+  const response = await driveFetch('/files', {
+    q: `'${folderId}' in parents and name = 'deckcraft-metadata.json' and trashed = false`,
+    fields: 'files(id, name)',
+    pageSize: '10',
+    spaces: 'drive',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
+  }, signal)
+  if (!response.ok) return ''
+  const data = await response.json() as { files?: { id: string; name: string }[] }
+  return data.files?.find((file) => file.name === 'deckcraft-metadata.json' && ID_RE.test(file.id))?.id || ''
 }
 
 export async function downloadDriveFile(fileId: string) {
