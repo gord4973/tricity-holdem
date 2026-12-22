@@ -469,7 +469,7 @@ function openArtist(artist) {
     kind: 'artist',
     title: artist,
     subtitle: artist,
-    cover: (albums[0] && albums[0].cover) || '',
+    cover: (albums[0] && albums[0].cover) || (tracks[0] && tracks[0].cover) || '',
     tracks,
     page: 0,
     total,

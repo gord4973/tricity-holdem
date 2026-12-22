@@ -109,11 +109,26 @@ class Library {
     let items = [];
     if (view === 'artists') {
       const map = new Map();
-      for (const a of this.albums) {
-        if (q && !matchQuery({ title: a.artist, artist: a.artist, album: a.title, genre: a.genre, year: a.year }, q)) continue;
-        if (!map.has(a.artist)) map.set(a.artist, { id: 'art-' + a.artist, type: 'artist', title: a.artist, artist: a.artist, cover: a.cover, albums: 0, year: a.year, genre: a.genre });
-        map.get(a.artist).albums++;
+      const albumIdsByArtist = new Map();
+      for (const t of this.tracks) {
+        const artist = t.artist || 'Unknown Artist';
+        if (q && !matchQuery({ title: artist, artist, album: t.album, genre: t.genre, year: t.year }, q)) continue;
+        if (!map.has(artist)) {
+          map.set(artist, { id: 'art-' + artist, type: 'artist', title: artist, artist, cover: t.cover, albums: 0, year: t.year, genre: t.genre });
+          albumIdsByArtist.set(artist, new Set());
+        }
+        albumIdsByArtist.get(artist).add(t.albumId);
       }
+      for (const a of this.albums) {
+        const artist = a.artist || 'Unknown Artist';
+        if (q && !matchQuery({ title: artist, artist, album: a.title, genre: a.genre, year: a.year }, q)) continue;
+        if (!map.has(artist)) {
+          map.set(artist, { id: 'art-' + artist, type: 'artist', title: artist, artist, cover: a.cover, albums: 0, year: a.year, genre: a.genre });
+          albumIdsByArtist.set(artist, new Set());
+        }
+        albumIdsByArtist.get(artist).add(a.id);
+      }
+      for (const [artist, item] of map) item.albums = albumIdsByArtist.get(artist).size;
       items = [...map.values()];
     } else if (view === 'songs') {
       items = this.tracks.filter(t => matchQuery(t, q)).map(t => ({ ...t, type: 'track' }));
