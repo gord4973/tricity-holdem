@@ -548,6 +548,11 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .od-card summary { cursor: pointer; font-size: 14px; }
 .od-card ol.od-steps { list-style: decimal; }
 .gd-presets button.on { color: #041016; background: var(--a); border-color: transparent; }
+.gd-cred-label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.gd-saved { color: var(--good); font-size: 11px; }
+.gd-key-row { display: flex; gap: 6px; align-items: center; }
+.gd-key-row input { flex: 1; }
+.gd-key-row button { flex: 0 0 auto; border: 1px solid var(--line); background: #182033; border-radius: 8px; padding: 8px 10px; }
 .gd-list { display: grid; gap: 6px; max-height: 420px; overflow: auto; }
 .gd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #121826; }
 .gd-row p { margin: 2px 0 0; }

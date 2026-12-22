@@ -1,5 +1,5 @@
 import { safeHttpUrl } from './cloud'
-import { dbGetDriveIndex, dbGetHandle, dbPutDriveIndex, dbPutHandle } from './db'
+import { dbGetDriveIndex, dbGetGdriveSettings, dbGetHandle, dbPutDriveIndex, dbPutGdriveSettings, dbPutHandle } from './db'
 
 const HANDLE_ID = 'gdrive-music-for-dj'
 const AUDIO = /\.(mp3|wav|m4a|flac|ogg|aac)$/i
@@ -41,28 +41,157 @@ export function folderPickerSupported() {
   return typeof window.showDirectoryPicker === 'function'
 }
 
+const KEY_STORE = 'deckcraft-gdrive-key'
+const CLIENT_STORE = 'deckcraft-gdrive-client'
+const FOLDER_STORE = 'deckcraft-gdrive-folder'
+const URL_STORE = 'deckcraft-gdrive-url'
+const MODE_STORE = 'deckcraft-gdrive-mode'
+
+type GdriveMemory = {
+  apiKey: string
+  clientId: string
+  folderId: string | null
+  folderUrl: string | null
+  mode: DriveAuthMode | null
+}
+
+let memory: GdriveMemory = readLocalSettings()
+let restorePromise: Promise<void> | null = null
+let writeChain = Promise.resolve()
+
+function readStore(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStore(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
+function readLocalSettings(): GdriveMemory {
+  const folder = readStore(FOLDER_STORE)
+  const url = readStore(URL_STORE)
+  const mode = readStore(MODE_STORE)
+  return {
+    apiKey: (readStore(KEY_STORE) || '').trim(),
+    clientId: (readStore(CLIENT_STORE) || '').trim(),
+    folderId: folder === null ? null : folder.trim(),
+    folderUrl: url === null ? null : url,
+    mode: mode === 'oauth' || mode === 'key' ? mode : null,
+  }
+}
+
+function preferSaved(primary: string, fallback: string) {
+  return primary.trim() || fallback.trim()
+}
+
+function queueSettingsWrite(clear?: { apiKey?: boolean; clientId?: boolean; folder?: boolean }) {
+  const snapshot = {
+    apiKey: memory.apiKey,
+    clientId: memory.clientId,
+    folderId: memory.folderId ?? '',
+    folderUrl: memory.folderUrl ?? '',
+    mode: memory.mode || '',
+    clearKey: Boolean(clear?.apiKey),
+    clearClient: Boolean(clear?.clientId),
+    clearFolder: Boolean(clear?.folder),
+  }
+  writeChain = writeChain.then(async () => {
+    const current = await dbGetGdriveSettings().catch(() => null)
+    await dbPutGdriveSettings({
+      id: 'credentials',
+      apiKey: snapshot.clearKey ? '' : (snapshot.apiKey || current?.apiKey || ''),
+      clientId: snapshot.clearClient ? '' : (snapshot.clientId || current?.clientId || ''),
+      folderId: snapshot.clearFolder ? '' : (snapshot.folderId || current?.folderId || ''),
+      folderUrl: snapshot.clearFolder ? '' : (snapshot.folderUrl || current?.folderUrl || ''),
+      mode: snapshot.mode || current?.mode || '',
+    })
+  }).catch(() => undefined)
+}
+
+function syncLocalFromMemory() {
+  if (memory.apiKey) writeStore(KEY_STORE, memory.apiKey)
+  if (memory.clientId) writeStore(CLIENT_STORE, memory.clientId)
+  if (memory.folderId) {
+    writeStore(FOLDER_STORE, memory.folderId)
+    if (memory.folderUrl) writeStore(URL_STORE, memory.folderUrl)
+  }
+  if (memory.mode) writeStore(MODE_STORE, memory.mode)
+}
+
+export function restoreGdriveSettings() {
+  if (!restorePromise) {
+    restorePromise = (async () => {
+      const local = readLocalSettings()
+      const stored = await dbGetGdriveSettings().catch(() => null)
+      const latest = readLocalSettings()
+      memory = {
+        apiKey: preferSaved(latest.apiKey, preferSaved(memory.apiKey, preferSaved(local.apiKey, stored?.apiKey || ''))),
+        clientId: preferSaved(latest.clientId, preferSaved(memory.clientId, preferSaved(local.clientId, stored?.clientId || ''))),
+        folderId: latest.folderId ?? memory.folderId ?? (local.folderId !== null ? local.folderId : (stored?.folderId || null)),
+        folderUrl: latest.folderUrl ?? memory.folderUrl ?? (local.folderUrl !== null ? local.folderUrl : (stored?.folderUrl || null)),
+        mode: latest.mode || memory.mode || local.mode || (stored?.mode === 'oauth' || stored?.mode === 'key' ? stored.mode : null),
+      }
+      syncLocalFromMemory()
+      if (memory.apiKey || memory.clientId || memory.folderId) queueSettingsWrite()
+      await writeChain
+    })().catch(() => undefined)
+  }
+  return restorePromise
+}
+
+export function flushGdriveSettings() {
+  return writeChain
+}
+
 export function gdriveFolderUrl() {
-  const saved = localStorage.getItem('deckcraft-gdrive-url')
-  if (saved === null && localStorage.getItem('deckcraft-gdrive-folder') === null) return JUKEBOX_FOLDER.url
+  const saved = memory.folderUrl ?? readStore(URL_STORE)
+  const folder = memory.folderId ?? readStore(FOLDER_STORE)
+  if (saved === null && folder === null) return JUKEBOX_FOLDER.url
   return safeHttpUrl(saved || '') || ''
 }
 
 export function gdriveFolderId() {
-  const saved = localStorage.getItem('deckcraft-gdrive-folder')
+  const saved = memory.folderId ?? readStore(FOLDER_STORE)
   if (saved === null) return JUKEBOX_FOLDER.id
   return saved.trim()
 }
 
 export function gdriveApiKey() {
-  return (localStorage.getItem('deckcraft-gdrive-key') || '').trim()
+  const local = (readStore(KEY_STORE) || '').trim()
+  if (local) {
+    memory.apiKey = local
+    return local
+  }
+  if (memory.apiKey) {
+    writeStore(KEY_STORE, memory.apiKey)
+    return memory.apiKey
+  }
+  return ''
 }
 
 export function gdriveClientId() {
-  return (localStorage.getItem('deckcraft-gdrive-client') || '').trim()
+  const local = (readStore(CLIENT_STORE) || '').trim()
+  if (local) {
+    memory.clientId = local
+    return local
+  }
+  if (memory.clientId) {
+    writeStore(CLIENT_STORE, memory.clientId)
+    return memory.clientId
+  }
+  return ''
 }
 
 export function gdriveAuthMode(): DriveAuthMode {
-  const saved = localStorage.getItem('deckcraft-gdrive-mode')
+  const saved = readStore(MODE_STORE) || memory.mode
   if (saved === 'oauth' || saved === 'key') return saved
   if (gdriveClientId() && !gdriveApiKey()) return 'oauth'
   return 'key'
@@ -72,16 +201,33 @@ export function gdriveCredentialsSaved() {
   return Boolean(gdriveApiKey() || gdriveClientId())
 }
 
-export function saveGdriveApiKey(key: string) {
-  localStorage.setItem('deckcraft-gdrive-key', key.trim())
+export function saveGdriveApiKey(key: string, options?: { clear?: boolean }) {
+  const next = key.trim()
+  if (!next && !options?.clear) return gdriveApiKey()
+  memory.apiKey = next
+  writeStore(KEY_STORE, next)
+  queueSettingsWrite(options?.clear ? { apiKey: true } : undefined)
+  return next
 }
 
-export function saveGdriveClientId(id: string) {
-  localStorage.setItem('deckcraft-gdrive-client', id.trim())
+export function saveGdriveClientId(id: string, options?: { clear?: boolean }) {
+  const next = id.trim()
+  if (!next && !options?.clear) return gdriveClientId()
+  memory.clientId = next
+  writeStore(CLIENT_STORE, next)
+  queueSettingsWrite(options?.clear ? { clientId: true } : undefined)
+  return next
 }
 
 export function saveGdriveAuthMode(mode: DriveAuthMode) {
-  localStorage.setItem('deckcraft-gdrive-mode', mode)
+  memory.mode = mode
+  writeStore(MODE_STORE, mode)
+  queueSettingsWrite()
+}
+
+export function clearGdriveCredentials() {
+  saveGdriveApiKey('', { clear: true })
+  saveGdriveClientId('', { clear: true })
 }
 
 export function parseDriveFolder(input: string) {
@@ -103,15 +249,24 @@ export function parseDriveFolder(input: string) {
   return { id: raw, url: `https://drive.google.com/drive/folders/${raw}` }
 }
 
-export function saveGdriveFolder(input: string) {
+export function saveGdriveFolder(input: string, options?: { clear?: boolean }) {
   const parsed = parseDriveFolder(input)
   if (!parsed.id) {
-    localStorage.setItem('deckcraft-gdrive-folder', '')
-    localStorage.setItem('deckcraft-gdrive-url', '')
+    if (!options?.clear) {
+      return { id: gdriveFolderId(), url: gdriveOpenUrl() }
+    }
+    memory.folderId = ''
+    memory.folderUrl = ''
+    writeStore(FOLDER_STORE, '')
+    writeStore(URL_STORE, '')
+    queueSettingsWrite({ folder: true })
     return parsed
   }
-  localStorage.setItem('deckcraft-gdrive-folder', parsed.id)
-  localStorage.setItem('deckcraft-gdrive-url', parsed.url)
+  memory.folderId = parsed.id
+  memory.folderUrl = parsed.url
+  writeStore(FOLDER_STORE, parsed.id)
+  writeStore(URL_STORE, parsed.url)
+  queueSettingsWrite()
   return parsed
 }
 
@@ -190,6 +345,7 @@ export function drivePathFallback(relPath: string) {
 }
 
 export async function ensureDriveAccess() {
+  await restoreGdriveSettings()
   if (gdriveAuthMode() === 'oauth') {
     await requestDriveToken(false)
     return
@@ -201,6 +357,7 @@ export async function listDriveMusic(
   onProgress?: (progress: DriveScanProgress) => void,
   signal?: AbortSignal,
 ): Promise<DriveAudio[]> {
+  await restoreGdriveSettings()
   const folderId = gdriveFolderId()
   if (!folderId) throw new Error('Save a Google Drive folder link or folder id first.')
   if (!ID_RE.test(folderId)) throw new Error('That Google Drive folder id is not valid.')
@@ -221,6 +378,7 @@ export async function listDriveMusic(
 }
 
 export async function downloadDriveFile(fileId: string) {
+  await restoreGdriveSettings()
   if (!ID_RE.test(fileId)) throw new Error('That Google Drive file id is not valid.')
   const response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
     alt: 'media',

@@ -17,6 +17,7 @@ import type { TrackRecord } from './lib/db'
 import { dbGetYoutubeLink } from './lib/db'
 import { MANUAL_SECTIONS } from './data/manualPages'
 import { completeGraphRedirect } from './lib/onedrive'
+import { restoreGdriveSettings } from './lib/gdrive'
 import { catalog, engine } from './studio'
 import type { PlaylistTrack } from './lib/playlists'
 import { loadYoutubeCatalog, type YoutubeSong } from './lib/youtubeCatalog'
@@ -53,6 +54,7 @@ export function App() {
 
   useEffect(() => {
     void catalog.load().catch(() => engine.flash('This browser blocked local storage for the library.'))
+    void restoreGdriveSettings()
     void completeGraphRedirect()
       .then((message) => {
         if (!message) return

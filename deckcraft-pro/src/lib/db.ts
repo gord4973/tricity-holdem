@@ -45,7 +45,7 @@ export type SampleRecord = {
 }
 
 const DB_NAME = 'deckcraft-pro'
-const DB_VERSION = 4
+const DB_VERSION = 5
 
 export type DriveIndexRecord = {
   folderId: string
@@ -65,6 +65,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('youtubeLinks')) db.createObjectStore('youtubeLinks', { keyPath: 'songId' })
       if (!db.objectStoreNames.contains('driveIndex')) db.createObjectStore('driveIndex', { keyPath: 'folderId' })
+      if (!db.objectStoreNames.contains('gdriveSettings')) db.createObjectStore('gdriveSettings', { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -130,6 +131,30 @@ export async function dbPutDriveIndex(record: DriveIndexRecord) {
   const db = await openDb()
   const tx = db.transaction('driveIndex', 'readwrite')
   tx.objectStore('driveIndex').put(record)
+  await txDone(tx)
+}
+
+export type GdriveSettingsRecord = {
+  id: 'credentials'
+  apiKey: string
+  clientId: string
+  folderId: string
+  folderUrl: string
+  mode: string
+}
+
+export async function dbGetGdriveSettings(): Promise<GdriveSettingsRecord | null> {
+  const db = await openDb()
+  if (!db.objectStoreNames.contains('gdriveSettings')) return null
+  const tx = db.transaction('gdriveSettings', 'readonly')
+  const row = await requestToPromise(tx.objectStore('gdriveSettings').get('credentials'))
+  return (row as GdriveSettingsRecord | undefined) || null
+}
+
+export async function dbPutGdriveSettings(record: GdriveSettingsRecord) {
+  const db = await openDb()
+  const tx = db.transaction('gdriveSettings', 'readwrite')
+  tx.objectStore('gdriveSettings').put(record)
   await txDone(tx)
 }
 
