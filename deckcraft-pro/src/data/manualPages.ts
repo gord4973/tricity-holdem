@@ -118,8 +118,8 @@ export const PLAYBOOK_RECIPES: PlaybookRecipe[] = [
     title: '5. Capturing and Layering Your Own Loop Samples',
     goal: 'Save a loop from the deck and fire it from a sampler pad.',
     steps: [
-      'Play a local song and tap the 4-beat loop, or set In and Out yourself.',
-      'Tap Sampler. Tap Capture Loop, then tap an empty pad. You can also hold the empty pad to store the loop.',
+      'Play a song, including a YouTube Stream, and tap the 4-beat loop, or set In and Out yourself.',
+      'Tap Sampler. Tap Capture Loop, then tap an empty pad. You can also hold the empty pad to store the loop. A YouTube pad keeps that video slice.',
       'Tap Sampler again so the badge shows C if the sample should keep looping. Leave S if it should play once.',
       'Tap the pad to start it. In Sampler C, tap the pad again to stop it.',
       'Tap Edit, then the pad, to Rename it or Restore Default. Hold a filled pad to clear it.',

@@ -852,6 +852,7 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
       'Tap Sampler again. The badge shows C.',
       'Tap a pad to loop the sample. Tap that pad again to stop the loop.',
       'Hold an empty pad to store the current deck loop. Hold a filled pad to clear it. You can also tap Capture Loop, then tap a pad.',
+      'A YouTube loop saves the video and the IN and OUT times. Sampler S stops at OUT. Sampler C jumps back to IN.',
       'Tap Edit, then tap a pad, to Rename, Load file, Clear, or Restore Default.',
     ],
     proTips: 'Capture a 4-beat loop to a pad, set Sampler C, and start it under the outgoing song while you cue the next record.',

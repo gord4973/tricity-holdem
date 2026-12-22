@@ -593,7 +593,7 @@ export const FEATURE_CATALOG: FeatureHelp[] = [
     howToUse: [
       'In Hot Cue, tap an empty pad to store the current position. Tap a lit pad to jump there. Hold a pad to clear it.',
       'In Loop Roll, hold a pad to repeat that length, and release to return.',
-      'In Sampler S, tap a pad to play its sample once. Tap the pad again to stop it. In Sampler C, tap a pad to loop the sample until you tap that pad again. Hold a filled pad to clear it. Hold an empty pad to store the current loop. You can also tap Capture Loop, then tap a pad. Tap Edit, then tap a pad, to rename it, load a file, clear it, or restore the default sample.',
+      'In Sampler S, tap a pad to play its sample once. Tap the pad again to stop it. In Sampler C, tap a pad to loop the sample until you tap that pad again. Hold a filled pad to clear it. Hold an empty pad to store the current loop. You can also tap Capture Loop, then tap a pad. A YouTube loop saves that video from IN to OUT. Tap Edit, then tap a pad, to rename it, load a file, clear it, or restore the default sample.',
       'In Jump, tap a pad to beat-jump by the amount on that pad.',
     ],
     beginnerTip: 'Set hot cues on the intro, the first chorus, and the outro. Those three jumps cover most mixes.',

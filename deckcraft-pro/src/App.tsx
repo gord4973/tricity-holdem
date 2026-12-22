@@ -22,6 +22,7 @@ import type { PlaylistTrack } from './lib/playlists'
 import { loadYoutubeCatalog, type YoutubeSong } from './lib/youtubeCatalog'
 import { resolveYoutubeVideoId } from './lib/youtubeIds'
 import { SettingsSheet } from './components/SettingsSheet'
+import { YoutubeSamplerHost } from './components/YoutubeSamplerHost'
 import { emptyCues } from './audio/types'
 
 type Skill = 'guided' | 'pro'
@@ -146,6 +147,11 @@ export function App() {
         if (!engine.ctx) break
         if (sample.cleared) {
           engine.emptyPad(sample.slot)
+          continue
+        }
+        const youtube = sample.youtube || await readYoutubeSample(sample.blob)
+        if (youtube?.videoId) {
+          engine.loadYoutubePad(sample.slot, youtube.videoId, sample.name, sample.bpm, sample.loop, youtube.inSec, youtube.outSec)
           continue
         }
         try {
@@ -437,6 +443,7 @@ export function App() {
         }}
       />
       <OwnerManual open={manualOpen} onClose={() => closeManual()} />
+      <YoutubeSamplerHost />
       {engine.status ? <div className="status-toast" data-testid="status-toast">{engine.status}</div> : null}
       {!ready && !manualOpen ? <PowerGate booting={booting} progress={progress} onPower={() => void power()} /> : null}
       <span className="sr-only" data-testid="boot-state">{ready ? 'ready' : 'off'}</span>
@@ -473,6 +480,25 @@ function closeManual() {
 async function capturePad(deck: DeckId, index: number) {
   const result = engine.capturePad(deck, index)
   if (!result) return
+  if (result.youtube) {
+    await catalog.saveSample({
+      slot: index,
+      name: result.name,
+      blob: new Blob([JSON.stringify({
+        kind: 'deckcraft-youtube-loop',
+        videoId: result.videoId,
+        inSec: result.inSec,
+        outSec: result.outSec,
+      })], { type: 'application/json' }),
+      bpm: result.bpm,
+      loop: result.loop,
+      inSec: result.inSec,
+      outSec: result.outSec,
+      youtube: { videoId: result.videoId, inSec: result.inSec, outSec: result.outSec },
+    })
+    return
+  }
+  if (!result.buffer) return
   await catalog.saveSample({
     slot: index,
     name: result.name,
@@ -482,6 +508,19 @@ async function capturePad(deck: DeckId, index: number) {
     inSec: result.inSec,
     outSec: result.outSec,
   })
+}
+
+async function readYoutubeSample(blob: Blob) {
+  if (!blob || blob.size < 8 || blob.size > 4000) return null
+  if (blob.type && blob.type !== 'application/json' && blob.type !== 'text/plain') return null
+  try {
+    const parsed = JSON.parse(await blob.text()) as { kind?: string; videoId?: string; inSec?: number; outSec?: number }
+    if (parsed.kind !== 'deckcraft-youtube-loop' || !parsed.videoId) return null
+    if (typeof parsed.inSec !== 'number' || typeof parsed.outSec !== 'number') return null
+    return { videoId: parsed.videoId, inSec: parsed.inSec, outSec: parsed.outSec }
+  } catch {
+    return null
+  }
 }
 
 async function updateSavedSample(index: number, patch: { name?: string; loop?: boolean }) {

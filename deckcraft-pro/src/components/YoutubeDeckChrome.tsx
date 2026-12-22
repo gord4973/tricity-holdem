@@ -43,7 +43,7 @@ export function YoutubeDeckChrome({
     <div className="yt-deck" data-testid={`youtube-deck-${id.toLowerCase()}`}>
       {deck.youtube ? (
         <p className="yt-pill" data-testid={`youtube-pill-${id.toLowerCase()}`}>
-          YouTube Stream — platter scrubs the timeline • Link MP3 for EQ, stems, and FX
+          YouTube Stream — platter scrubs the timeline • Both decks can play together • Link MP3 for EQ, stems, and FX
         </p>
       ) : null}
       {pending ? (

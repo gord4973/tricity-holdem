@@ -41,6 +41,7 @@ export type SampleRecord = {
   inSec?: number | null
   outSec?: number | null
   cleared?: boolean
+  youtube?: { videoId: string; inSec: number; outSec: number } | null
 }
 
 const DB_NAME = 'deckcraft-pro'

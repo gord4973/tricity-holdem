@@ -517,6 +517,16 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .yt-pending input { width: 100%; }
 .yt-frame { width: 100%; height: 92px; background: #000; border-radius: 8px; overflow: hidden; }
 .yt-frame.is-idle { display: none; }
+.yt-sampler-host {
+  position: fixed;
+  left: -240px;
+  top: 0;
+  width: 160px;
+  height: 90px;
+  opacity: 0.01;
+  pointer-events: none;
+  overflow: hidden;
+}
 @media (max-width: 900px) {
   .playlist-layout { grid-template-columns: 1fr; }
 }
