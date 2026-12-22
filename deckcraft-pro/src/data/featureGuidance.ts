@@ -556,10 +556,11 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     howToUse: [
       'Open Library, then Google Drive. Jukebox Music is already selected. Music for DJ is the other preset.',
       'Follow the 1-minute setup. Use an API key when the folder is shared by link, or a Google OAuth client ID when the folder stays private. Pasting the key saves it on this device.',
-      'Tap Scan Folder. Nested artist and album folders are included. Refresh Folder picks up songs uploaded later.',
+      'Tap Scan Folder. Nested artist and album folders are included. Refresh Folder picks up songs uploaded later. Scan also reads deckcraft-metadata.json for Time and BPM.',
+      'Tap Analyze Time & BPM to fill any Google Drive song that is still missing a duration or tempo.',
       'Search by track name, artist, or folder path, then tap Load A or Load B. The same songs also appear in the Library tab.',
     ],
-    proTips: 'Reopening the app uses the saved song list, so the library appears immediately. Scan again only after new uploads.',
+    proTips: 'Reopening the app uses the saved song list, including Time and BPM, so the library appears immediately. Scan again only after new uploads.',
     rookieMistake: 'A cloud song is not on a deck until you tap Load A or Load B. The deck then streams that one song from Google Drive.',
   },
   'import-files': {

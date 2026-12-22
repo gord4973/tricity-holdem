@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { bpmCompatible, formatClock, harmonicRelation, harmonicTone, parseCamelot } from '../audio/camelot'
+import { bpmCompatible, formatClock, formatTrackTime, harmonicRelation, harmonicTone, parseCamelot } from '../audio/camelot'
 import type { DeckId, TrackSource } from '../audio/types'
 import type { TrackRecord } from '../lib/db'
 import { sliceAudioBuffer } from '../audio/wav'
@@ -306,9 +306,9 @@ export function LibraryDrawer({
                     </td>
                     <td>{track.artist}</td>
                     <td>{track.album}</td>
-                    <td className="num">{track.bpm ? track.bpm.toFixed(1) : '—'}</td>
+                    <td className="num">{track.bpm ? (track.source === 'gdrive' || track.source === 'google-drive' ? Math.round(track.bpm) : track.bpm.toFixed(1)) : '—'}</td>
                     <td className={`num ${tone === 'good' ? 'key-good' : ''}`}>{track.key || '—'}</td>
-                    <td className="num">{track.duration ? formatClock(track.duration) : '—'}</td>
+                    <td className="num">{track.duration ? (track.source === 'gdrive' || track.source === 'google-drive' ? formatTrackTime(track.duration) : formatClock(track.duration)) : '—'}</td>
                     <td>{SOURCE[track.source] || track.source}</td>
                     <td><i className={`dot ${tone}`} title={relation} /></td>
                     <td>

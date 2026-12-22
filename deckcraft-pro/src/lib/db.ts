@@ -50,7 +50,7 @@ const DB_VERSION = 5
 export type DriveIndexRecord = {
   folderId: string
   scannedAt: number
-  tracks: { id: string; name: string; path: string }[]
+  tracks: { id: string; name: string; path: string; duration?: number; bpm?: number; artist?: string; title?: string }[]
 }
 
 function openDb(): Promise<IDBDatabase> {

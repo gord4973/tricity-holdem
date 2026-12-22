@@ -26,6 +26,7 @@ import {
 } from './db'
 import { readAudioTags, tagsFromFilename, type Tags } from './id3'
 import {
+  applyDriveMetadataToIndex,
   downloadDriveFile,
   drivePathFallback,
   fileFromGdriveFolder,
@@ -188,15 +189,17 @@ export class Catalog {
     const left = audio.getChannelData(0)
     const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : null
     this.waves.set(track.id, buildWaveform(left, right, audio.sampleRate))
+    if (!track.duration && audio.duration) track.duration = audio.duration
     if (!track.bpm || track.key === '—' || track.key === '') {
       const analysis = await analyzeTrack(left, right, audio.sampleRate)
-      track.bpm = analysis.bpm
+      track.bpm = track.bpm || analysis.bpm
       track.key = analysis.key
       track.gridOffset = analysis.gridOffset
       track.duration = audio.duration
-      await dbPutTrack(track)
-      this.emit()
     }
+    if (track.source === 'gdrive' && track.graphId) await this.persistDriveAnalysis(track)
+    else if (track.bpm) await dbPutTrack(track)
+    this.emit()
     return audio
   }
 
@@ -335,7 +338,7 @@ export class Catalog {
     const folderId = gdriveFolderId()
     if (!folderId) throw new Error('Save a Google Drive folder link or folder id first.')
     if (!options?.refresh) {
-      const cached = await readDriveIndex(folderId)
+      const cached = await applyDriveMetadataToIndex(folderId, options?.signal) || await readDriveIndex(folderId)
       if (cached?.tracks.length) {
         onProgress?.({
           foldersScanned: 0,
@@ -366,6 +369,45 @@ export class Catalog {
     await this.ensureCrate('gdrive', 'Google Drive')
     const result = await this.applyDriveIndex(cached.tracks)
     return { ...result, total: cached.tracks.length, scannedAt: cached.scannedAt }
+  }
+
+  async analyzeDriveTracks(
+    ctx: AudioContext,
+    onProgress?: (done: number, total: number, title: string) => void,
+    signal?: AbortSignal,
+  ) {
+    const pending = this.tracks.filter((track) => track.source === 'gdrive' && track.graphId && (!track.duration || !track.bpm))
+    let done = 0
+    for (const track of pending) {
+      if (signal?.aborted) throw new DOMException('Google Drive analysis cancelled.', 'AbortError')
+      onProgress?.(done, pending.length, track.title)
+      try {
+        const blob = await downloadDriveFile(track.graphId || '')
+        await this.fillAnalysis(ctx, track, blob, false)
+        await this.persistDriveAnalysis(track)
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') throw error
+      }
+      done += 1
+      onProgress?.(done, pending.length, track.title)
+    }
+    return { analyzed: done, total: pending.length }
+  }
+
+  async persistDriveAnalysis(track: TrackRecord) {
+    await dbPutTrack(track)
+    if (track.source !== 'gdrive' || !track.graphId) return
+    const folderId = gdriveFolderId()
+    const index = await readDriveIndex(folderId)
+    if (!index) return
+    const row = index.tracks.find((item) => item.id === track.graphId)
+    if (!row) return
+    if (track.duration) row.duration = track.duration
+    if (track.bpm) row.bpm = track.bpm
+    if (track.title) row.title = track.title
+    if (track.artist) row.artist = track.artist
+    await writeDriveIndex(folderId, index.tracks)
+    this.emit()
   }
 
   async syncLinkedFolder(ctx: AudioContext | null, onProgress?: (label: string, ratio: number) => void) {
@@ -526,19 +568,21 @@ export class Catalog {
       if (signal?.aborted) throw new DOMException('Google Drive scan cancelled.', 'AbortError')
       const fallback = drivePathFallback(item.path)
       const named = tagsFromFilename(item.name)
-      const title = named.artist !== 'Unknown Artist' ? named.title : fallback.title
-      const artist = named.artist !== 'Unknown Artist' ? named.artist : fallback.artist
+      const title = item.title || (named.artist !== 'Unknown Artist' ? named.title : fallback.title)
+      const artist = item.artist || (named.artist !== 'Unknown Artist' ? named.artist : fallback.artist)
       const album = fallback.album
       const existing = byGraph.get(item.id)
       if (existing) {
-        existing.title = existing.title && existing.bpm ? existing.title : title
-        existing.artist = existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : artist
+        existing.title = item.title || (existing.title && existing.bpm ? existing.title : title)
+        existing.artist = item.artist || (existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : artist)
         existing.album = album
         existing.graphId = item.id
         existing.relPath = item.path
         existing.source = 'gdrive'
         existing.crateId = existing.crateId || 'gdrive'
         existing.blob = undefined
+        if (item.duration) existing.duration = item.duration
+        if (item.bpm) existing.bpm = item.bpm
         writes.push(existing)
         updated++
         continue
@@ -553,6 +597,8 @@ export class Catalog {
         graphId: item.id,
         relPath: item.path,
       })
+      if (item.duration) track.duration = item.duration
+      if (item.bpm) track.bpm = item.bpm
       this.tracks.push(track)
       byGraph.set(item.id, track)
       writes.push(track)

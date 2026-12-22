@@ -25,6 +25,7 @@ import {
   type DriveAuthMode,
   type DriveScanProgress,
 } from '../lib/gdrive'
+import { formatTrackTime } from '../audio/camelot'
 import { useCatalogRevision } from '../hooks'
 import { catalog, engine } from '../studio'
 
@@ -164,6 +165,34 @@ export function GoogleDrivePanel({
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') onNote('Google Drive scan cancelled.')
       else onNote(error instanceof Error ? error.message : 'Google Drive could not scan that folder.')
+    } finally {
+      abortRef.current = null
+      setScanning(false)
+      setBusy(false)
+    }
+  }
+
+  async function analyzeMissing() {
+    if (!engine.ctx) {
+      onNote('Power on the console before analyzing Google Drive songs.')
+      return
+    }
+    saveSettings()
+    await flushGdriveSettings()
+    const controller = new AbortController()
+    abortRef.current = controller
+    setScanning(true)
+    setBusy(true)
+    setProgress({ foldersScanned: 0, tracksFound: 0, label: 'Analyzed 0 / 0' })
+    try {
+      const result = await catalog.analyzeDriveTracks(engine.ctx, (done, total) => {
+        setProgress({ foldersScanned: 0, tracksFound: done, label: `Analyzed ${done} / ${total}` })
+        onNote(`Analyzed ${done} / ${total}`)
+      }, controller.signal)
+      onNote(result.total ? `Analyzed ${result.analyzed} / ${result.total} Google Drive songs.` : 'Every Google Drive song already has Time and BPM.')
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') onNote('Google Drive analysis cancelled.')
+      else onNote(error instanceof Error ? error.message : 'Google Drive could not analyze those songs.')
     } finally {
       abortRef.current = null
       setScanning(false)
@@ -365,6 +394,14 @@ export function GoogleDrivePanel({
           >
             Refresh Folder
           </button>
+          <button
+            type="button"
+            data-testid="gdrive-analyze"
+            disabled={busy}
+            onClick={() => void analyzeMissing()}
+          >
+            Analyze Time & BPM
+          </button>
           {scanning ? (
             <button
               type="button"
@@ -435,6 +472,11 @@ export function GoogleDrivePanel({
               <div>
                 <strong>{track.title}</strong>
                 <p>{track.artist}{track.relPath ? ` · ${track.relPath}` : ''}</p>
+                <p>
+                  <span data-testid={`gdrive-time-${track.id}`}>{track.duration ? formatTrackTime(track.duration) : '—'}</span>
+                  {' · '}
+                  <span data-testid={`gdrive-bpm-${track.id}`}>{track.bpm ? Math.round(track.bpm) : '—'} BPM</span>
+                </p>
               </div>
               <div className="od-actions">
                 <button type="button" data-testid={`gdrive-load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>Load A</button>
