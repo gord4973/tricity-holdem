@@ -10,8 +10,27 @@ const ICE = {
 };
 const RELAY_WAIT_MS = 3000;
 const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.01 } };
-const RELAY_CAPTURE_MS = 32;
-const RELAY_TARGET_MS = 70;
+const RELAY_CAPTURE_MS = 16;
+const RELAY_TARGET_MS = 40;
+const AC_OPTS = { latencyHint: 'interactive' };
+
+function createInteractiveContext() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try { return new AC(AC_OPTS); } catch (e) { return new AC(); }
+}
+function tuneLowLatencyReceivers(pc) {
+  if (!pc || !pc.getReceivers) return;
+  for (const receiver of pc.getReceivers()) {
+    if (receiver.track && receiver.track.kind && receiver.track.kind !== 'audio') continue;
+    try { if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0; } catch (e) {}
+    try { if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0; } catch (e) {}
+  }
+}
+function markMusicTrack(track) {
+  if (!track) return;
+  try { track.contentHint = 'music'; } catch (e) {}
+}
 
 function floatTo16(f32) {
   const out = new Int16Array(f32.length);
@@ -92,10 +111,7 @@ class KaraokeeLive {
   polite() { return this.role !== 'guest'; }
   async ensureCtx() {
     if (this.engine && this.engine.unlock) this.engine.unlock();
-    if (!this.guestCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) this.guestCtx = new AC();
-    }
+    if (!this.guestCtx) this.guestCtx = createInteractiveContext();
     const ctx = (this.engine && this.engine.ctx) || this.guestCtx;
     if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
     return ctx;
@@ -169,7 +185,8 @@ class KaraokeeLive {
     this.pcs[id] = pc;
     attachPcHelpers(pc);
     pc._impolite = true;
-    for (const tr of this.localStream.getAudioTracks()) pc.addTrack(tr, this.localStream);
+    pc.ontrack = e => this.onRemoteTrack(id, e);
+    for (const tr of this.localStream.getAudioTracks()) { markMusicTrack(tr); pc.addTrack(tr, this.localStream); }
     pc.onicecandidate = e => { if (e.candidate) this.sendRtc(id, 'ice', { cand: e.candidate }); };
     pc.onconnectionstatechange = () => this.onPcState(id, pc);
     try {
@@ -184,6 +201,7 @@ class KaraokeeLive {
     const st = pc.connectionState || pc.iceConnectionState;
     if (st === 'connected' || st === 'completed') {
       this.relayOn[id] = false;
+      tuneLowLatencyReceivers(pc);
       if (this.publishing) {
         this.setStatus('webrtc');
         this.sock.emit('singer:transport', { transport: 'webrtc' });
@@ -224,7 +242,7 @@ class KaraokeeLive {
         } catch (e) { this.captureNode = null; }
       }
       if (!this.captureNode) {
-        const proc = ctx.createScriptProcessor(1024, 1, 1);
+        const proc = ctx.createScriptProcessor(512, 1, 1);
         const ratio = ctx.sampleRate / 16000;
         let acc = 0, buf = [];
         proc.onaudioprocess = ev => {
@@ -233,7 +251,7 @@ class KaraokeeLive {
             acc += 1;
             if (acc >= ratio) { acc -= ratio; buf.push(input[i]); }
           }
-          while (buf.length >= 512) { this.sendPcm(Float32Array.from(buf.slice(0, 512))); buf = buf.slice(512); }
+          while (buf.length >= 256) { this.sendPcm(Float32Array.from(buf.slice(0, 256))); buf = buf.slice(256); }
         };
         this.captureNode = proc;
       }
@@ -274,6 +292,7 @@ class KaraokeeLive {
       pc.onicecandidate = e => { if (e.candidate) this.sendRtc(from, 'ice', { cand: e.candidate }); };
       pc.onconnectionstatechange = () => this.onPcState(from, pc);
       pc.ontrack = e => this.onRemoteTrack(from, e);
+      tuneLowLatencyReceivers(pc);
     }
     try {
       if (offerCollision && polite) {
@@ -306,6 +325,7 @@ class KaraokeeLive {
     } else if (this.role === 'guest') {
       this.attachGuestRemote(from, stream);
     }
+    tuneLowLatencyReceivers(this.pcs[from]);
   }
   async attachGuestRemote(from, stream) {
     if (from === this.myId()) return;
@@ -504,4 +524,6 @@ class KaraokeeLive {
 window.KaraokeeLive = KaraokeeLive;
 window.KaraokeeLiveICE = ICE;
 window.KaraokeeMicConstraints = MIC;
+window.KaraokeeCreateInteractiveContext = createInteractiveContext;
+window.KaraokeeTuneLowLatencyReceivers = tuneLowLatencyReceivers;
 })();

@@ -365,8 +365,8 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
 
   const karaokeHtml = await (await get('/host/karaoke')).text();
   assert.ok(karaokeHtml.includes('SYNC &amp; LATENCY') && karaokeHtml.includes('id=autoSyncBtn') && karaokeHtml.includes('id=singerLead') && karaokeHtml.includes('id=lyricOff'));
-  assert.ok(karaokeHtml.includes('Increase (+ms) to delay Host music'));
-  assert.ok(karaokeHtml.includes('even ahead of the beat'));
+  assert.ok(karaokeHtml.includes('phone earbuds or sing from phone lyrics'));
+  assert.ok(karaokeHtml.includes('cannot be reversed past 0 ms'));
   assert.ok(karaokeHtml.includes('id=singerLead type=range min=-5000 max=5000 step=1'));
   assert.ok(karaokeHtml.includes('id=lyricOff type=range min=-10000 max=10000 step=1'));
   assert.ok(karaokeHtml.includes('data-lead="-50">-50') && karaokeHtml.includes('data-lead="-10">-10') && karaokeHtml.includes('data-lead="-1">-1 ms'));
@@ -394,7 +394,12 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
   const stageJs = await (await get('/club/stage.js')).text();
   assert.ok(stageJs.includes('stagePaPlayhead') && stageJs.includes('performancePlayhead'));
   const guestHtml = await (await get('/club/play')).text();
-  assert.ok(guestHtml.includes('id=syncBadge') && guestHtml.includes('Earbud / Phone Audio'));
+  assert.ok(guestHtml.includes('id=syncBadge') && guestHtml.includes('Earbud / Phone Audio') && guestHtml.includes('id=hearSongBtn'));
+  const liveJs = await (await get('/club/live-audio.js')).text();
+  assert.ok(liveJs.includes("latencyHint: 'interactive'") && liveJs.includes('playoutDelayHint') && liveJs.includes('jitterBufferTarget'));
+  assert.ok(engineJs.includes("latencyHint: 'interactive'"));
+  assert.ok(playJs.includes('enablePhoneSongAudio') && playJs.includes('hearSongBtn'));
+  assert.ok(karaokeJs.includes('previewSingerLead') && karaokeJs.includes('ytForceSeek'));
 
   const host = io(B + '/club', { transports: ['websocket'] });
   const guest = io(B + '/club', { transports: ['websocket'] });

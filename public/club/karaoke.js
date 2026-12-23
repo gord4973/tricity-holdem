@@ -11,6 +11,7 @@ let live = null, loadedSongId = '', loadWait = Promise.resolve();
 let measuredLatency = { ms: 0, path: 'idle' };
 let ytClock = { playing: false, startedAt: 0, offset: 0 };
 let ytPaStarted = false;
+let ytForceSeek = false;
 const ytPrefetch = new Map();
 const SINGER_LEAD_MIN_MS = -5000, SINGER_LEAD_MAX_MS = 5000;
 const LYRIC_OFFSET_MIN_MS = -10000, LYRIC_OFFSET_MAX_MS = 10000;
@@ -49,7 +50,15 @@ function hostPaPlayhead() {
 function applyHostSingerLead() {
   const lead = singerLeadMs();
   if (engine.setSingerLeadMs) engine.setSingerLeadMs(lead);
+  ytForceSeek = true;
   applyYtPaClock();
+}
+function previewSingerLead(v) {
+  if (!st) st = { settings: {} };
+  st.settings = { ...(st.settings || {}), singerLeadMs: clampSingerLeadMs(v) };
+  paintSyncPanel();
+  applyHostSingerLead();
+  paintLyrics();
 }
 function startYtClock(at) {
   ytClock.offset = Math.max(0, +at || 0);
@@ -92,17 +101,22 @@ function applyYtPaClock() {
       if (ytPlayer.seekTo) ytPlayer.seekTo(0, true);
       return;
     }
-    if (ytPlayer.startSound) ytPlayer.startSound();
-    else {
-      if (ytPlayer.unMute) ytPlayer.unMute();
-      if (ytPlayer.setVolume) ytPlayer.setVolume(100);
-      if (ytPlayer.playVideo) ytPlayer.playVideo();
+    const state = ytPlayer.getPlayerState && ytPlayer.getPlayerState();
+    if (state !== 1) {
+      if (ytPlayer.startSound) ytPlayer.startSound();
+      else {
+        if (ytPlayer.unMute) ytPlayer.unMute();
+        if (ytPlayer.setVolume) ytPlayer.setVolume(100);
+        if (ytPlayer.playVideo) ytPlayer.playVideo();
+      }
+    } else {
+      try { if (ytPlayer.unMute) ytPlayer.unMute(); if (ytPlayer.setVolume) ytPlayer.setVolume(100); } catch (e) {}
     }
-    try { if (ytPlayer.unMute) ytPlayer.unMute(); if (ytPlayer.setVolume) ytPlayer.setVolume(100); } catch (e) {}
     const cur = ytPlayer.getCurrentTime && ytPlayer.getCurrentTime();
-    if (!ytPaStarted || (cur != null && Math.abs(cur - pa) > 0.28)) {
+    if (ytForceSeek || !ytPaStarted || cur == null || Math.abs(cur - pa) > 0.06) {
       if (ytPlayer.seekTo) ytPlayer.seekTo(pa, true);
     }
+    ytForceSeek = false;
     ytPaStarted = true;
   } catch (e) {}
 }
@@ -627,11 +641,12 @@ $('key').oninput = () => { $('keyV').textContent = $('key').value; engine.setKey
 $('tempo').oninput = () => { $('tempoV').textContent = $('tempo').value + '%'; engine.setTempo(+$('tempo').value); emit('host:mixer', { tempo: +$('tempo').value }); applyHostSingerLead(); };
 $('loud').oninput = () => { $('loudV').textContent = $('loud').value; if (engine.musicBus) engine.musicBus.gain.value = $('loud').value / 100; };
 $('songLimit').onchange = () => emit('host:settings', { songLimit: +$('songLimit').value });
-$('singerLead').oninput = () => { const v = clampSingerLeadMs(+$('singerLead').value); $('singerLead').value = String(v); $('singerLeadV').textContent = formatLead(v); sendSync({ singerLeadMs: v }); };
+$('singerLead').oninput = () => { const v = clampSingerLeadMs(+$('singerLead').value); $('singerLead').value = String(v); $('singerLeadV').textContent = formatLead(v); previewSingerLead(v); sendSync({ singerLeadMs: v }); };
 $('lyricOff').oninput = () => { const v = clampLyricOffsetMs(+$('lyricOff').value); $('lyricOff').value = String(v); $('lyricOffV').textContent = formatLyric(v); sendSync({ lyricOffsetMs: v }); };
 $('singerNudges').onclick = e => {
   const b = e.target.closest('[data-lead]'); if (!b) return;
   const next = b.dataset.lead === '0' ? 0 : clampSingerLeadMs(singerLeadMs() + (+b.dataset.lead));
+  previewSingerLead(next);
   sendSync({ singerLeadMs: next });
 };
 $('lyricNudges').onclick = e => {
@@ -643,7 +658,7 @@ $('autoSyncBtn').onclick = async () => {
   await refreshLatency();
   const ms = measuredLatency && measuredLatency.ms || 0;
   const r = await emit('host:sync', { autoSync: true, measuredMs: ms });
-  if (r && r.state) { st = r.state; paintSyncPanel(); toast('Auto-Sync set singer lead to ' + formatLead(singerLeadMs())); }
+  if (r && r.state) { st = r.state; paintSyncPanel(); applyHostSingerLead(); paintLyrics(); toast('Auto-Sync set singer lead to ' + formatLead(singerLeadMs())); }
 };
 $('tickerGo').onclick = () => emit('host:ticker', { text: $('ticker').value });
 $('room').onchange = () => engine.setReverb($('room').value);

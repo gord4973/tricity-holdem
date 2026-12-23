@@ -44,6 +44,15 @@ test('performance clock extrapolation uses tempo and pause holds the last positi
   assert.equal(Sync.performanceNow(1.5, true, t0, t0 + 500, 10), 2.05);
 });
 
+test('phone-ahead equation holds for +1000 ms on both start and mid-song clocks', () => {
+  const lead = 1000;
+  assert.equal(Sync.paPlayheadSec(5.0, lead, 0), 4.0);
+  assert.equal(Sync.singerPlayheadSec(5.0) - Sync.paPlayheadSec(5.0, lead, 0), 1.0);
+  // Voice with 300 ms WebRTC latency arrives at wall 5.3 s, when Host PA is at 4.3 s: 0.7 s ahead.
+  const voiceAtPa = Sync.paPlayheadSec(5.3, lead, 0);
+  assert.ok(5.0 > voiceAtPa);
+});
+
 test('Host PA playhead stays behind the singer performance clock while Singer Sync is positive', async () => {
   const PORT = 4900 + Math.floor(Math.random() * 80);
   const PIN = String(crypto.randomInt(100000, 999999));
@@ -82,6 +91,11 @@ test('Host PA playhead stays behind the singer performance clock while Singer Sy
       const behind = await new Promise(res => host.emit('host:sync', { singerLeadMs: -200 }, res));
       assert.equal(behind.state.settings.singerLeadMs, -200);
       assert.ok(Math.abs(behind.state.performancePlayhead - behind.state.playhead) < 0.05);
+      await new Promise(r => setTimeout(r, 700));
+      const midSong = await new Promise(res => host.emit('host:sync', { singerLeadMs: 1000 }, res));
+      assert.equal(midSong.state.settings.singerLeadMs, 1000);
+      assert.ok(midSong.state.performancePlayhead >= 1.05, 'performance clock past 1s before +1000 ms check, got ' + midSong.state.performancePlayhead);
+      assert.ok(Math.abs((midSong.state.performancePlayhead - midSong.state.playhead) - 1) < 0.08, 'mid-song +1000 ms keeps phone 1s ahead of Host PA');
     } finally {
       host.close();
     }

@@ -69,7 +69,7 @@ function paintSyncBadge() {
 function emit(ev, o) { return new Promise(res => sock.emit(ev, o || {}, r => res(r || {}))); }
 function unlockGuestAudio() {
   try {
-    if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!micCtx) micCtx = (window.KaraokeeCreateInteractiveContext && window.KaraokeeCreateInteractiveContext()) || new (window.AudioContext || window.webkitAudioContext)();
     if (micCtx.state === 'suspended') micCtx.resume();
   } catch (e) {}
   ensureGuestTrackCtx();
@@ -133,6 +133,7 @@ function render() {
   }).join('') : 'No songs requested yet.';
   paintMic();
   paintSyncBadge();
+  paintHearSong();
   loadGuestTrack(st.song);
   syncGuestPlayback();
   const scoring = !!st.scoring;
@@ -196,12 +197,12 @@ function syncGuestYouTubeClock() {
   try {
     const cur = guestYt.getCurrentTime && guestYt.getCurrentTime();
     const target = guestTrackTime();
-    if (cur != null && Math.abs(cur - target) > 0.15 && guestYt.seekTo) guestYt.seekTo(target, true);
+    if (cur != null && Math.abs(cur - target) > 0.05 && guestYt.seekTo) guestYt.seekTo(target, true);
   } catch (e) {}
 }
 function ensureGuestTrackCtx() {
   try {
-    if (!guestTrack.ctx) guestTrack.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!guestTrack.ctx) guestTrack.ctx = (window.KaraokeeCreateInteractiveContext && window.KaraokeeCreateInteractiveContext()) || new (window.AudioContext || window.webkitAudioContext)();
     if (guestTrack.ctx.state === 'suspended') guestTrack.ctx.resume();
     if (!guestTrack.gain && guestTrack.ctx) {
       guestTrack.gain = guestTrack.ctx.createGain();
@@ -269,8 +270,22 @@ function syncGuestPlayback() {
     return;
   }
   if (!guestTrack.playing) { startGuestTrack(target); return; }
-  if (Math.abs(guestTrackPlayhead() - target) > 0.035) startGuestTrack(target);
+  if (Math.abs(guestTrackPlayhead() - target) > 0.02) startGuestTrack(target);
   syncGuestYouTubeClock();
+}
+function paintHearSong() {
+  const btn = $('hearSongBtn');
+  if (!btn) return;
+  const active = isActiveSinger();
+  btn.classList.toggle('hidden', !active);
+  btn.textContent = earbudOn() ? 'Phone song audio ON' : 'Hear song on this phone';
+}
+async function enablePhoneSongAudio() {
+  unlockGuestAudio();
+  if ($('earbud')) $('earbud').checked = true;
+  paintHearSong();
+  await syncGuestYouTube();
+  syncGuestPlayback();
 }
 
 function myGuest() { return st && (st.guests || []).find(g => g.id === me); }
@@ -311,7 +326,7 @@ function stopMeter() {
 function startMeter() {
   if (!micStream) return;
   try {
-    if (!micCtx) micCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!micCtx) micCtx = (window.KaraokeeCreateInteractiveContext && window.KaraokeeCreateInteractiveContext()) || new (window.AudioContext || window.webkitAudioContext)();
     if (micCtx.state === 'suspended') micCtx.resume();
     if (micCtx._meterSrc) try { micCtx._meterSrc.disconnect(); } catch (e) {}
     const src = micCtx.createMediaStreamSource(micStream);
@@ -345,8 +360,8 @@ async function requestMic() {
     return;
   }
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: window.KaraokeeMicConstraints || { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-    micStream.getAudioTracks().forEach(t => { t.enabled = true; });
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: window.KaraokeeMicConstraints || { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.005 } }, video: false });
+    micStream.getAudioTracks().forEach(t => { t.enabled = true; try { t.contentHint = 'music'; } catch (e) {} });
     micStatus = 'on'; startMeter(); paintMic(); await reportMic();
     ensureLive(); await live.setLocalStream(micStream);
   } catch (e) {
@@ -375,7 +390,8 @@ $('micBtn').onclick = () => { unlockGuestAudio(); toggleMic(); };
 ['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockGuestAudio, { passive: true }));
 $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\D/g, '').slice(0, 4); });
 $('lat').oninput = () => { offset = +$('lat').value; $('latV').textContent = offset; };
-$('earbud').onchange = () => { unlockGuestAudio(); syncGuestYouTube(); syncGuestPlayback(); };
+$('earbud').onchange = () => { unlockGuestAudio(); paintHearSong(); syncGuestYouTube(); syncGuestPlayback(); };
+if ($('hearSongBtn')) $('hearSongBtn').onclick = () => enablePhoneSongAudio();
 $('listen').onchange = () => {
   unlockGuestAudio();
   if (live) live.setListenRemote($('listen').checked);
@@ -406,6 +422,8 @@ sock.on('karaoke:sync', m => {
   if (!st) st = { settings: {} };
   st.settings = { ...(st.settings || {}), ...(m || {}) };
   paint();
+  paintHearSong();
+  syncGuestYouTube();
   syncGuestPlayback();
 });
 sock.on('kicked', m => { $('join').classList.remove('hidden'); $('room').classList.add('hidden'); $('joinErr').textContent = (m && m.msg) || 'Removed'; });
@@ -445,5 +463,7 @@ window.KaraokeeGuest = {
   trackPlayhead: guestTrackPlayhead,
   hostPaPlayhead,
   hostPerformancePlayhead,
+  earbudOn,
+  enablePhoneSongAudio,
 };
 })();

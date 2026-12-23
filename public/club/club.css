@@ -150,7 +150,7 @@ body.easy .transport button{min-height:52px;min-width:96px;font-size:18px}
   body.studio{overflow:hidden}
   .studioWrap{height:100dvh;min-height:100dvh}
   .kgrid{grid-template-columns:1fr;grid-template-rows:minmax(0,16vh) minmax(0,1fr) minmax(0,16vh)}
-  .syncHint{display:none}
+  .syncHint{font-size:11px;margin:2px 0}
   .syncPanel{max-height:46%;overflow:auto}
   .nudgeRow{margin-left:0}
   .nudgeRow button{min-height:32px;padding:3px 5px;font-size:12px}
@@ -166,7 +166,7 @@ body.easy .transport button{min-height:52px;min-width:96px;font-size:18px}
 }
 @media (max-height:700px){
   .lyrics{min-height:1.8em;font-size:clamp(16px,2vw,22px)}
-  .syncHint{display:none}
+  .syncHint{font-size:10px;margin:1px 0;display:block}
   .syncHead h3{font-size:12px}
   .syncRow{margin:1px 0}
   .nudgeRow{margin:0 0 2px 86px}
