@@ -6,6 +6,7 @@ import { readSettings, updateSettings } from '../lib/settings'
 import { performanceMode, samplerPlay } from '../hotkeys'
 import { engine } from '../studio'
 import { Fader, Knob, Vu } from './controls'
+import { BeatSync } from './BeatSync'
 import { JogWheel } from './JogWheel'
 import { YoutubeDeckChrome } from './YoutubeDeckChrome'
 import type { YoutubeSong } from '../lib/youtubeCatalog'
@@ -165,6 +166,7 @@ export function DeckColumn({
         <div className="pitch-slot"><Pitch id={id} /></div>
         <div className="jog-slot"><JogWheel id={id} onOpenLibrary={onOpenLibrary} /></div>
         <div className="transport">
+          <BeatSync id={id} />
           <div className="pair">
             <button type="button" title={id === 'A' ? 'Cue (W)' : 'Cue (O)'} data-testid={`cue-${id.toLowerCase()}`} data-help={`cue-${id.toLowerCase()}`} onClick={() => undefined} onPointerDown={() => engine.cueDown(id)} onPointerUp={() => engine.cueUp(id)} onPointerCancel={() => engine.cueUp(id)}>
               <span>Cue</span>
@@ -176,7 +178,7 @@ export function DeckColumn({
             </button>
           </div>
           <div className="pair">
-            <button type="button" title={id === 'A' ? 'Sync (E)' : 'Sync (I)'} className={deck.synced ? 'on' : ''} data-help={`sync-${id.toLowerCase()}`} onClick={() => engine.sync(id)}>
+            <button type="button" title={id === 'A' ? 'Tempo Sync (E)' : 'Tempo Sync (I)'} aria-label={id === 'A' ? 'Tempo Sync Deck A' : 'Tempo Sync Deck B'} className={deck.synced ? 'on' : ''} data-help={`sync-${id.toLowerCase()}`} onClick={() => engine.sync(id)}>
               <span>Sync</span>
               <kbd className="hotkey">{id === 'A' ? 'E' : 'I'}</kbd>
             </button>
