@@ -213,8 +213,8 @@ function PlaylistDetail({
                 <td className="actions">
                   <button type="button" data-testid={`playlist-up-${track.refId}`} disabled={sortKey !== 'custom'} onClick={() => movePlaylistTrack(playlist.id, track.key, -1)}>Move Up</button>
                   <button type="button" data-testid={`playlist-down-${track.refId}`} disabled={sortKey !== 'custom'} onClick={() => movePlaylistTrack(playlist.id, track.key, 1)}>Move Down</button>
-                  <button type="button" className={loadTarget === 'A' ? 'is-target' : ''} data-testid={`playlist-load-a-${track.refId}`} onClick={() => onLoadTrack(track, 'A')}>Load A</button>
-                  <button type="button" className={loadTarget === 'B' ? 'is-target deck-b' : ''} data-testid={`playlist-load-b-${track.refId}`} onClick={() => onLoadTrack(track, 'B')}>Load B</button>
+                  <button type="button" className={loadTarget === 'A' ? 'load-deck-a is-target' : 'load-deck-a'} data-testid={`playlist-load-a-${track.refId}`} onClick={() => onLoadTrack(track, 'A')}>Load A</button>
+                  <button type="button" className={loadTarget === 'B' ? 'load-deck-b is-target deck-b' : 'load-deck-b'} data-testid={`playlist-load-b-${track.refId}`} onClick={() => onLoadTrack(track, 'B')}>Load B</button>
                   <button type="button" data-testid={`playlist-remove-${track.refId}`} onClick={() => removePlaylistTrack(playlist.id, track.key)}>Remove</button>
                 </td>
               </tr>

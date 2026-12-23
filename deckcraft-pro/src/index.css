@@ -587,6 +587,30 @@ th .sort { background: none; border: 0; padding: 0; color: var(--muted); letter-
 .actions button, .actions a, .vault button, .modal button, .steps + .pair button {
   border: 1px solid var(--line); background: #0e121a; border-radius: 7px; padding: 3px 7px; font-size: 11px; text-decoration: none;
 }
+.actions button.load-deck-a,
+.od-actions button.load-deck-a {
+  color: #041016;
+  background: var(--a);
+  border-color: transparent;
+  border-radius: 999px;
+  font-weight: 700;
+}
+.actions button.load-deck-b,
+.od-actions button.load-deck-b {
+  color: #041016;
+  background: var(--b);
+  border-color: transparent;
+  border-radius: 999px;
+  font-weight: 700;
+}
+.actions button.load-deck-a:hover,
+.od-actions button.load-deck-a:hover { background: #5af0ff; }
+.actions button.load-deck-b:hover,
+.od-actions button.load-deck-b:hover { background: #ff8a5c; }
+.actions button.load-deck-a:active,
+.od-actions button.load-deck-a:active { background: #00c4db; }
+.actions button.load-deck-b:active,
+.od-actions button.load-deck-b:active { background: #e85a28; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #394056; }
 .dot.good { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .dot.warn { background: var(--warn); }

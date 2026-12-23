@@ -39,8 +39,8 @@ export function CratePanel({
                 <td>{row.title}</td>
                 <td>{row.artist}</td>
                 <td className="actions">
-                  <button type="button" onClick={() => void load(row, 'A', onLoadTrack, onLoadYoutube)}>Load A</button>
-                  <button type="button" onClick={() => void load(row, 'B', onLoadTrack, onLoadYoutube)}>Load B</button>
+                  <button type="button" className="load-deck-a" onClick={() => void load(row, 'A', onLoadTrack, onLoadYoutube)}>Load A</button>
+                  <button type="button" className="load-deck-b" onClick={() => void load(row, 'B', onLoadTrack, onLoadYoutube)}>Load B</button>
                 </td>
               </tr>
             ))}
