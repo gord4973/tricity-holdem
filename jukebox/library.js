@@ -92,22 +92,53 @@ class Library {
     this.rebuild();
   }
 
+  async initAsync() {
+    this.demo = Demo.ensureDemo();
+    await this.restoreLibraryAsync();
+    await this.rebuildAsync();
+  }
+
+  applySavedLibrary(saved) {
+    if (saved && Array.isArray(saved.tracks) && saved.tracks.length) {
+      this.drive = {
+        albums: Array.isArray(saved.albums) ? saved.albums : [],
+        tracks: saved.tracks,
+        note: saved.note || 'Restored last good Jukebox library.',
+        private: !!saved.private,
+        files: Number(saved.files) || saved.tracks.length,
+      };
+      return true;
+    }
+    return false;
+  }
+
   restoreLibrary() {
     if (!this.libraryPath) return false;
     try {
-      const saved = JSON.parse(fs.readFileSync(this.libraryPath, 'utf8'));
-      if (saved && Array.isArray(saved.tracks) && saved.tracks.length) {
-        this.drive = {
-          albums: Array.isArray(saved.albums) ? saved.albums : [],
-          tracks: saved.tracks,
-          note: saved.note || 'Restored last good Jukebox library.',
-          private: !!saved.private,
-          files: Number(saved.files) || saved.tracks.length,
-        };
-        return true;
-      }
+      return this.applySavedLibrary(JSON.parse(fs.readFileSync(this.libraryPath, 'utf8')));
     } catch (e) {}
     return false;
+  }
+
+  async restoreLibraryAsync() {
+    if (!this.libraryPath) return false;
+    try {
+      const raw = await fs.promises.readFile(this.libraryPath, 'utf8');
+      await new Promise(resolve => setImmediate(resolve));
+      return this.applySavedLibrary(JSON.parse(raw));
+    } catch (e) {}
+    return false;
+  }
+
+  persistPayload() {
+    return {
+      albums: this.drive.albums || [],
+      tracks: this.drive.tracks || [],
+      note: this.drive.note || '',
+      private: !!this.drive.private,
+      files: this.drive.files || 0,
+      savedAt: Date.now(),
+    };
   }
 
   persistLibrary() {
@@ -115,32 +146,64 @@ class Library {
     try {
       fs.mkdirSync(path.dirname(this.libraryPath), { recursive: true });
       const tmp = this.libraryPath + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({
-        albums: this.drive.albums || [],
-        tracks: this.drive.tracks || [],
-        note: this.drive.note || '',
-        private: !!this.drive.private,
-        files: this.drive.files || 0,
-        savedAt: Date.now(),
-      }));
+      fs.writeFileSync(tmp, JSON.stringify(this.persistPayload()));
       fs.renameSync(tmp, this.libraryPath);
     } catch (e) {}
   }
 
-  rebuild() {
+  async persistLibraryAsync() {
+    if (!this.libraryPath || !(this.drive && this.drive.tracks && this.drive.tracks.length)) return;
+    try {
+      await fs.promises.mkdir(path.dirname(this.libraryPath), { recursive: true });
+      await new Promise(resolve => setImmediate(resolve));
+      const json = JSON.stringify(this.persistPayload());
+      await new Promise(resolve => setImmediate(resolve));
+      const tmp = this.libraryPath + '.tmp';
+      await fs.promises.writeFile(tmp, json);
+      await fs.promises.rename(tmp, this.libraryPath);
+    } catch (e) {}
+  }
+
+  rebuildSource() {
     const useDrive = this.drive.tracks && this.drive.tracks.length;
     if (useDrive) this.mode = 'drive';
     else if (this.driveConfigured) this.mode = 'drive';
     else this.mode = 'demo';
-    const src = useDrive ? this.drive : (this.driveConfigured ? { albums: [], tracks: [] } : this.demo);
-    this.albums = (src.albums || []).map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
-    this.tracks = (src.tracks || []).map(t => ({ ...t }));
-    Drive.canonicalizeArtists(this.albums, this.tracks);
-    const consolidated = Drive.consolidateAlbums(this.albums, this.tracks);
+    return useDrive ? this.drive : (this.driveConfigured ? { albums: [], tracks: [] } : this.demo);
+  }
+
+  applyRebuilt(consolidated) {
     this.albums = consolidated.albums;
     this.tracks = consolidated.tracks;
     this.albumsById = new Map(this.albums.map(a => [a.id, a]));
     this.tracksById = new Map(this.tracks.map(t => [t.id, t]));
+  }
+
+  rebuild() {
+    const src = this.rebuildSource();
+    this.albums = (src.albums || []).map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
+    this.tracks = (src.tracks || []).map(t => ({ ...t }));
+    Drive.canonicalizeArtists(this.albums, this.tracks);
+    this.applyRebuilt(Drive.consolidateAlbums(this.albums, this.tracks));
+  }
+
+  async rebuildAsync() {
+    const src = this.rebuildSource();
+    const albums = [];
+    for (const a of src.albums || []) {
+      albums.push({ ...a, tracks: (a.tracks || []).slice() });
+      if (albums.length % 80 === 0) await new Promise(resolve => setImmediate(resolve));
+    }
+    const tracks = [];
+    for (const t of src.tracks || []) {
+      tracks.push({ ...t });
+      if (tracks.length % 200 === 0) await new Promise(resolve => setImmediate(resolve));
+    }
+    this.albums = albums;
+    this.tracks = tracks;
+    Drive.canonicalizeArtists(this.albums, this.tracks);
+    await new Promise(resolve => setImmediate(resolve));
+    this.applyRebuilt(await Drive.consolidateAlbumsAsync(this.albums, this.tracks));
   }
 
   status() {
@@ -301,8 +364,8 @@ class Library {
         this.scannedAt = Date.now();
         if (scanOk) {
           this.drive = result;
-          this.rebuild();
-          this.persistLibrary();
+          await this.rebuildAsync();
+          await this.persistLibraryAsync();
         } else if (result && result.note && this.drive) {
           this.drive = { ...this.drive, note: result.note };
         }

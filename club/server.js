@@ -635,8 +635,7 @@ module.exports = function attach({ app, io, pwOk }) {
   });
   app.get('/club/demo/:song/:file', async (q, r) => {
     await ready;
-    if (q.params.song === 'filler' && q.params.file === 'filler.wav') return r.sendFile(Demo.fillerPath());
-    const p = Demo.demoFile(q.params.song, q.params.file);
+    const p = await Demo.ensureDemoFile(q.params.song, q.params.file);
     if (!p) return r.status(404).end();
     r.set('Cache-Control', 'no-cache'); r.sendFile(p);
   });

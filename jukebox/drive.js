@@ -112,6 +112,20 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function yieldTick() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+function createYielder(budgetMs) {
+  const budget = Math.max(8, Number(budgetMs) || 20);
+  let slice = Date.now();
+  return async function yieldIfNeeded(force) {
+    if (!force && Date.now() - slice < budget) return;
+    await yieldTick();
+    slice = Date.now();
+  };
+}
+
 function isTransientDriveError(status, message) {
   const code = Number(status) || 0;
   if (code === 429 || code >= 500) return true;
@@ -246,6 +260,7 @@ async function walkFolder(rootId, onProgress) {
         else files.push({ ...f, mimeType: mime, path: node.path.concat(f.name) });
       }
       if (onProgress) onProgress({ folders, files: files.length, queued: queue.length });
+      if (files.length && files.length % 400 === 0) await yieldTick();
     }
     if (folders > 8000 || files.length > 40000) break;
   }
@@ -733,6 +748,15 @@ function betterTrack(current, candidate) {
   return score(candidate) > score(current) ? candidate : current;
 }
 
+function shouldUnionAlbums(a, b) {
+  if (!a.titleKey || a.titleKey !== b.titleKey) return false;
+  if (a.generic || b.generic) {
+    if (a.artistKey && a.artistKey === b.artistKey) return true;
+    return !!(a.compilation && b.compilation);
+  }
+  return true;
+}
+
 function consolidateAlbums(albums, tracks) {
   const albumList = (albums || []).map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
   const trackList = (tracks || []).map(t => ({ ...t }));
@@ -750,15 +774,18 @@ function consolidateAlbums(albums, tracks) {
     const a = find(i), b = find(j);
     if (a !== b) parent[b] = a;
   };
+  const byTitle = new Map();
   for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
-      if (!items[i].titleKey || items[i].titleKey !== items[j].titleKey) continue;
-      if (items[i].generic || items[j].generic) {
-        if (items[i].artistKey && items[i].artistKey === items[j].artistKey) union(i, j);
-        else if (items[i].compilation && items[j].compilation) union(i, j);
-        continue;
+    if (!items[i].titleKey) continue;
+    if (!byTitle.has(items[i].titleKey)) byTitle.set(items[i].titleKey, []);
+    byTitle.get(items[i].titleKey).push(i);
+  }
+  for (const idxs of byTitle.values()) {
+    for (let a = 0; a < idxs.length; a++) {
+      for (let b = a + 1; b < idxs.length; b++) {
+        const i = idxs[a], j = idxs[b];
+        if (shouldUnionAlbums(items[i], items[j])) union(i, j);
       }
-      union(i, j);
     }
   }
 
@@ -851,10 +878,13 @@ function consolidateAlbums(albums, tracks) {
     mergedAlbums.push(merged);
   }
 
-  const nextTracks = trackList.filter(t => keptTracks.has(t.id) || !albumList.some(a => (a.tracks || []).includes(t.id)));
+  const albumTrackIds = new Set();
+  for (const album of albumList) for (const id of album.tracks || []) albumTrackIds.add(id);
+  const nextTracks = trackList.filter(t => keptTracks.has(t.id) || !albumTrackIds.has(t.id));
+  const nextById = new Map(nextTracks.map(t => [t.id, t]));
   for (const album of mergedAlbums) {
     for (const id of album.tracks) {
-      const track = nextTracks.find(t => t.id === id);
+      const track = nextById.get(id);
       if (track) {
         track.album = album.title;
         track.albumId = album.id;
@@ -870,111 +900,301 @@ function consolidateAlbums(albums, tracks) {
   return { albums: mergedAlbums, tracks: nextTracks };
 }
 
+async function consolidateAlbumsAsync(albums, tracks) {
+  const yieldIfNeeded = createYielder(20);
+  const albumList = [];
+  for (const a of albums || []) {
+    albumList.push({ ...a, tracks: (a.tracks || []).slice() });
+    await yieldIfNeeded();
+  }
+  const trackList = [];
+  for (const t of tracks || []) {
+    trackList.push({ ...t });
+    await yieldIfNeeded();
+  }
+  const tracksById = new Map(trackList.map(t => [t.id, t]));
+  const items = [];
+  for (const album of albumList) {
+    items.push({
+      album,
+      titleKey: normalizeAlbumTitle(album.title),
+      artistKey: artistKey(album.artist),
+      compilation: albumIsCompilation(album, tracksById),
+      generic: isGenericAlbumTitle(album.title),
+    });
+    await yieldIfNeeded();
+  }
+  const parent = items.map((_, i) => i);
+  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const union = (i, j) => {
+    const a = find(i), b = find(j);
+    if (a !== b) parent[b] = a;
+  };
+  const byTitle = new Map();
+  for (let i = 0; i < items.length; i++) {
+    if (!items[i].titleKey) continue;
+    if (!byTitle.has(items[i].titleKey)) byTitle.set(items[i].titleKey, []);
+    byTitle.get(items[i].titleKey).push(i);
+    await yieldIfNeeded();
+  }
+  for (const idxs of byTitle.values()) {
+    for (let a = 0; a < idxs.length; a++) {
+      for (let b = a + 1; b < idxs.length; b++) {
+        const i = idxs[a], j = idxs[b];
+        if (shouldUnionAlbums(items[i], items[j])) union(i, j);
+      }
+    }
+    await yieldIfNeeded();
+  }
+
+  const groups = new Map();
+  items.forEach((item, i) => {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(item);
+  });
+
+  const keptTracks = new Set();
+  const mergedAlbums = [];
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      const album = group[0].album;
+      album.title = displayAlbumTitle(album.title) || album.title;
+      for (const id of album.tracks) keptTracks.add(id);
+      album.trackCount = album.tracks.length;
+      mergedAlbums.push(album);
+      await yieldIfNeeded();
+      continue;
+    }
+
+    const primary = group.slice().sort((a, b) => (b.album.tracks.length - a.album.tracks.length) || String(a.album.id).localeCompare(String(b.album.id)))[0].album;
+    let title = primary.title;
+    let artist = primary.artist;
+    let year = Number(primary.year) || 0;
+    let genre = primary.genre || '';
+    let cover = primary.cover || '';
+    const ordered = [];
+    const folderArtistNames = new Set();
+    for (const item of group) {
+      title = preferAlbumTitle(title, item.album.title);
+      if (!year && item.album.year) year = Number(item.album.year) || 0;
+      if ((!genre || genre === 'Library') && item.album.genre && item.album.genre !== 'Library') genre = item.album.genre;
+      else if (!genre && item.album.genre) genre = item.album.genre;
+      if (coverScore(item.album.cover) > coverScore(cover)) cover = item.album.cover;
+      const discHint = parseDiscLabel(item.album.title).disc;
+      if (normalizeAlbumTitle(item.album.artist) === normalizeAlbumTitle(item.album.title) || artistKey(item.album.artist) === artistKey(item.album.title)) {
+        folderArtistNames.add(normalizeAlbumTitle(item.album.artist));
+        folderArtistNames.add(normalizeAlbumTitle(item.album.title));
+      }
+      for (const id of item.album.tracks) {
+        const track = tracksById.get(id);
+        if (!track) continue;
+        if (!track.disc && discHint) track.disc = discHint;
+        ordered.push(track);
+      }
+    }
+    ordered.sort((a, b) => (Number(a.disc) || 1) - (Number(b.disc) || 1) || (Number(a.track) || 0) - (Number(b.track) || 0) || String(a.title).localeCompare(String(b.title)));
+
+    const chosen = [];
+    const seen = new Map();
+    for (const track of ordered) {
+      const key = normalizeTrackTitle(track.title) + '|' + artistKey(track.artist);
+      if (!seen.has(key)) {
+        seen.set(key, track);
+        chosen.push(track);
+      } else {
+        const winner = betterTrack(seen.get(key), track);
+        if (winner !== seen.get(key)) {
+          const idx = chosen.indexOf(seen.get(key));
+          if (idx >= 0) chosen[idx] = winner;
+          seen.set(key, winner);
+        }
+      }
+    }
+
+    artist = pickMergedAlbumArtist(group.map(item => item.album), chosen, trackList);
+    const merged = {
+      ...primary,
+      title: displayAlbumTitle(title) || title,
+      artist,
+      year,
+      genre: genre || primary.genre || 'Library',
+      cover: cover || primary.cover || '',
+      tracks: chosen.map(t => t.id),
+      trackCount: chosen.length,
+    };
+    for (const track of chosen) {
+      if (artist === 'Various Artists' && folderArtistNames.has(normalizeAlbumTitle(track.artist))) {
+        track.artist = 'Various Artists';
+      }
+      track.album = merged.title;
+      track.albumId = merged.id;
+      if (merged.cover) track.cover = merged.cover;
+      if (!track.year && merged.year) track.year = merged.year;
+      if ((!track.genre || track.genre === 'Library') && merged.genre) track.genre = merged.genre;
+      keptTracks.add(track.id);
+    }
+    mergedAlbums.push(merged);
+    await yieldIfNeeded();
+  }
+
+  const albumTrackIds = new Set();
+  for (const album of albumList) {
+    for (const id of album.tracks || []) albumTrackIds.add(id);
+    await yieldIfNeeded();
+  }
+  const nextTracks = [];
+  for (const t of trackList) {
+    if (keptTracks.has(t.id) || !albumTrackIds.has(t.id)) nextTracks.push(t);
+    await yieldIfNeeded();
+  }
+  const nextById = new Map(nextTracks.map(t => [t.id, t]));
+  for (const album of mergedAlbums) {
+    for (const id of album.tracks) {
+      const track = nextById.get(id);
+      if (track) {
+        track.album = album.title;
+        track.albumId = album.id;
+      }
+    }
+    await yieldIfNeeded();
+  }
+  await yieldIfNeeded(true);
+  mergedAlbums.sort((a, b) => {
+    if (isYearAlbumTitle(a.title) && isYearAlbumTitle(b.title) && artistKey(a.artist) === artistKey(b.artist)) {
+      return Number(a.title) - Number(b.title);
+    }
+    return compareLibraryText(a.artist, b.artist) || compareLibraryText(a.title, b.title);
+  });
+  await yieldIfNeeded(true);
+  return { albums: mergedAlbums, tracks: nextTracks };
+}
+
 function pickCover(images) {
   if (!images.length) return null;
   return images.find(f => COVER_NAMES.test(f.name)) || images.find(f => IMAGE_RE.test(f.name)) || images[0];
 }
 
+function addFileToLibraryBuckets(byDir, f) {
+  const parts = f.path || [f.name];
+  const dir = parts.slice(0, -1).join('/');
+  if (!byDir.has(dir)) byDir.set(dir, { audio: [], images: [], path: parts.slice(0, -1) });
+  const bucket = byDir.get(dir);
+  if (isAudioFile(f)) bucket.audio.push(f);
+  else if (IMAGE_RE.test(f.name) || /^image\//i.test(f.mimeType || '')) bucket.images.push(f);
+}
+
+function indexLibraryBucket(dir, bucket, albums, tracks) {
+  if (!bucket.audio.length) return;
+  const folders = bucket.path;
+  const cover = pickCover(bucket.images);
+  let artist = 'Unknown Artist';
+  let album = 'Singles';
+  let genre = 'Library';
+  let year = 0;
+  let disc = 0;
+  const leaf = folders.length ? cleanLabel(folders[folders.length - 1]) : '';
+  const discLabel = parseDiscLabel(stripRankPrefix(leaf) || leaf);
+  if (discLabel.disc && !discLabel.title && folders.length >= 2) {
+    disc = discLabel.disc;
+    const albumFolder = folders[folders.length - 2];
+    const parentFolder = folders[folders.length - 3] || albumFolder;
+    const normalized = normalizeAlbumFolder(albumFolder, folders.length >= 3 ? parentFolder : '');
+    album = normalized.title || displayAlbumTitle(albumFolder) || cleanLabel(albumFolder) || album;
+    artist = normalized.artist || (normalized.collection ? 'Various Artists' : (cleanArtist(parentFolder) || artist));
+    year = normalized.year || yearFrom(albumFolder) || yearFrom(leaf);
+    if (folders.length >= 4) genre = cleanLabel(folders[0]) || genre;
+  } else if (folders.length >= 2) {
+    const parentFolder = folders[folders.length - 2];
+    const normalized = normalizeAlbumFolder(folders[folders.length - 1], parentFolder);
+    artist = normalized.artist || (normalized.collection ? 'Various Artists' : (cleanArtist(parentFolder) || artist));
+    album = normalized.title || displayAlbumTitle(leaf) || leaf || album;
+    if (normalized.disc) disc = normalized.disc;
+    else if (discLabel.disc) disc = discLabel.disc;
+    year = normalized.year || yearFrom(leaf) || yearFrom(parentFolder);
+    if (folders.length >= 3) genre = cleanLabel(folders[0]) || genre;
+  } else if (folders.length === 1) {
+    const folder = cleanArtist(folders[0]);
+    const normalized = normalizeAlbumFolder(folders[0], '');
+    year = normalized.year || yearFrom(folders[0]);
+    album = normalized.title || displayAlbumTitle(folders[0]) || folder || album;
+    artist = normalized.artist || folder || artist;
+    if (normalized.collection) artist = 'Various Artists';
+    if (normalized.disc) disc = normalized.disc;
+    else if (discLabel.disc) disc = discLabel.disc;
+  }
+  const albumId = 'alb-' + crypto.createHash('sha1').update(dir || album).digest('hex').slice(0, 12);
+  const albumTracks = [];
+  const prefixLabels = filenamePrefixLabels(folders, album, year);
+  const trackName = name => stripFilenameAlbumPrefix(name, prefixLabels);
+  bucket.audio.sort((a, b) => (parseTrackNumber(trackName(a.name)) - parseTrackNumber(trackName(b.name))) || a.name.localeCompare(b.name));
+  bucket.audio.forEach((f, i) => {
+    const parsed = parseArtistTitle(trackName(f.name));
+    let trackArtist = cleanArtist(parsed.artist || artist) || artist;
+    if (isBareTrackNumber(trackArtist)) trackArtist = artist && !isBareTrackNumber(artist) ? artist : 'Unknown Artist';
+    const title = parsed.title || stripTrackPrefix(f.name) || f.name;
+    const track = {
+      id: 'trk-' + f.id,
+      driveId: f.id,
+      title,
+      artist: trackArtist,
+      album,
+      albumId,
+      track: parseTrackNumber(trackName(f.name)) || (i + 1),
+      disc: disc || 1,
+      year: year || yearFrom(f.name),
+      genre,
+      duration: 0,
+      source: 'drive',
+      mimeType: f.mimeType || mimeFromName(f.name),
+      size: Number(f.size) || 0,
+      url: '/api/jukebox/stream/' + f.id,
+      cover: cover ? '/api/jukebox/stream/' + cover.id : '/api/jukebox/cover/' + albumId + '.svg',
+    };
+    tracks.push(track);
+    albumTracks.push(track.id);
+    if (!artist || artist === 'Unknown Artist') artist = trackArtist;
+  });
+  if (isBareTrackNumber(artist)) artist = 'Unknown Artist';
+  albums.push({
+    id: albumId,
+    title: album,
+    artist,
+    year,
+    genre,
+    cover: cover ? '/api/jukebox/stream/' + cover.id : '/api/jukebox/cover/' + albumId + '.svg',
+    trackCount: albumTracks.length,
+    tracks: albumTracks,
+    hue: Math.abs(crypto.createHash('sha1').update(albumId).digest()[0] * 7) % 360,
+  });
+}
+
 function buildLibrary(files) {
   const byDir = new Map();
-  for (const f of files) {
-    const parts = f.path || [f.name];
-    const dir = parts.slice(0, -1).join('/');
-    if (!byDir.has(dir)) byDir.set(dir, { audio: [], images: [], path: parts.slice(0, -1) });
-    const bucket = byDir.get(dir);
-    if (isAudioFile(f)) bucket.audio.push(f);
-    else if (IMAGE_RE.test(f.name) || /^image\//i.test(f.mimeType || '')) bucket.images.push(f);
-  }
+  for (const f of files) addFileToLibraryBuckets(byDir, f);
+  const albums = [];
+  const tracks = [];
+  for (const [dir, bucket] of byDir) indexLibraryBucket(dir, bucket, albums, tracks);
+  canonicalizeArtists(albums, tracks);
+  return consolidateAlbums(albums, tracks);
+}
 
+async function buildLibraryAsync(files) {
+  const yieldIfNeeded = createYielder(20);
+  const byDir = new Map();
+  for (const f of files || []) {
+    addFileToLibraryBuckets(byDir, f);
+    await yieldIfNeeded();
+  }
   const albums = [];
   const tracks = [];
   for (const [dir, bucket] of byDir) {
-    if (!bucket.audio.length) continue;
-    const folders = bucket.path;
-    const cover = pickCover(bucket.images);
-    let artist = 'Unknown Artist';
-    let album = 'Singles';
-    let genre = 'Library';
-    let year = 0;
-    let disc = 0;
-    const leaf = folders.length ? cleanLabel(folders[folders.length - 1]) : '';
-    const discLabel = parseDiscLabel(stripRankPrefix(leaf) || leaf);
-    if (discLabel.disc && !discLabel.title && folders.length >= 2) {
-      disc = discLabel.disc;
-      const albumFolder = folders[folders.length - 2];
-      const parentFolder = folders[folders.length - 3] || albumFolder;
-      const normalized = normalizeAlbumFolder(albumFolder, folders.length >= 3 ? parentFolder : '');
-      album = normalized.title || displayAlbumTitle(albumFolder) || cleanLabel(albumFolder) || album;
-      artist = normalized.artist || (normalized.collection ? 'Various Artists' : (cleanArtist(parentFolder) || artist));
-      year = normalized.year || yearFrom(albumFolder) || yearFrom(leaf);
-      if (folders.length >= 4) genre = cleanLabel(folders[0]) || genre;
-    } else if (folders.length >= 2) {
-      const parentFolder = folders[folders.length - 2];
-      const normalized = normalizeAlbumFolder(folders[folders.length - 1], parentFolder);
-      artist = normalized.artist || (normalized.collection ? 'Various Artists' : (cleanArtist(parentFolder) || artist));
-      album = normalized.title || displayAlbumTitle(leaf) || leaf || album;
-      if (normalized.disc) disc = normalized.disc;
-      else if (discLabel.disc) disc = discLabel.disc;
-      year = normalized.year || yearFrom(leaf) || yearFrom(parentFolder);
-      if (folders.length >= 3) genre = cleanLabel(folders[0]) || genre;
-    } else if (folders.length === 1) {
-      const folder = cleanArtist(folders[0]);
-      const normalized = normalizeAlbumFolder(folders[0], '');
-      year = normalized.year || yearFrom(folders[0]);
-      album = normalized.title || displayAlbumTitle(folders[0]) || folder || album;
-      artist = normalized.artist || folder || artist;
-      if (normalized.collection) artist = 'Various Artists';
-      if (normalized.disc) disc = normalized.disc;
-      else if (discLabel.disc) disc = discLabel.disc;
-    }
-    const albumId = 'alb-' + crypto.createHash('sha1').update(dir || album).digest('hex').slice(0, 12);
-    const albumTracks = [];
-    const prefixLabels = filenamePrefixLabels(folders, album, year);
-    const trackName = name => stripFilenameAlbumPrefix(name, prefixLabels);
-    bucket.audio.sort((a, b) => (parseTrackNumber(trackName(a.name)) - parseTrackNumber(trackName(b.name))) || a.name.localeCompare(b.name));
-    bucket.audio.forEach((f, i) => {
-      const parsed = parseArtistTitle(trackName(f.name));
-      let trackArtist = cleanArtist(parsed.artist || artist) || artist;
-      if (isBareTrackNumber(trackArtist)) trackArtist = artist && !isBareTrackNumber(artist) ? artist : 'Unknown Artist';
-      const title = parsed.title || stripTrackPrefix(f.name) || f.name;
-      const track = {
-        id: 'trk-' + f.id,
-        driveId: f.id,
-        title,
-        artist: trackArtist,
-        album,
-        albumId,
-        track: parseTrackNumber(trackName(f.name)) || (i + 1),
-        disc: disc || 1,
-        year: year || yearFrom(f.name),
-        genre,
-        duration: 0,
-        source: 'drive',
-        mimeType: f.mimeType || mimeFromName(f.name),
-        size: Number(f.size) || 0,
-        url: '/api/jukebox/stream/' + f.id,
-        cover: cover ? '/api/jukebox/stream/' + cover.id : '/api/jukebox/cover/' + albumId + '.svg',
-      };
-      tracks.push(track);
-      albumTracks.push(track.id);
-      if (!artist || artist === 'Unknown Artist') artist = trackArtist;
-    });
-    if (isBareTrackNumber(artist)) artist = 'Unknown Artist';
-    albums.push({
-      id: albumId,
-      title: album,
-      artist,
-      year,
-      genre,
-      cover: cover ? '/api/jukebox/stream/' + cover.id : '/api/jukebox/cover/' + albumId + '.svg',
-      trackCount: albumTracks.length,
-      tracks: albumTracks,
-      hue: Math.abs(crypto.createHash('sha1').update(albumId).digest()[0] * 7) % 360,
-    });
+    indexLibraryBucket(dir, bucket, albums, tracks);
+    await yieldIfNeeded();
   }
   canonicalizeArtists(albums, tracks);
-  const consolidated = consolidateAlbums(albums, tracks);
-  return consolidated;
+  await yieldIfNeeded(true);
+  return consolidateAlbumsAsync(albums, tracks);
 }
 
 function coverSvg(album) {
@@ -1026,7 +1246,8 @@ async function indexLibrary(onProgress) {
   const hasAuth = !!(process.env.GOOGLE_DRIVE_ACCESS_TOKEN || process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT);
   try {
     const files = await walkFolder(id, onProgress);
-    const lib = buildLibrary(files);
+    await yieldTick();
+    const lib = await buildLibraryAsync(files);
     const privateFolder = !lib.tracks.length;
     return {
       ok: 1,
@@ -1064,8 +1285,8 @@ module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE, PLAYLIST_RE,
   listChildren, listChildrenApi, listChildrenPublic, isTransientDriveError,
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
-  cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
-  parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums,
+  cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary, buildLibraryAsync,
+  parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums, consolidateAlbumsAsync,
   isGenericAlbumTitle, isYearAlbumTitle, pickMergedAlbumArtist, compareLibraryText,
   parseBareYear, isCollectionFolder, isRankedCollectionFolder, stripRankPrefix, stripTrailingYearRange,
   parseLeadingYearTitle, normalizeAlbumFolder, splitRankedAlbumArtist,
