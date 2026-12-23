@@ -204,6 +204,36 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .transport .wide { width: 100%; }
 .transport .play { background: var(--accent); color: #041016; border-color: transparent; font-weight: 700; }
 .transport button { position: relative; min-height: 26px; overflow: visible; white-space: nowrap; }
+.beat-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+  min-height: 22px;
+}
+.beat-light {
+  --beat: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  justify-self: center;
+  background: color-mix(in srgb, #4a1218, #ff2438 calc(var(--beat) * 100%));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 120, 130, 0.28),
+    0 0 calc(1px + var(--beat) * 9px) rgba(255, 36, 56, calc(0.18 + var(--beat) * 0.82));
+}
+.transport .phase-sync {
+  min-height: 22px;
+  padding: 1px 0;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+.transport .phase-sync.is-hit {
+  color: #ffd0d4;
+  background: #5a1820;
+  border-color: #ff4d5e;
+  box-shadow: 0 0 8px rgba(255, 48, 64, 0.55);
+}
 .transport button > span, .top-actions button > span, .auto-box .go > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .jumps, .loop-sizes { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }

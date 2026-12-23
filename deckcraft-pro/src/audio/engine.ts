@@ -321,6 +321,8 @@ export class Engine {
   private timeData = new Float32Array(512)
   private smooth = { a: 0, b: 0, l: 0, r: 0 }
   private scratching: Record<DeckId, boolean> = { A: false, B: false }
+  private playheadStamp: Record<DeckId, number> = { A: 0, B: 0 }
+  private youtubeClock: Record<DeckId, { sample: number; at: number } | null> = { A: null, B: null }
   private youtubeHold: Record<DeckId, { resume: boolean; target: number; lastSeek: number; timer: number } | null> = { A: null, B: null }
   private youtubeNudge: Record<DeckId, { amount: number; timer: number; last: number; owed: number } | null> = { A: null, B: null }
   private taps: Record<DeckId, number[]> = { A: [], B: [] }
@@ -507,7 +509,10 @@ export class Engine {
   private onDeckMessage(id: DeckId, data: { type: string; playhead?: number; slip?: number; playing?: boolean }) {
     const deck = this.decks[id]
     if (data.type === 'pos') {
-      if (data.playhead != null) deck.playhead = data.playhead
+      if (data.playhead != null) {
+        deck.playhead = data.playhead
+        this.playheadStamp[id] = performance.now()
+      }
       if (data.slip != null) deck.sliphead = data.slip
     } else if (data.type === 'stopped') {
       deck.playing = false
@@ -692,6 +697,7 @@ export class Engine {
       const moved = Math.abs(deck.playhead - time) >= 0.12
       deck.playhead = time
       deck.sliphead = time
+      this.playheadStamp[id] = performance.now()
       if (ended && deck.playing) {
         deck.playing = false
         this.emit()
@@ -950,6 +956,7 @@ export class Engine {
     if (runtime) runtime.buffer = null
     this.post(id, { type: 'playing', value: false })
     stopYoutubeDeck(id)
+    this.youtubeClock[id] = null
     deck.loaded = true
     deck.youtube = true
     deck.videoId = info.videoId
@@ -999,6 +1006,7 @@ export class Engine {
     if (deck.youtube) {
       this.clearYoutubeGesture(id)
       stopYoutubeDeck(id)
+      this.youtubeClock[id] = null
       deck.youtube = false
       deck.videoId = ''
       deck.youtubeSongId = ''
@@ -1202,6 +1210,7 @@ export class Engine {
     const sec = clamp(seconds, 0, Math.max(0, deck.duration - 0.01))
     deck.playhead = sec
     deck.sliphead = sec
+    this.playheadStamp[id] = performance.now()
     this.post(id, { type: 'seek', sample: Math.floor(sec * this.sampleRate) })
     if (deck.youtube) {
       const hold = this.youtubeHold[id]
@@ -1418,6 +1427,76 @@ export class Engine {
     deck.braking = true
     this.post(id, { type: 'brake', value: true })
     this.emit()
+  }
+
+  /** Live playback clock in track seconds. YouTube reads the player; audio decks interpolate between position reports. */
+  livePlayhead(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded) return 0
+    if (deck.youtube) {
+      if (this.youtubeHold[id]) return deck.playhead
+      const sample = youtubeDeckTime(id)
+      if (sample === 0 && deck.playhead > 0.05 && !deck.playing) return deck.playhead
+      const now = performance.now()
+      const clock = this.youtubeClock[id]
+      if (!clock || Math.abs(sample - clock.sample) > 0.001) {
+        this.youtubeClock[id] = { sample, at: now }
+        return sample
+      }
+      if (deck.playing && !deck.braking) {
+        const age = (now - clock.at) / 1000
+        if (age > 0 && age < 0.32) return clock.sample + age * deck.tempoRate * (deck.reverse ? -1 : 1)
+      }
+      return clock.sample
+    }
+    const stamp = this.playheadStamp[id]
+    if (!deck.playing || deck.braking || this.scratching[id] || !stamp) return deck.playhead
+    const age = (performance.now() - stamp) / 1000
+    if (age <= 0 || age > 0.06) return deck.playhead
+    const dir = deck.reverse ? -1 : 1
+    let next = deck.playhead + age * deck.tempoRate * dir
+    if (deck.loopOn && deck.loopEnd > deck.loopStart) {
+      const len = deck.loopEnd - deck.loopStart
+      if (len > 0.01) {
+        while (next >= deck.loopEnd) next -= len
+        while (next < deck.loopStart) next += len
+      }
+    }
+    return Math.max(0, next)
+  }
+
+  /** Beat phase in [0, 1) from the live playhead, original BPM, and beat-grid offset. */
+  beatPhase(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.loaded || !(deck.originalBpm > 0)) return 0
+    const beat = 60 / deck.originalBpm
+    const pos = this.livePlayhead(id) - deck.gridOffset
+    return ((pos / beat) % 1 + 1) % 1
+  }
+
+  /**
+   * Phase-only sync. Nudges this deck's playhead by the shortest ±0.5 beat
+   * so its beat phase matches the other deck. Does not change pitch or tempo.
+   */
+  syncPhase(id: DeckId) {
+    const other: DeckId = id === 'A' ? 'B' : 'A'
+    const self = this.decks[id]
+    const ref = this.decks[other]
+    if (!self.loaded || !(self.originalBpm > 0)) {
+      this.flash(`Load a song with BPM on Deck ${id} first.`)
+      return false
+    }
+    if (!ref.loaded || !(ref.originalBpm > 0)) {
+      this.flash(`Load a song with BPM on Deck ${other}, then tap phase Sync.`)
+      return false
+    }
+    let delta = this.beatPhase(other) - this.beatPhase(id)
+    delta -= Math.round(delta)
+    const beat = 60 / self.originalBpm
+    this.seek(id, this.livePlayhead(id) + delta * beat)
+    this.emit()
+    this.flash(`Deck ${id} beat phase locked to Deck ${other}. Tempo unchanged.`)
+    return true
   }
 
   sync(id: DeckId) {

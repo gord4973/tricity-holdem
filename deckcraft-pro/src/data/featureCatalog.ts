@@ -1428,6 +1428,40 @@ export const FEATURE_CATALOG: FeatureHelp[] = [
     videoTopicId: 'video-library',
     helpTarget: 'dual-youtube',
   }),
+  feature({
+    id: 'beat-light',
+    calloutNumber: 84,
+    name: 'Beat Light',
+    category: 'deck',
+    shortSummary: 'The red Beat Light flashes on every beat of that deck while the song is playing.',
+    howToUse: [
+      'Load a song and press Play. The red light above Cue and Play flashes on each beat.',
+      'Move the pitch slider. The light follows the new tempo.',
+      'Pause the deck. The light goes dark red until you play again.',
+    ],
+    beginnerTip: 'Watch both Beat Lights. When they flash together, the kicks are landing together.',
+    controls: { touch: 'Watch the red light above Cue and Play', pointer: 'Watch the red light above Cue and Play', keyboard: 'No shortcut.' },
+    manualSectionId: 'transport',
+    videoTopicId: 'video-play',
+    helpTarget: 'beat-light-a',
+  }),
+  feature({
+    id: 'phase-sync',
+    calloutNumber: 85,
+    name: 'Phase Sync',
+    category: 'deck',
+    shortSummary: 'Phase Sync nudges this deck forward or back so its beat matches the other deck. It does not change tempo.',
+    howToUse: [
+      'Load a song with BPM on both decks.',
+      'Tap the Sync button beside the red Beat Light on the deck you want to move.',
+      'That deck jumps by at most half a beat so its Beat Light flashes with the other deck.',
+    ],
+    beginnerTip: 'Use Phase Sync when the tempos already match and only the kicks are offset. Use the Sync button beside Tap when the BPMs themselves need to match.',
+    controls: { touch: 'Tap Sync beside the Beat Light', pointer: 'Click Sync beside the Beat Light', keyboard: 'No shortcut.' },
+    manualSectionId: 'pitch-sync',
+    videoTopicId: 'video-sync',
+    helpTarget: 'phase-sync-a',
+  }),
 ]
 
 for (const item of FEATURE_CATALOG) {
