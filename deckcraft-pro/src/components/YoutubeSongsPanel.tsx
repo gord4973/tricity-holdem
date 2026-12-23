@@ -182,8 +182,8 @@ export function YoutubeSongsPanel({
                   <td className="num">{song.bpm ? song.bpm.toFixed(0) : '—'}</td>
                   <td className="num">{song.durationSec ? formatClock(song.durationSec) : '—'}</td>
                   <td className="actions">
-                    <button type="button" className={loadTarget === 'A' ? 'is-target' : ''} data-testid={`youtube-load-a-${song.id}`} onClick={() => onLoad(song, 'A')}>Load A</button>
-                    <button type="button" className={loadTarget === 'B' ? 'is-target deck-b' : ''} data-testid={`youtube-load-b-${song.id}`} onClick={() => onLoad(song, 'B')}>Load B</button>
+                    <button type="button" className={loadTarget === 'A' ? 'load-deck-a is-target' : 'load-deck-a'} data-testid={`youtube-load-a-${song.id}`} onClick={() => onLoad(song, 'A')}>Load A</button>
+                    <button type="button" className={loadTarget === 'B' ? 'load-deck-b is-target deck-b' : 'load-deck-b'} data-testid={`youtube-load-b-${song.id}`} onClick={() => onLoad(song, 'B')}>Load B</button>
                     <button type="button" data-testid={`youtube-playlist-${song.id}`} onClick={() => setPlaylistSong(song)}>+ Playlist</button>
                     <button type="button" data-testid={`youtube-tag-${song.id}`} onClick={() => toggleTag({ key: trackKey('youtube', song.id), kind: 'youtube', refId: song.id, title: song.title, artist: song.artist, bpm: song.bpm })}>Up Next</button>
                     {href ? <a data-testid={`youtube-link-${song.id}`} href={href} target="_blank" rel="noopener noreferrer">YouTube</a> : null}

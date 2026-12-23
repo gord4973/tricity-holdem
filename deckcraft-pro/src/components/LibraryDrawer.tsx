@@ -323,8 +323,8 @@ export function LibraryDrawer({
                       </select>
                     </td>
                     <td className="actions">
-                      <button type="button" className={loadTarget === 'A' ? 'is-target' : ''} data-testid={`load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>A</button>
-                      <button type="button" className={loadTarget === 'B' ? 'is-target deck-b' : ''} data-testid={`load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>B</button>
+                      <button type="button" className={loadTarget === 'A' ? 'load-deck-a is-target' : 'load-deck-a'} data-testid={`load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>A</button>
+                      <button type="button" className={loadTarget === 'B' ? 'load-deck-b is-target deck-b' : 'load-deck-b'} data-testid={`load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>B</button>
                       <button type="button" data-testid={`playlist-add-${track.id}`} onClick={() => setPlaylistTrack(track)}>+ Playlist</button>
                       <button type="button" data-testid={`tag-${track.id}`} onClick={() => toggleTag({ key: trackKey('track', track.id), kind: 'track', refId: track.id, title: track.title, artist: track.artist, bpm: track.bpm || null })}>Up Next</button>
                       <button type="button" onClick={() => void preview(track)}>{previewId === track.id ? 'Stop' : 'Preview'}</button>

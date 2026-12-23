@@ -479,8 +479,8 @@ export function GoogleDrivePanel({
                 </p>
               </div>
               <div className="od-actions">
-                <button type="button" data-testid={`gdrive-load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>Load A</button>
-                <button type="button" data-testid={`gdrive-load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>Load B</button>
+                <button type="button" className="load-deck-a" data-testid={`gdrive-load-a-${track.id}`} onClick={() => onLoad(track, 'A')}>Load A</button>
+                <button type="button" className="load-deck-b" data-testid={`gdrive-load-b-${track.id}`} onClick={() => onLoad(track, 'B')}>Load B</button>
               </div>
             </div>
           ))}
