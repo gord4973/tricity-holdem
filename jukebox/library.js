@@ -217,8 +217,8 @@ class Library {
     }
     const key = sort === 'artist' ? 'artist' : sort === 'year' ? 'year' : sort === 'track' ? 'track' : 'title';
     items.sort((a, b) => {
-      if (key === 'year' || key === 'track') return (Number(a[key]) || 0) - (Number(b[key]) || 0) || String(a.title).localeCompare(String(b.title));
-      return String(a[key] || a.title).localeCompare(String(b[key] || b.title)) || String(a.title).localeCompare(String(b.title));
+      if (key === 'year' || key === 'track') return (Number(a[key]) || 0) - (Number(b[key]) || 0) || Drive.compareLibraryText(a.title, b.title);
+      return Drive.compareLibraryText(a[key] || a.title, b[key] || b.title) || Drive.compareLibraryText(a.title, b.title);
     });
     return items;
   }

@@ -231,6 +231,175 @@ function yearFrom(text) {
   return m ? Number(m[1]) : 0;
 }
 
+function parseBareYear(text) {
+  const m = String(text || '').trim().match(/^((?:19|20)\d{2})$/);
+  if (!m) return 0;
+  const year = Number(m[1]);
+  return year >= 1900 && year <= 2099 ? year : 0;
+}
+
+function hasYearRange(text) {
+  return /(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}/.test(String(text || ''));
+}
+
+function isCollectionFolder(name) {
+  const s = String(name || '');
+  if (!s.trim()) return false;
+  if (hasYearRange(s)) return true;
+  return /\b(billboard|top\s*\d+|hits|now that'?s|best of|junos?|grammys?|greatest albums|rolling stone|compilations?)\b/i.test(s);
+}
+
+function isRankedCollectionFolder(name) {
+  const s = String(name || '');
+  return /\b(rolling stone|greatest albums|ranked|top\s*\d+)\b/i.test(s) || /\b500\b/.test(s);
+}
+
+function stripTrailingYearRange(name) {
+  return String(name || '')
+    .replace(/\s*[\(\[]?\s*(?:of\s+)?(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}\s*[\)\]]?\s*$/ig, '')
+    .replace(/\s+of\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripRankPrefix(title) {
+  let s = String(title || '').trim();
+  s = s.replace(/^\d{1,4}\s*#\s*/, '').trim();
+  const numbered = s.match(/^\d{1,3}\.\s+(.+)$/);
+  if (numbered && String(numbered[1] || '').trim()) s = String(numbered[1]).trim();
+  return s;
+}
+
+function looksLikeArtistFolder(name) {
+  const cleaned = cleanArtist(name) || cleanLabel(name);
+  if (!cleaned) return false;
+  if (isCompilationArtist(cleaned)) return false;
+  if (isCollectionFolder(name) || isCollectionFolder(cleaned)) return false;
+  if (isRankedCollectionFolder(name) || isRankedCollectionFolder(cleaned)) return false;
+  return true;
+}
+
+const KEEP_YEAR_ALBUM_REST = /^(juno awards|hits|top|billboard|volume)\b/i;
+
+function parseLeadingYearTitle(title, opts) {
+  const s = String(title || '').trim();
+  const parentIsArtist = !!(opts && opts.parentIsArtist);
+  let m = s.match(/^[\[\(]\s*((?:19|20)\d{2})\s*[\]\)]\s+(.+)$/);
+  if (!m) m = s.match(/^((?:19|20)\d{2})\s*[-–—.]\s+(.+)$/);
+  if (m && String(m[2] || '').trim()) return { year: Number(m[1]), title: String(m[2]).trim() };
+  m = s.match(/^((?:19|20)\d{2})\s+(.+)$/);
+  if (m && parentIsArtist) {
+    const rest = String(m[2] || '').trim();
+    if (rest && !KEEP_YEAR_ALBUM_REST.test(rest)) return { year: Number(m[1]), title: rest };
+  }
+  return null;
+}
+
+function splitRankedAlbumArtist(name) {
+  const s = String(name || '').trim();
+  const idx = Math.max(s.lastIndexOf(' - '), s.lastIndexOf(' – '), s.lastIndexOf(' — '));
+  if (idx < 1) return null;
+  const title = s.slice(0, idx).trim();
+  const artist = s.slice(idx + 3).trim();
+  if (!title || !artist) return null;
+  return { title, artist };
+}
+
+function collectionAlbumTitle(parent, year) {
+  const raw = cleanLabel(parent) || String(parent || '').trim();
+  const base = stripTrailingYearRange(raw) || raw;
+  return (base + ' ' + year).replace(/\s+/g, ' ').trim();
+}
+
+function escapeRegExp(text) {
+  return String(text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function filenamePrefixLabels(folders, album, year) {
+  const labels = [];
+  const add = value => {
+    const label = cleanLabel(value) || String(value || '').trim();
+    if (label && !labels.includes(label)) labels.push(label);
+  };
+  for (const folder of folders || []) add(folder);
+  add(album);
+  const parent = folders && folders.length >= 2 ? folders[folders.length - 2] : (folders && folders[0]) || '';
+  if (parent && year) {
+    const base = stripTrailingYearRange(cleanLabel(parent) || parent);
+    add(base + ' Of ' + year);
+    add(base + ' ' + year);
+  }
+  return labels;
+}
+
+function stripFilenameAlbumPrefix(filename, labels) {
+  const raw = String(filename || '');
+  const extMatch = raw.match(AUDIO_EXT_RE);
+  const ext = extMatch ? extMatch[0] : '';
+  let name = ext ? raw.slice(0, -ext.length) : raw;
+  const sorted = (labels || []).slice().sort((a, b) => String(b).length - String(a).length);
+  for (const label of sorted) {
+    if (!label || String(label).length < 4) continue;
+    const re = new RegExp('^' + escapeRegExp(label) + '\\s*[-–—]\\s+', 'i');
+    if (re.test(name)) {
+      name = name.replace(re, '');
+      break;
+    }
+  }
+  return name + ext;
+}
+
+function compareLibraryText(a, b) {
+  return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function normalizeAlbumFolder(folderName, parentName) {
+  const parentRaw = String(parentName || '');
+  const parent = cleanArtist(parentRaw) || cleanLabel(parentRaw) || parentRaw.trim();
+  let title = cleanLabel(folderName) || String(folderName || '').trim();
+  title = stripRankPrefix(title) || title;
+  const disc = parseDiscLabel(title);
+  if (disc.title) title = disc.title;
+
+  const bareYear = parseBareYear(title);
+  if (bareYear && parentRaw && isCollectionFolder(parentRaw)) {
+    return {
+      title: collectionAlbumTitle(parentRaw, bareYear),
+      artist: 'Various Artists',
+      year: bareYear,
+      disc: disc.disc || 0,
+      collection: true,
+    };
+  }
+
+  let year = 0;
+  const leading = parseLeadingYearTitle(title, { parentIsArtist: looksLikeArtistFolder(parentRaw) });
+  if (leading) {
+    year = leading.year;
+    title = leading.title;
+  } else {
+    year = yearFrom(title) || yearFrom(parentRaw);
+  }
+
+  let artist = '';
+  if (parentRaw && (isRankedCollectionFolder(parentRaw) || isRankedCollectionFolder(parent))) {
+    const split = splitRankedAlbumArtist(title);
+    if (split) {
+      title = split.title;
+      artist = split.artist;
+      if (!year) year = yearFrom(title);
+    }
+  }
+
+  return {
+    title: displayAlbumTitle(title) || title,
+    artist,
+    year,
+    disc: disc.disc || 0,
+    collection: false,
+  };
+}
+
 function restAfterPrefix(name, prefix) {
   return String(name || '').slice(String(prefix || '').length);
 }
@@ -279,13 +448,20 @@ function isBareTrackNumber(s) {
   return /^\d{1,2}$/.test(String(s || '').trim());
 }
 
+function stripLeadingCollectionLabel(name) {
+  const s = String(name || '');
+  const m = s.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (m && isCollectionFolder(m[1]) && String(m[2] || '').trim()) return m[2];
+  return s;
+}
+
 function parseTrackNumber(name) {
-  const matched = matchTrackPrefix(name);
+  const matched = matchTrackPrefix(stripLeadingCollectionLabel(name));
   return matched ? matched.track : 0;
 }
 
 function stripTrackPrefix(name) {
-  let s = String(name || '');
+  let s = stripLeadingCollectionLabel(name);
   const first = matchTrackPrefix(s);
   if (first) s = first.rest;
   s = cleanLabel(s);
@@ -307,6 +483,10 @@ function parseArtistTitle(filename) {
   if (m) {
     const artist = cleanArtist(m[1]);
     const title = cleanLabel(m[2]);
+    if (artist && isCollectionFolder(artist) && looksLikeArtistTitle(title)) {
+      const inner = parseArtistTitle(title);
+      if (inner.artist) return inner;
+    }
     if (!artist) return { artist: '', title: title || cleanLabel(base) };
     return { artist, title };
   }
@@ -365,8 +545,9 @@ function parseDiscLabel(name) {
 }
 
 function displayAlbumTitle(title) {
-  const parsed = parseDiscLabel(cleanLabel(title));
-  return parsed.title || cleanLabel(title) || String(title || '').trim();
+  const cleaned = stripRankPrefix(cleanLabel(title)) || cleanLabel(title);
+  const parsed = parseDiscLabel(cleaned);
+  return parsed.title || cleaned || String(title || '').trim();
 }
 
 function normalizeAlbumTitle(title) {
@@ -645,7 +826,7 @@ function consolidateAlbums(albums, tracks) {
     if (isYearAlbumTitle(a.title) && isYearAlbumTitle(b.title) && artistKey(a.artist) === artistKey(b.artist)) {
       return Number(a.title) - Number(b.title);
     }
-    return a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title);
+    return compareLibraryText(a.artist, b.artist) || compareLibraryText(a.title, b.title);
   });
   return { albums: mergedAlbums, tracks: nextTracks };
 }
@@ -678,37 +859,42 @@ function buildLibrary(files) {
     let year = 0;
     let disc = 0;
     const leaf = folders.length ? cleanLabel(folders[folders.length - 1]) : '';
-    const discLabel = parseDiscLabel(leaf);
+    const discLabel = parseDiscLabel(stripRankPrefix(leaf) || leaf);
     if (discLabel.disc && !discLabel.title && folders.length >= 2) {
       disc = discLabel.disc;
-      const albumFolder = cleanLabel(folders[folders.length - 2]);
-      album = displayAlbumTitle(albumFolder) || albumFolder || album;
-      artist = cleanArtist(folders[folders.length - 3] || albumFolder) || artist;
-      year = yearFrom(albumFolder) || yearFrom(leaf);
+      const albumFolder = folders[folders.length - 2];
+      const parentFolder = folders[folders.length - 3] || albumFolder;
+      const normalized = normalizeAlbumFolder(albumFolder, folders.length >= 3 ? parentFolder : '');
+      album = normalized.title || displayAlbumTitle(albumFolder) || cleanLabel(albumFolder) || album;
+      artist = normalized.artist || (normalized.collection ? 'Various Artists' : (cleanArtist(parentFolder) || artist));
+      year = normalized.year || yearFrom(albumFolder) || yearFrom(leaf);
       if (folders.length >= 4) genre = cleanLabel(folders[0]) || genre;
     } else if (folders.length >= 2) {
-      artist = cleanArtist(folders[folders.length - 2]) || artist;
-      album = displayAlbumTitle(leaf) || leaf || album;
-      if (discLabel.disc) disc = discLabel.disc;
-      year = yearFrom(leaf) || yearFrom(folders[folders.length - 2]);
+      const parentFolder = folders[folders.length - 2];
+      const normalized = normalizeAlbumFolder(folders[folders.length - 1], parentFolder);
+      artist = normalized.artist || (normalized.collection ? 'Various Artists' : (cleanArtist(parentFolder) || artist));
+      album = normalized.title || displayAlbumTitle(leaf) || leaf || album;
+      if (normalized.disc) disc = normalized.disc;
+      else if (discLabel.disc) disc = discLabel.disc;
+      year = normalized.year || yearFrom(leaf) || yearFrom(parentFolder);
       if (folders.length >= 3) genre = cleanLabel(folders[0]) || genre;
     } else if (folders.length === 1) {
       const folder = cleanArtist(folders[0]);
-      year = yearFrom(folders[0]);
-      if (year && /[-–]/.test(folders[0])) {
-        album = displayAlbumTitle(folders[0].replace(/^\s*(?:19|20)\d{2}\s*[-–.]\s*/, '')) || folder;
-        artist = folder;
-      } else {
-        artist = folder || artist;
-        album = displayAlbumTitle(folders[0]) || folder || album;
-      }
-      if (discLabel.disc) disc = discLabel.disc;
+      const normalized = normalizeAlbumFolder(folders[0], '');
+      year = normalized.year || yearFrom(folders[0]);
+      album = normalized.title || displayAlbumTitle(folders[0]) || folder || album;
+      artist = normalized.artist || folder || artist;
+      if (normalized.collection) artist = 'Various Artists';
+      if (normalized.disc) disc = normalized.disc;
+      else if (discLabel.disc) disc = discLabel.disc;
     }
     const albumId = 'alb-' + crypto.createHash('sha1').update(dir || album).digest('hex').slice(0, 12);
     const albumTracks = [];
-    bucket.audio.sort((a, b) => (parseTrackNumber(a.name) - parseTrackNumber(b.name)) || a.name.localeCompare(b.name));
+    const prefixLabels = filenamePrefixLabels(folders, album, year);
+    const trackName = name => stripFilenameAlbumPrefix(name, prefixLabels);
+    bucket.audio.sort((a, b) => (parseTrackNumber(trackName(a.name)) - parseTrackNumber(trackName(b.name))) || a.name.localeCompare(b.name));
     bucket.audio.forEach((f, i) => {
-      const parsed = parseArtistTitle(f.name);
+      const parsed = parseArtistTitle(trackName(f.name));
       let trackArtist = cleanArtist(parsed.artist || artist) || artist;
       if (isBareTrackNumber(trackArtist)) trackArtist = artist && !isBareTrackNumber(artist) ? artist : 'Unknown Artist';
       const title = parsed.title || stripTrackPrefix(f.name) || f.name;
@@ -719,7 +905,7 @@ function buildLibrary(files) {
         artist: trackArtist,
         album,
         albumId,
-        track: parseTrackNumber(f.name) || (i + 1),
+        track: parseTrackNumber(trackName(f.name)) || (i + 1),
         disc: disc || 1,
         year: year || yearFrom(f.name),
         genre,
@@ -840,5 +1026,7 @@ module.exports = {
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
   cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
   parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums,
-  isGenericAlbumTitle, isYearAlbumTitle, pickMergedAlbumArtist,
+  isGenericAlbumTitle, isYearAlbumTitle, pickMergedAlbumArtist, compareLibraryText,
+  parseBareYear, isCollectionFolder, isRankedCollectionFolder, stripRankPrefix, stripTrailingYearRange,
+  parseLeadingYearTitle, normalizeAlbumFolder, splitRankedAlbumArtist,
 };

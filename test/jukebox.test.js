@@ -710,10 +710,12 @@ test('multi-artist and multi-disc Drive albums consolidate to one album entry', 
   assert.equal(bestOf.length, 2);
   assert.deepEqual(bestOf.map(a => a.artist).sort(), ['Eagles', 'Queen']);
 
-  const years = built.albums.filter(a => /^\d{4}$/.test(a.title)).sort((a, b) => Number(a.title) - Number(b.title));
-  assert.deepEqual(years.map(a => a.title), ['1956', '1957', '1960']);
-  assert.equal(years.every(a => a.artist === 'Billboard Top 100 Hits Of 1956-2012'), true);
+  const years = built.albums.filter(a => /^Billboard Top 100 Hits \d{4}$/.test(a.title)).sort((a, b) => a.year - b.year);
+  assert.deepEqual(years.map(a => a.title), ['Billboard Top 100 Hits 1956', 'Billboard Top 100 Hits 1957', 'Billboard Top 100 Hits 1960']);
+  assert.equal(years.every(a => a.artist === 'Various Artists'), true);
+  assert.deepEqual(years.map(a => a.year), [1956, 1957, 1960]);
   assert.equal(new Set(years.map(a => a.id)).size, 3);
+  assert.equal(built.albums.some(a => /^\d{4}$/.test(a.title)), false);
 
   const lib = new Library({ indexLibrary: async () => built });
   lib.drive = built;
@@ -723,13 +725,198 @@ test('multi-artist and multi-disc Drive albums consolidate to one album entry', 
   assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'on the 6').length, 1);
   assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'trance classics').length, 1);
   assert.equal(browsed.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits').length, 2);
-  const browsedYears = lib.browse({ view: 'albums', sort: 'title' }).filter(a => /^\d{4}$/.test(a.title));
-  assert.deepEqual(browsedYears.map(a => a.title), ['1956', '1957', '1960']);
+  const browsedBillboard = lib.browse({ view: 'albums', sort: 'title' }).filter(a => /^Billboard Top 100 Hits \d{4}$/.test(a.title));
+  assert.deepEqual(browsedBillboard.map(a => a.title), ['Billboard Top 100 Hits 1956', 'Billboard Top 100 Hits 1957', 'Billboard Top 100 Hits 1960']);
   const artists = lib.browse({ view: 'artists' }).map(item => item.artist);
   assert.equal(artists.includes('Jennifer Lopez'), true);
   assert.equal(artists.includes('U2'), true);
   assert.equal(artists.includes('Jimi Hendrix'), true);
   assert.equal(artists.includes('Billy Idol'), true);
+  assert.equal(artists.includes('Billboard Top 100 Hits Of 1956-2012'), false);
+});
+
+test('Drive scanner names Billboard year collections, strips discography years, and cleans ranked folders', () => {
+  const {
+    buildLibrary, normalizeAlbumFolder, parseLeadingYearTitle, stripRankPrefix,
+    parseArtistTitle, compareLibraryText, normalizeAlbumTitle,
+  } = require('../jukebox/drive');
+  const { Library, letterOf } = require('../jukebox/library');
+  const file = (id, name, path) => ({ id, name, mimeType: 'audio/mpeg', path });
+
+  assert.deepEqual(normalizeAlbumFolder('1956', 'Billboard Top 100 Hits Of 1956-2012'), {
+    title: 'Billboard Top 100 Hits 1956', artist: 'Various Artists', year: 1956, disc: 0, collection: true,
+  });
+  assert.equal(normalizeAlbumFolder('2012', 'Billboard Top 100 Hits Of 1956-2012').title, 'Billboard Top 100 Hits 2012');
+  assert.deepEqual(parseLeadingYearTitle('1975 - Toys In The Attic', { parentIsArtist: true }), { year: 1975, title: 'Toys In The Attic' });
+  assert.deepEqual(parseLeadingYearTitle('1974 - Sheet Music', { parentIsArtist: true }), { year: 1974, title: 'Sheet Music' });
+  assert.deepEqual(parseLeadingYearTitle('1995 Made In Heaven (Digital Remaster + Bonus tracks)', { parentIsArtist: true }), {
+    year: 1995, title: 'Made In Heaven (Digital Remaster + Bonus tracks)',
+  });
+  assert.equal(parseLeadingYearTitle('1995 Juno Awards', { parentIsArtist: false }), null);
+  assert.equal(normalizeAlbumFolder('1995 Juno Awards', '').title, '1995 Juno Awards');
+  assert.equal(normalizeAlbumFolder('38 Special', '38 Special').title, '38 Special');
+  assert.equal(stripRankPrefix('014 # Abbey Road - Beatles'), 'Abbey Road - Beatles');
+  assert.equal(stripRankPrefix('04. Tommy'), 'Tommy');
+  assert.equal(stripRankPrefix('38 Special'), '38 Special');
+  assert.deepEqual(parseArtistTitle('Billboard Top 100 Hits Of 1956 - 001 - Elvis Presley - Heartbreak Hotel.mp3'), {
+    artist: 'Elvis Presley', title: 'Heartbreak Hotel',
+  });
+
+  const files = [];
+  for (let year = 1956; year <= 2012; year++) {
+    const id = 'bill' + year + '0001';
+    const name = 'Billboard Top 100 Hits Of ' + year + ' - 001 - Artist ' + year + ' - Song ' + year + '.mp3';
+    files.push(file(id, name, ['Billboard Top 100 Hits Of 1956-2012', String(year), name]));
+  }
+  files.push(
+    file('tencc19741', '01 Sheet Music Song.mp3', ['10CC [Discography]', '1974 - Sheet Music @320', '01 Sheet Music Song.mp3']),
+    file('aeros19751', '01 Toys.mp3', ['Aerosmith - Complete Discography', '1975 - Toys In The Attic', '01 Toys.mp3']),
+    file('aeros19741', '01 Wings.mp3', ['Aerosmith - Complete Discography', '1974 - Get Your Wings', '01 Wings.mp3']),
+    file('queen19951', '01 Heaven.mp3', ['Queen', '1995 Made In Heaven (Digital Remaster + Bonus tracks) @320', '01 Heaven.mp3']),
+    file('juno199501', '01 Juno Song.mp3', ['1995 Juno Awards', '01 Juno Song.mp3']),
+    file('special3801', '01 Hold On Loosely.mp3', ['38 Special', '38 Special', '01 Hold On Loosely.mp3']),
+    file('rollabbey1', '17 - Her Majesty.mp3', ['Rolling Stone Magazine 500 Greatest Albums Of All Time', '014 # Abbey Road - Beatles', '17 - Her Majesty.mp3']),
+    file('rollwall01', '01 Comfortably Numb.mp3', ['Rolling Stone Magazine 500 Greatest Albums Of All Time', '087 # The Wall - Pink Floyd', '01 Comfortably Numb.mp3']),
+    file('rolltommy1', '01 Pinball Wizard.mp3', ['Rolling Stone Magazine 500 Greatest Albums Of All Time', '096 # Tommy - Who', '01 Pinball Wizard.mp3']),
+    file('whotommy01', "14. There's A Doctor.mp3", ['The Who', '04. Tommy', "14. There's A Doctor.mp3"]),
+    file('shiny00001', '01 One.mp3', ['Compilations', 'Big Shiny Tunes 1', '01 One.mp3']),
+    file('shiny00002', '01 Two.mp3', ['Compilations', 'Big Shiny Tunes 2', '01 Two.mp3']),
+    file('shiny00010', '01 Ten.mp3', ['Compilations', 'Big Shiny Tunes 10', '01 Ten.mp3']),
+    file('greathits1', '01 Dream On.mp3', ['Aerosmith', 'Greatest Hits', '01 Dream On.mp3']),
+    file('greathits2', '01 Livin On A Prayer.mp3', ['Bon Jovi', 'Greatest Hits', '01 Livin On A Prayer.mp3']),
+  );
+
+  const built = buildLibrary(files);
+  const albumNamed = title => built.albums.filter(a => normalizeAlbumTitle(a.title) === normalizeAlbumTitle(title));
+
+  const billboard = built.albums.filter(a => /^Billboard Top 100 Hits \d{4}$/.test(a.title)).sort((a, b) => a.year - b.year);
+  assert.equal(billboard.length, 57);
+  assert.deepEqual(billboard.map(a => a.title), Array.from({ length: 57 }, (_, i) => 'Billboard Top 100 Hits ' + (1956 + i)));
+  assert.equal(billboard.every(a => a.artist === 'Various Artists'), true);
+  assert.deepEqual(billboard.map(a => a.year), Array.from({ length: 57 }, (_, i) => 1956 + i));
+  assert.equal(built.tracks.filter(t => /^Billboard Top 100 Hits /.test(t.album)).every(t => t.year >= 1956 && t.artist !== 'Various Artists'), true);
+  assert.equal(built.tracks.some(t => /Billboard Top 100 Hits Of/.test(t.artist)), false);
+
+  assert.equal(albumNamed('Sheet Music')[0].artist, '10CC');
+  assert.equal(albumNamed('Sheet Music')[0].year, 1974);
+  assert.equal(albumNamed('Toys In The Attic')[0].title, 'Toys In The Attic');
+  assert.equal(albumNamed('Toys In The Attic')[0].year, 1975);
+  assert.equal(albumNamed('Get Your Wings')[0].year, 1974);
+  assert.equal(albumNamed('Made In Heaven (Digital Remaster + Bonus tracks)')[0].artist, 'Queen');
+  assert.equal(albumNamed('Made In Heaven (Digital Remaster + Bonus tracks)')[0].year, 1995);
+  assert.equal(albumNamed('1995 Juno Awards').length, 1);
+  assert.equal(albumNamed('1995 Juno Awards')[0].title, '1995 Juno Awards');
+  assert.equal(albumNamed('38 Special')[0].title, '38 Special');
+  assert.equal(albumNamed('38 Special')[0].artist, '38 Special');
+
+  assert.equal(albumNamed('Abbey Road')[0].artist, 'Beatles');
+  assert.equal(albumNamed('The Wall')[0].artist, 'Pink Floyd');
+  const tommy = albumNamed('Tommy');
+  assert.equal(tommy.length, 1);
+  assert.ok(tommy[0].trackCount >= 2);
+  assert.equal(built.albums.some(a => /^\d{1,4}\s*#/.test(a.title) || /^\d{1,3}\.\s+/.test(a.title)), false);
+
+  const greatestHits = albumNamed('Greatest Hits');
+  assert.equal(greatestHits.length, 2);
+  assert.deepEqual(greatestHits.map(a => a.artist).sort(), ['Aerosmith', 'Bon Jovi']);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const browsed = lib.browse({ view: 'albums', sort: 'title' });
+  const bAlbums = browsed.filter(a => letterOf(a.title) === 'B').map(a => a.title);
+  const billboardBrowse = bAlbums.filter(title => /^Billboard Top 100 Hits \d{4}$/.test(title));
+  assert.deepEqual(billboardBrowse, Array.from({ length: 57 }, (_, i) => 'Billboard Top 100 Hits ' + (1956 + i)));
+  assert.equal(bAlbums.indexOf('Billboard Top 100 Hits 1956') < bAlbums.indexOf('Billboard Top 100 Hits 2012'), true);
+  const shiny = browsed.filter(a => /^Big Shiny Tunes /.test(a.title)).map(a => a.title);
+  assert.deepEqual(shiny, ['Big Shiny Tunes 1', 'Big Shiny Tunes 2', 'Big Shiny Tunes 10']);
+  assert.equal(compareLibraryText('Big Shiny Tunes 2', 'Big Shiny Tunes 10') < 0, true);
+  assert.equal(browsed.some(a => letterOf(a.title) === '#' && /^\d{4}$/.test(a.title)), false);
+  assert.equal(lib.browse({ view: 'albums', letter: 'S' }).some(a => a.title === 'Sheet Music'), true);
+  assert.equal(lib.browse({ view: 'albums', letter: 'T' }).some(a => a.title === 'Toys In The Attic'), true);
+  assert.equal(lib.browse({ view: 'albums', letter: 'M' }).some(a => a.title.startsWith('Made In Heaven')), true);
+  const artists = lib.browse({ view: 'artists' }).map(item => item.artist);
+  assert.equal(artists.includes('Billboard Top 100 Hits Of 1956-2012'), false);
+  assert.equal(artists.includes('Rolling Stone Magazine 500 Greatest Albums Of All Time'), false);
+  assert.equal(artists.includes('Elvis Presley') || artists.includes('Artist 1956'), true);
+  assert.equal(artists.includes('Beatles'), true);
+  assert.equal(artists.includes('Pink Floyd'), true);
+  const years = lib.browse({ view: 'years' }).map(item => item.title);
+  assert.equal(years.includes('1956'), true);
+  assert.equal(years.includes('1975'), true);
+  assert.equal(years.includes('1995'), true);
+});
+
+test('replaying the live Drive library structure keeps ZenPoint-style album grouping', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { buildLibrary, normalizeAlbumTitle, compareLibraryText } = require('../jukebox/drive');
+  const { Library, letterOf } = require('../jukebox/library');
+  const snapshot = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'live-jukebox-library.json'), 'utf8'));
+  const files = [];
+  let n = 0;
+  for (const album of snapshot.albums) {
+    const tracks = album.tracks && album.tracks.length ? album.tracks : [{ title: 'Track', artist: album.artist }];
+    tracks.forEach((track, i) => {
+      n += 1;
+      const id = 'live' + String(n).padStart(8, '0');
+      const filename = (track.title || 'Track') + '.mp3';
+      const folderPath = album.artist && album.artist !== album.title
+        ? [album.artist, album.title, filename]
+        : [album.title, filename];
+      files.push({ id, name: filename, mimeType: 'audio/mpeg', path: folderPath });
+    });
+  }
+
+  const built = buildLibrary(files);
+  assert.ok(built.albums.length >= 100);
+  assert.equal(built.albums.some(a => /^\d{4}$/.test(a.title) && /Billboard/i.test(a.artist)), false);
+  assert.equal(built.albums.some(a => a.artist === 'Billboard Top 100 Hits Of 1956-2012'), false);
+  assert.equal(built.albums.some(a => a.artist === 'Rolling Stone Magazine 500 Greatest Albums Of All Time'), false);
+  assert.equal(built.albums.some(a => /^\d{1,4}\s*#\s*/.test(a.title)), false);
+  assert.equal(built.albums.some(a => /^\d{1,3}\.\s+/.test(a.title)), false);
+  assert.equal(built.albums.some(a => /^(?:19|20)\d{2}\s*[-–—]\s+\S/.test(a.title)), false);
+
+  const billboard = built.albums.filter(a => /^Billboard Top 100 Hits \d{4}$/.test(a.title)).sort((a, b) => a.year - b.year);
+  assert.ok(billboard.length >= 16);
+  assert.equal(billboard.every(a => a.artist === 'Various Artists' && a.year === Number(a.title.slice(-4))), true);
+  for (let i = 1; i < billboard.length; i++) assert.ok(billboard[i].year > billboard[i - 1].year);
+
+  const sheet = built.albums.find(a => a.title === 'Sheet Music');
+  assert.ok(sheet);
+  assert.equal(sheet.artist, '10CC');
+  assert.equal(sheet.year, 1974);
+  const toys = built.albums.find(a => a.title === 'Toys In The Attic');
+  assert.ok(toys);
+  assert.equal(toys.year, 1975);
+  const heaven = built.albums.find(a => /^Made In Heaven/.test(a.title));
+  assert.ok(heaven);
+  assert.equal(heaven.artist, 'Queen');
+  assert.equal(heaven.year, 1995);
+  const juno = built.albums.find(a => a.title === '1995 Juno Awards');
+  assert.ok(juno);
+  const special = built.albums.find(a => a.title === '38 Special' || a.artist === '38 Special');
+  assert.ok(special);
+  assert.equal(built.albums.some(a => a.title === 'Abbey Road' && a.artist === 'Beatles'), true);
+  assert.equal(built.albums.some(a => a.title === 'The Wall' && a.artist === 'Pink Floyd'), true);
+  assert.equal(built.albums.filter(a => normalizeAlbumTitle(a.title) === 'tommy').length, 1);
+  assert.equal(built.albums.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits').every(a => a.artist !== 'Various Artists' || a.trackCount >= 1), true);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const browsed = lib.browse({ view: 'albums', sort: 'title' });
+  const titles = browsed.map(a => a.title);
+  const sorted = titles.slice().sort(compareLibraryText);
+  assert.deepEqual(titles, sorted);
+  const bTitles = browsed.filter(a => letterOf(a.title) === 'B').map(a => a.title);
+  const bBillboard = bTitles.filter(title => /^Billboard Top 100 Hits \d{4}$/.test(title));
+  assert.deepEqual(bBillboard, bBillboard.slice().sort(compareLibraryText));
+  assert.equal(bBillboard[0], 'Billboard Top 100 Hits 1956');
+  const artists = lib.browse({ view: 'artists' }).map(item => item.artist);
+  assert.equal(artists.includes('Billboard Top 100 Hits Of 1956-2012'), false);
+  assert.equal(artists.includes('Rolling Stone Magazine 500 Greatest Albums Of All Time'), false);
+  assert.equal(lib.browse({ view: 'years' }).some(item => item.title === '1956'), true);
 });
 
 test('background Drive rescan never switches a loaded Drive library to Demo', async () => {
