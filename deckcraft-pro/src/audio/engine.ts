@@ -1487,7 +1487,7 @@ export class Engine {
       return false
     }
     if (!ref.loaded || !(ref.originalBpm > 0)) {
-      this.flash(`Load a song with BPM on Deck ${other}, then tap phase Sync.`)
+      this.flash(`Load a song with BPM on Deck ${other}, then tap Phase.`)
       return false
     }
     let delta = this.beatPhase(other) - this.beatPhase(id)
