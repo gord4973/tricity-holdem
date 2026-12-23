@@ -86,12 +86,19 @@ module.exports = function attach({ app, io, pwOk }) {
     return syncPayload();
   }
   function leaderboard() { return Score.board(state.guests); }
+  function performancePlayheadNow() {
+    return Sync.performanceNow(state.playhead, state.playing, state.playheadAt, Date.now(), state.mixer && state.mixer.tempo);
+  }
+  function paPlayheadNow() {
+    return Sync.paPlayheadSec(performancePlayheadNow(), state.settings.singerLeadMs, state.mixer && state.mixer.tempo);
+  }
   function view() {
     const guests = Object.values(state.guests).map(publicGuest);
     return {
       pin: state.pin, guests, guestCount: guests.length, maxGuests: MAX_GUESTS,
       queue: state.queue, rotation: state.rotation, now: state.now, playing: state.playing,
-      playhead: state.playing ? state.playhead + (Date.now() - state.playheadAt) / 1000 : state.playhead,
+      playhead: paPlayheadNow(),
+      performancePlayhead: performancePlayheadNow(),
       serverNow: Date.now(), song: state.song, mixer: state.mixer, settings: state.settings,
       ticker: state.ticker, nextUp: state.nextUp || nextName(), singPreset: state.singPreset,
       webrtc: true,

@@ -46,7 +46,7 @@ sock.on('karaoke:sync', m => {
   st.settings = { ...(st.settings || {}), ...(m || {}) };
 });
 sock.on('state', async s => {
-  s._rx = Date.now(); s._base = s.playhead || 0;
+  s._rx = Date.now(); s._base = s.playhead || 0; s._perf = s.performancePlayhead != null ? s.performancePlayhead : (s.playhead || 0);
   st = s;
   if (s.pin && /^\d{4}$/.test(String(s.pin))) paintJoin(String(s.pin));
   document.getElementById('who').textContent = s.now ? s.now.name : 'TRICITY CLUB';
@@ -106,10 +106,25 @@ function paintScore(s) {
       '</div>' + t.slice(3).map(p => '<div class=row><span>' + p.rank + '. ' + esc(p.name) + '</span><span>' + Number(p.score).toLocaleString() + '</span></div>').join('');
   } else fin.classList.add('hidden');
 }
+function stageTempoFactor() {
+  const t = Math.max(-25, Math.min(25, Math.round(+((st && st.mixer && st.mixer.tempo) || 0))));
+  return 1 + t / 100;
+}
+function stagePaPlayhead() {
+  if (!st) return 0;
+  const factor = stageTempoFactor();
+  const elapsed = st.playing ? (Date.now() - (st._rx || Date.now())) / 1000 * factor : 0;
+  const lead = (st.settings && st.settings.singerLeadMs) || 0;
+  if (st._perf != null || st.performancePlayhead != null) {
+    const perf = (st._perf != null ? st._perf : st.performancePlayhead || 0) + elapsed;
+    return Math.max(0, perf - Math.max(0, lead) / 1000 * factor);
+  }
+  return (st._base || 0) + elapsed;
+}
 setInterval(() => {
   if (!st) return;
   const lyricMs = (st.settings && (st.settings.lyricOffsetMs != null ? st.settings.lyricOffsetMs : st.settings.lyricsOffset)) || 0;
-  const t = (st._base || 0) + (st.playing ? (Date.now() - st._rx) / 1000 : 0) + lyricMs / 1000;
+  const t = stagePaPlayhead() + lyricMs / 1000;
   const L = lineAt(lrc, t);
   document.getElementById('cur').textContent = L.cur ? L.cur.text : (st.song ? st.song.title : 'Welcome to the stage');
   document.getElementById('nxt').textContent = L.next ? L.next.text : '';
