@@ -311,7 +311,7 @@ test('guest song requests stay pending until the host approves or declines', asy
     assert.ok(afterReject.queue.some(q => q.id === declined.item.id && q.status === 'rejected'));
     const approve = await new Promise(res => host.emit('host:queue:approve', { id: pendingReq.item.id }, res));
     assert.equal(approve.ok, 1, approve.error);
-    const afterApprove = await new Promise(res => { guest.once('state', res); host.emit('host:ticker', { text: 'approve-check' }, () => {}); });
+    const afterApprove = approve.state || await new Promise(res => { guest.once('state', res); host.emit('host:ticker', { text: 'approve-check' }, () => {}); });
     assert.ok(afterApprove.queue.some(q => q.id === pendingReq.item.id && q.status === 'approved'));
     const mic = await new Promise(res => guest.emit('guest:mic', { status: 'on', on: true, level: 0.4 }, res));
     assert.equal(mic.ok, 1, mic.error);
