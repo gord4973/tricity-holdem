@@ -120,8 +120,9 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 .readout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
 .readout-main { min-width: 0; }
 .readout-main strong, .readout-main span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.readout-main strong { font-size: 13px; }
-.readout-main span, .clock, .readout-sub { color: var(--muted); font-size: 11px; }
+.readout-main strong { font-size: 13px; color: #ffffff; opacity: 1; }
+.readout-main span, .clock { color: #ffffff; opacity: 1; font-size: 11px; }
+.readout-sub { color: var(--muted); font-size: 11px; }
 .readout-nums { display: flex; align-items: baseline; gap: 4px; font-family: "JetBrains Mono", monospace; }
 .readout-nums b { color: var(--accent); font-size: 18px; line-height: 1; }
 .readout-nums em, .readout-nums .key { font-style: normal; color: var(--muted); font-size: 10px; }
@@ -436,7 +437,7 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.92em
 
 .wave-stack { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) 10px auto; gap: 3px; }
 .phase-meter { width: 100%; height: 10px; border-radius: 4px; display: block; }
-.clock { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; }
+.clock { border: 0; background: transparent; padding: 0; color: #ffffff; opacity: 1; font: inherit; }
 .clock.is-warn { color: var(--warn); }
 .clock.is-end { color: var(--hot); animation: end-blink 0.36s steps(2) infinite; }
 @keyframes end-blink { 50% { opacity: 0.25; } }
