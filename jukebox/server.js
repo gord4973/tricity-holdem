@@ -40,16 +40,22 @@ module.exports = function attach({ app, io, pwOk }) {
   function persist() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      try {
-        fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-        fs.writeFileSync(STATE_PATH, JSON.stringify({
-          queue: state.queue, now: state.now, volume: state.volume, muted: state.muted,
-          shuffle: state.shuffle, repeat: state.repeat, autoRandom: state.autoRandom,
-          crossfade: state.crossfade, partyMode: state.partyMode, volumeCap: state.volumeCap,
-          history: state.history.slice(-80), stats: state.stats,
-        }));
-      } catch (e) {}
+      persistState().catch(() => {});
     }, 250);
+  }
+
+  async function persistState() {
+    try {
+      await fs.promises.mkdir(path.dirname(STATE_PATH), { recursive: true });
+      const tmp = STATE_PATH + '.tmp';
+      await fs.promises.writeFile(tmp, JSON.stringify({
+        queue: state.queue, now: state.now, volume: state.volume, muted: state.muted,
+        shuffle: state.shuffle, repeat: state.repeat, autoRandom: state.autoRandom,
+        crossfade: state.crossfade, partyMode: state.partyMode, volumeCap: state.volumeCap,
+        history: state.history.slice(-80), stats: state.stats,
+      }));
+      await fs.promises.rename(tmp, STATE_PATH);
+    } catch (e) {}
   }
 
   function restore() {
@@ -130,6 +136,22 @@ module.exports = function attach({ app, io, pwOk }) {
       + lib.albums.map(a => [a.id, a.title, a.artist, a.cover, a.trackCount].join('\t')).join('\n');
   }
 
+  async function catalogFingerprintAsync() {
+    const trackParts = [];
+    for (let i = 0; i < lib.tracks.length; i++) {
+      const t = lib.tracks[i];
+      trackParts.push([t.id, t.title, t.artist, t.album, t.cover, t.url].join('\t'));
+      if (i && i % 400 === 0) await new Promise(resolve => setImmediate(resolve));
+    }
+    const albumParts = [];
+    for (let i = 0; i < lib.albums.length; i++) {
+      const a = lib.albums[i];
+      albumParts.push([a.id, a.title, a.artist, a.cover, a.trackCount].join('\t'));
+      if (i && i % 200 === 0) await new Promise(resolve => setImmediate(resolve));
+    }
+    return trackParts.join('\n') + '\n#\n' + albumParts.join('\n');
+  }
+
   let scanJob = null;
 
   function publicScan(extra) {
@@ -138,18 +160,19 @@ module.exports = function attach({ app, io, pwOk }) {
   }
 
   async function runScan({ force, reason }) {
-    const beforeFp = catalogFingerprint();
+    const beforeFp = await catalogFingerprintAsync();
     const beforeMode = lib.mode;
     const beforeTracks = new Set(lib.tracks.map(t => t.id));
     const beforeAlbums = new Set(lib.albums.map(a => a.id));
     nsp.emit('scan', publicScan({ scanning: 1, reason, force: force ? 1 : 0, note: 'Checking Drive for new music…' }));
     try {
       const status = await lib.scan();
+      await new Promise(resolve => setImmediate(resolve));
       const addedTracks = lib.tracks.filter(t => !beforeTracks.has(t.id)).length;
       const removedTracks = [...beforeTracks].filter(id => !lib.tracksById.has(id)).length;
       const addedAlbums = lib.albums.filter(a => !beforeAlbums.has(a.id)).length;
       const removedAlbums = [...beforeAlbums].filter(id => !lib.albumsById.has(id)).length;
-      const changed = beforeFp !== catalogFingerprint() || beforeMode !== lib.mode;
+      const changed = beforeFp !== await catalogFingerprintAsync() || beforeMode !== lib.mode;
       const note = addedTracks
         ? ('+' + addedTracks + ' new track' + (addedTracks === 1 ? '' : 's') + ' added')
         : (changed ? 'Library updated' : (status.note || 'Library is up to date'));
@@ -166,6 +189,7 @@ module.exports = function attach({ app, io, pwOk }) {
         error: status.error || null,
       });
       nsp.emit('scan', result);
+      await new Promise(resolve => setImmediate(resolve));
       nsp.emit('library', changed ? lib.catalog() : lib.status());
       emitState();
       return result;
@@ -320,15 +344,15 @@ module.exports = function attach({ app, io, pwOk }) {
     r.set('Cache-Control', 'public, max-age=86400');
     r.type('image/svg+xml').send(Drive.coverSvg(album));
   });
-  app.get('/api/jukebox/demo/:file', (q, r) => {
-    const p = Demo.demoFile(q.params.file);
+  app.get('/api/jukebox/demo/:file', async (q, r) => {
+    const p = await Demo.ensureDemoFile(q.params.file);
     if (!p) return r.status(404).end();
     r.set('Cache-Control', 'no-cache');
     r.set('Accept-Ranges', 'bytes');
     r.sendFile(p);
   });
-  app.get('/api/jukebox/demo-cover/:file', (q, r) => {
-    const p = Demo.demoFile(q.params.file);
+  app.get('/api/jukebox/demo-cover/:file', async (q, r) => {
+    const p = await Demo.ensureDemoFile(q.params.file);
     if (!p) return r.status(404).end();
     r.set('Cache-Control', 'public, max-age=86400');
     r.type('image/svg+xml');
@@ -388,7 +412,7 @@ module.exports = function attach({ app, io, pwOk }) {
     try {
       await new Promise(resolve => setImmediate(resolve));
       await new Promise(resolve => setImmediate(resolve));
-      lib.init();
+      await lib.initAsync();
       requestScan({ force: true, reason: 'boot' });
       setInterval(() => { requestScan({ force: true, reason: 'interval' }); }, REFRESH_MS).unref();
       console.log('jukebox library', lib.status().mode, lib.tracks.length, 'tracks');

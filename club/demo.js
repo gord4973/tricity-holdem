@@ -1,10 +1,11 @@
 'use strict';
 // Synthesize ready-to-play Karaokee demo songs: separate instrumental, guide vocal and backing vocal stems + LRC.
 const fs = require('fs'), path = require('path');
-const { encodeWav } = require('./wav');
+const { encodeWavAsync } = require('./wav');
 
 const SR = 22050;
-const OUT = path.join(__dirname, '..', 'data', 'club-demo');
+const OUT = process.env.CLUB_DEMO_DIR || path.join(__dirname, '..', 'data', 'club-demo');
+const pending = new Map();
 
 const SONGS = [
   { id: 'neon-nights', title: 'Neon Nights', artist: 'Karaokee Demo', key: 'C', bpm: 112, bars: 16, duet: false,
@@ -46,10 +47,25 @@ function env(t, a, d, s, r, dur) {
   return s * Math.max(0, (dur - t) / r);
 }
 
-function renderSong(song) {
+function yieldTick() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+function songDuration(song) {
+  return song.bars * 4 * (60 / song.bpm);
+}
+
+async function renderSongAsync(song) {
   const beat = 60 / song.bpm, beats = song.bars * 4, dur = beats * beat, n = Math.ceil(dur * SR) + SR;
   const inst = new Float32Array(n), guide = new Float32Array(n), back = new Float32Array(n);
   const add = (buf, i, v) => { if (i >= 0 && i < n) buf[i] += v; };
+  let slice = Date.now();
+  const maybeYield = async () => {
+    if (Date.now() - slice >= 16) {
+      await yieldTick();
+      slice = Date.now();
+    }
+  };
 
   for (let b = 0; b < beats; b++) {
     const t0 = b * beat, chord = CHORD[song.chords[Math.floor(b / 4) % song.chords.length]];
@@ -73,6 +89,7 @@ function renderSong(song) {
       add(inst, idx, Math.sin(2 * Math.PI * midiHz(m) * t) * e * 0.07);
       add(inst, idx, Math.sin(2 * Math.PI * midiHz(m) * 2 * t) * e * 0.015);
     }
+    await maybeYield();
   }
 
   const noteDur = beat; // one melody note per beat, cycling
@@ -82,7 +99,10 @@ function renderSong(song) {
     const gm = melody[b % melody.length], bm = harm[b % harm.length];
     // leave a breath every 4th bar's last beat
     const sing = (b % 16) !== 15;
-    if (!sing) continue;
+    if (!sing) {
+      await maybeYield();
+      continue;
+    }
     for (let i = 0; i < noteDur * SR * 0.92; i++) {
       const t = i / SR, idx = Math.floor((t0 + t) * SR), e = env(t, 0.03, 0.08, 0.75, 0.1, noteDur * 0.92);
       const vib = 1 + 0.006 * Math.sin(2 * Math.PI * 5.2 * t);
@@ -96,11 +116,23 @@ function renderSong(song) {
         add(back, idx, (Math.sin(2 * Math.PI * bf * t) * 0.5 + Math.sin(2 * Math.PI * bf * 2 * t) * 0.08) * e * (song.duet ? 0.4 : 0.22));
       }
     }
+    await maybeYield();
   }
 
   // gentle master normalize
-  const norm = buf => { let p = 0.0001; for (let i = 0; i < buf.length; i++) p = Math.max(p, Math.abs(buf[i])); const g = 0.89 / p; for (let i = 0; i < buf.length; i++) buf[i] *= g; };
-  norm(inst); norm(guide); norm(back);
+  const norm = async buf => {
+    let p = 0.0001;
+    for (let i = 0; i < buf.length; i++) {
+      p = Math.max(p, Math.abs(buf[i]));
+      if ((i & 8191) === 8191) await maybeYield();
+    }
+    const g = 0.89 / p;
+    for (let i = 0; i < buf.length; i++) {
+      buf[i] *= g;
+      if ((i & 8191) === 8191) await maybeYield();
+    }
+  };
+  await norm(inst); await norm(guide); await norm(back);
 
   const lineDur = dur / song.lines.length;
   const lrc = song.lines.map((line, i) => {
@@ -111,44 +143,104 @@ function renderSong(song) {
   return { inst, guide, back, lrc, duration: dur, key: song.key, bpm: song.bpm };
 }
 
+function catalogMeta() {
+  return SONGS.map(song => ({
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    key: song.key,
+    bpm: song.bpm,
+    duration: songDuration(song),
+    duet: song.duet,
+    stems: true,
+    source: 'demo',
+    instrumental: `/club/demo/${song.id}/instrumental.wav`,
+    guide: `/club/demo/${song.id}/guide.wav`,
+    backing: `/club/demo/${song.id}/backing.wav`,
+    lrc: `/club/demo/${song.id}/lyrics.lrc`,
+  }));
+}
+
 function ensureDemo() {
-  fs.mkdirSync(OUT, { recursive: true });
-  const catalog = [];
-  for (const song of SONGS) {
-    const dir = path.join(OUT, song.id);
-    const metaPath = path.join(dir, 'meta.json');
-    if (!fs.existsSync(metaPath) || !fs.existsSync(path.join(dir, 'guide.wav'))) {
-      fs.mkdirSync(dir, { recursive: true });
-      const r = renderSong(song);
-      fs.writeFileSync(path.join(dir, 'instrumental.wav'), encodeWav(r.inst, SR));
-      fs.writeFileSync(path.join(dir, 'guide.wav'), encodeWav(r.guide, SR));
-      fs.writeFileSync(path.join(dir, 'backing.wav'), encodeWav(r.back, SR));
-      fs.writeFileSync(path.join(dir, 'lyrics.lrc'), r.lrc);
-      fs.writeFileSync(metaPath, JSON.stringify({ id: song.id, title: song.title, artist: song.artist, key: song.key, bpm: song.bpm, duration: r.duration, duet: song.duet, stems: true, source: 'demo' }));
-    }
-    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-    catalog.push({
-      ...meta,
-      instrumental: `/club/demo/${song.id}/instrumental.wav`,
-      guide: `/club/demo/${song.id}/guide.wav`,
-      backing: `/club/demo/${song.id}/backing.wav`,
-      lrc: `/club/demo/${song.id}/lyrics.lrc`,
-    });
+  return catalogMeta();
+}
+
+async function writeAtomic(file, data) {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + '.' + process.pid + '.tmp';
+  await fs.promises.writeFile(tmp, data);
+  await fs.promises.rename(tmp, file);
+}
+
+async function fileReady(file, minSize) {
+  try {
+    const st = await fs.promises.stat(file);
+    return st.size >= (minSize || 1);
+  } catch (e) {
+    return false;
   }
-  // filler loop for Auto-DJ / between singers
+}
+
+async function ensureSong(songId) {
+  const song = SONGS.find(s => s.id === songId);
+  if (!song) return null;
+  const dir = path.join(OUT, song.id);
+  const ready = await fileReady(path.join(dir, 'guide.wav'), 1000)
+    && await fileReady(path.join(dir, 'instrumental.wav'), 1000)
+    && await fileReady(path.join(dir, 'backing.wav'), 1000)
+    && await fileReady(path.join(dir, 'lyrics.lrc'), 8);
+  if (ready) return dir;
+  if (pending.has(songId)) return pending.get(songId);
+  const job = (async () => {
+    const r = await renderSongAsync(song);
+    await writeAtomic(path.join(dir, 'instrumental.wav'), await encodeWavAsync(r.inst, SR));
+    await writeAtomic(path.join(dir, 'guide.wav'), await encodeWavAsync(r.guide, SR));
+    await writeAtomic(path.join(dir, 'backing.wav'), await encodeWavAsync(r.back, SR));
+    await writeAtomic(path.join(dir, 'lyrics.lrc'), r.lrc);
+    await writeAtomic(path.join(dir, 'meta.json'), JSON.stringify({
+      id: song.id, title: song.title, artist: song.artist, key: song.key, bpm: song.bpm,
+      duration: r.duration, duet: song.duet, stems: true, source: 'demo',
+    }));
+    return dir;
+  })();
+  pending.set(songId, job);
+  try { return await job; }
+  finally { pending.delete(songId); }
+}
+
+async function ensureFiller() {
   const filler = path.join(OUT, 'filler.wav');
-  if (!fs.existsSync(filler)) {
+  if (await fileReady(filler, 1000)) return filler;
+  if (pending.has('filler')) return pending.get('filler');
+  const job = (async () => {
     const n = SR * 8, buf = new Float32Array(n);
+    let slice = Date.now();
     for (let i = 0; i < n; i++) {
       const t = i / SR, beat = t * 2;
       const kick = Math.sin(2 * Math.PI * 70 * t) * Math.exp(-((beat % 1) * 8)) * ((Math.floor(beat) % 2 === 0) ? 0.5 : 0);
       const hat = (Math.random() * 2 - 1) * 0.04 * Math.exp(-((beat * 2) % 1) * 20);
       const pad = Math.sin(2 * Math.PI * 196 * t) * 0.05 + Math.sin(2 * Math.PI * 246.9 * t) * 0.04;
       buf[i] = kick + hat + pad;
+      if ((i & 4095) === 4095 && Date.now() - slice >= 16) {
+        await yieldTick();
+        slice = Date.now();
+      }
     }
-    fs.writeFileSync(filler, encodeWav(buf, SR));
-  }
-  return catalog;
+    await writeAtomic(filler, await encodeWavAsync(buf, SR));
+    return filler;
+  })();
+  pending.set('filler', job);
+  try { return await job; }
+  finally { pending.delete('filler'); }
+}
+
+async function ensureDemoFile(song, file) {
+  if (song === 'filler' && file === 'filler.wav') return ensureFiller();
+  if (!/^[\w-]+$/.test(song) || !/^(instrumental|guide|backing)\.wav$|^lyrics\.lrc$|^meta\.json$/.test(file)) return null;
+  if (!SONGS.some(s => s.id === song)) return null;
+  await ensureSong(song);
+  const p = path.join(OUT, song, file);
+  return (await fileReady(p, 1)) ? p : null;
 }
 
 function demoFile(song, file) {
@@ -157,4 +249,8 @@ function demoFile(song, file) {
   return fs.existsSync(p) ? p : null;
 }
 
-module.exports = { ensureDemo, demoFile, SONGS, OUT, fillerPath: () => path.join(OUT, 'filler.wav') };
+function fillerPath() {
+  return path.join(OUT, 'filler.wav');
+}
+
+module.exports = { ensureDemo, ensureDemoFile, ensureFiller, demoFile, SONGS, OUT, fillerPath };

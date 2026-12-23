@@ -1,10 +1,11 @@
 'use strict';
 // Built-in demo catalog so the ZenPoint UI can be exercised before Drive tracks appear.
 const fs = require('fs'), path = require('path');
-const { encodeWav } = require('./wav');
+const { encodeWavAsync } = require('./wav');
 
 const SR = 22050;
-const OUT = path.join(__dirname, '..', 'data', 'jukebox-demo');
+const OUT = process.env.JUKEBOX_DEMO_DIR || path.join(__dirname, '..', 'data', 'jukebox-demo');
+const pending = new Map();
 
 const ALBUMS = [
   { id: 'amber-nights', artist: 'The Amber Lights', album: 'Amber Nights', year: 1978, genre: 'Rock', hue: 28, tracks: ['Neon Boulevard', 'Last Call Waltz', 'Copper Sky'] },
@@ -29,12 +30,17 @@ const ALBUMS = [
 
 function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
-function renderTrack(seed, seconds) {
+function yieldTick() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+async function renderTrackAsync(seed, seconds) {
   const n = Math.ceil(seconds * SR);
   const out = new Float32Array(n);
   const root = 48 + (seed % 12);
   const bpm = 88 + (seed % 40);
   const beat = 60 / bpm;
+  let slice = Date.now();
   for (let i = 0; i < n; i++) {
     const t = i / SR;
     const b = Math.floor(t / beat);
@@ -47,6 +53,10 @@ function renderTrack(seed, seconds) {
     const hat = (Math.sin(i * 12.9898 + seed) * 43758.5453 % 1) * Math.exp(-local * 40) * 0.04;
     const fade = Math.min(1, t / 0.08, (seconds - t) / 0.25);
     out[i] = (s + kick + hat) * fade;
+    if ((i & 4095) === 4095 && Date.now() - slice >= 16) {
+      await yieldTick();
+      slice = Date.now();
+    }
   }
   return out;
 }
@@ -76,21 +86,27 @@ function escapeXml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function ensureDemo() {
-  fs.mkdirSync(OUT, { recursive: true });
+function trackSeconds(ai, ti) {
+  return 12 + ((ai + ti) % 5);
+}
+
+function findTrack(id) {
+  for (let ai = 0; ai < ALBUMS.length; ai++) {
+    const album = ALBUMS[ai];
+    for (let ti = 0; ti < album.tracks.length; ti++) {
+      if (album.id + '-' + (ti + 1) === id) return { album, ai, ti };
+    }
+  }
+  return null;
+}
+
+function catalogMeta() {
   const albums = [];
   const tracks = [];
   ALBUMS.forEach((album, ai) => {
-    const coverFile = path.join(OUT, album.id + '.svg');
-    if (!fs.existsSync(coverFile)) fs.writeFileSync(coverFile, coverSvg(album));
     const albumTracks = [];
     album.tracks.forEach((title, ti) => {
       const id = album.id + '-' + (ti + 1);
-      const wav = path.join(OUT, id + '.wav');
-      const seconds = 12 + ((ai + ti) % 5);
-      if (!fs.existsSync(wav) || fs.statSync(wav).size < 1000) {
-        fs.writeFileSync(wav, encodeWav(renderTrack(ai * 7 + ti * 3, seconds), SR));
-      }
       const track = {
         id,
         title,
@@ -100,7 +116,7 @@ function ensureDemo() {
         track: ti + 1,
         year: album.year,
         genre: album.genre,
-        duration: seconds,
+        duration: trackSeconds(ai, ti),
         source: 'demo',
         url: '/api/jukebox/demo/' + id + '.wav',
         cover: '/api/jukebox/demo-cover/' + album.id + '.svg',
@@ -122,6 +138,63 @@ function ensureDemo() {
   return { albums, tracks };
 }
 
+function ensureDemo() {
+  return catalogMeta();
+}
+
+async function writeAtomic(file, data) {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + '.' + process.pid + '.tmp';
+  await fs.promises.writeFile(tmp, data);
+  await fs.promises.rename(tmp, file);
+}
+
+async function ensureCover(albumId) {
+  const album = ALBUMS.find(a => a.id === albumId);
+  if (!album) return null;
+  const coverFile = path.join(OUT, album.id + '.svg');
+  try {
+    const st = await fs.promises.stat(coverFile);
+    if (st.size > 40) return coverFile;
+  } catch (e) {}
+  await writeAtomic(coverFile, coverSvg(album));
+  return coverFile;
+}
+
+async function ensureTrackWav(id) {
+  const found = findTrack(id);
+  if (!found) return null;
+  const wav = path.join(OUT, id + '.wav');
+  try {
+    const st = await fs.promises.stat(wav);
+    if (st.size >= 1000) return wav;
+  } catch (e) {}
+  if (pending.has(id)) return pending.get(id);
+  const job = (async () => {
+    const samples = await renderTrackAsync(found.ai * 7 + found.ti * 3, trackSeconds(found.ai, found.ti));
+    const buf = await encodeWavAsync(samples, SR);
+    await writeAtomic(wav, buf);
+    return wav;
+  })();
+  pending.set(id, job);
+  try { return await job; }
+  finally { pending.delete(id); }
+}
+
+async function ensureDemoFile(name) {
+  const base = path.basename(String(name || ''));
+  if (!/^[\w.-]+$/.test(base)) return null;
+  if (base.endsWith('.svg')) return ensureCover(base.slice(0, -4));
+  if (base.endsWith('.wav')) return ensureTrackWav(base.slice(0, -4));
+  const p = path.join(OUT, base);
+  try {
+    await fs.promises.access(p);
+    return p;
+  } catch (e) {
+    return null;
+  }
+}
+
 function demoFile(name) {
   const base = path.basename(String(name || ''));
   if (!/^[\w.-]+$/.test(base)) return null;
@@ -129,4 +202,4 @@ function demoFile(name) {
   return fs.existsSync(p) ? p : null;
 }
 
-module.exports = { ensureDemo, demoFile, ALBUMS, OUT };
+module.exports = { ensureDemo, ensureDemoFile, demoFile, ALBUMS, OUT };
