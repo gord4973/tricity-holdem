@@ -60,7 +60,7 @@ class KaraokeEngine {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     if (!this.ctx) {
-      this.ctx = new AC();
+      try { this.ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { this.ctx = new AC(); }
       this.buildGraph();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -212,6 +212,7 @@ class KaraokeEngine {
     audio.setAttribute('playsinline', '');
     audio.setAttribute('webkit-playsinline', '');
     audio.muted = !!muted;
+    audio.volume = muted ? 0 : 1;
     audio.srcObject = stream;
     audio.style.display = 'none';
     (document.body || document.documentElement).appendChild(audio);
@@ -275,7 +276,7 @@ class KaraokeEngine {
       for (let i = 0; i < queue.length; i++) n += queue[i].length - (i === 0 ? qi : 0);
       return n;
     };
-    const dropStale = () => { while (queuedSamples() > 2240 && queue.length > 1) { queue.shift(); qi = 0; } };
+    const dropStale = () => { while (queuedSamples() > 1440 && queue.length > 1) { queue.shift(); qi = 0; } };
     const pull = () => {
       while (queue.length) {
         const frame = queue[0];
@@ -288,7 +289,7 @@ class KaraokeEngine {
       const out = e.outputBuffer.getChannelData(0);
       dropStale();
       if (!primed) {
-        if (queuedSamples() < 1120) { out.fill(0); return; }
+        if (queuedSamples() < 640) { out.fill(0); return; }
         primed = true; cur = pull(); next = pull();
       }
       const step = 16000 / this.ctx.sampleRate;
@@ -340,8 +341,8 @@ class KaraokeEngine {
     await this.ensure();
     if (this.micStream) this.micStream.getTracks().forEach(t => t.stop());
     const audio = deviceId
-      ? { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.01 } }
-      : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.01 } };
+      ? { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.005 } }
+      : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, latency: { ideal: 0.005 } };
     this.micStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
     if (this.micNode) try { this.micNode.disconnect(); } catch (e) {}
     this.micNode = this.ctx.createMediaStreamSource(this.micStream);
@@ -433,7 +434,7 @@ class KaraokeEngine {
     const now = this.ctx.currentTime;
     try {
       node.delayTime.cancelScheduledValues(now);
-      node.delayTime.setTargetAtTime(v, now, 0.012);
+      node.delayTime.setValueAtTime(v, now);
     } catch (e) {
       node.delayTime.value = v;
     }

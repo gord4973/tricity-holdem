@@ -1,5 +1,5 @@
 'use strict';
-// Low-latency 16 kHz PCM player. Target ~70 ms queued audio; drop stale frames past ~140 ms.
+// Low-latency 16 kHz PCM player. Target ~40 ms queued audio; drop stale frames past ~90 ms.
 class PcmPlayProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -11,8 +11,8 @@ class PcmPlayProcessor extends AudioWorkletProcessor {
     this.have = false;
     this.frac = 0;
     this.primed = false;
-    this.targetSamples = 1120; // ~70 ms
-    this.maxSamples = 2240; // ~140 ms
+    this.targetSamples = 640; // ~40 ms
+    this.maxSamples = 1440; // ~90 ms
     this.port.onmessage = e => {
       const pcm = e.data && e.data.pcm;
       if (!pcm || !pcm.length) return;
