@@ -29,13 +29,31 @@ function lyricOffsetMs() {
 }
 function singerLeadMs() { return clampSingerLeadMs(st && st.settings && st.settings.singerLeadMs); }
 function isActiveSinger() { return !!(st && st.now && st.now.guestId === me); }
-function hostPlayhead() {
+function tempoFactor() {
+  const t = Math.max(-25, Math.min(25, Math.round(+((st && st.mixer && st.mixer.tempo) || 0))));
+  return 1 + t / 100;
+}
+function elapsedSec() {
+  if (!st || !st.playing) return 0;
+  return (Date.now() - (st._rx || Date.now())) / 1000 * tempoFactor();
+}
+function hostPaPlayhead() {
   if (!st) return 0;
-  return (st._base || st.playhead || 0) + (st.playing ? (Date.now() - (st._rx || Date.now())) / 1000 : 0);
+  if (st._perf != null || st.performancePlayhead != null) {
+    const perf = (st._perf != null ? st._perf : st.performancePlayhead || 0) + elapsedSec();
+    return Math.max(0, perf - Math.max(0, singerLeadMs()) / 1000 * tempoFactor());
+  }
+  return (st._base || st.playhead || 0) + elapsedSec();
+}
+function hostPerformancePlayhead() {
+  if (!st) return 0;
+  if (st._perf != null || st.performancePlayhead != null) return Math.max(0, (st._perf != null ? st._perf : st.performancePlayhead || 0) + elapsedSec());
+  return hostPaPlayhead() + Math.max(0, singerLeadMs()) / 1000 * tempoFactor();
 }
 function guestLeadSec() { return isActiveSinger() ? singerLeadMs() / 1000 : 0; }
-function guestLyricTime() { return hostPlayhead() + offset / 1000 + lyricOffsetMs() / 1000 + guestLeadSec(); }
-function guestTrackTime() { return Math.max(0, hostPlayhead() + guestLeadSec()); }
+function guestClock() { return isActiveSinger() ? hostPerformancePlayhead() : hostPaPlayhead(); }
+function guestLyricTime() { return guestClock() + offset / 1000 + lyricOffsetMs() / 1000; }
+function guestTrackTime() { return Math.max(0, guestClock()); }
 function earbudOn() { return !!($('earbud') && $('earbud').checked); }
 function paintSyncBadge() {
   const el = $('syncBadge');
@@ -379,7 +397,7 @@ $('songs').onclick = async e => {
 sock.on('state', async s => {
   const prevId = st && st.song && st.song.id;
   const prevYt = st && st.song && st.song.youtubeId;
-  st = s; st._rx = Date.now(); st._base = s.playhead || 0;
+  st = s; st._rx = Date.now(); st._base = s.playhead || 0; st._perf = s.performancePlayhead != null ? s.performancePlayhead : (s.playhead || 0);
   if (s.song && (s.song.id !== prevId || s.song.youtubeId !== prevYt)) await loadLyrics(s.song);
   if (!$('room').classList.contains('hidden')) render();
   if (live) live.syncFromState(st);
@@ -425,5 +443,7 @@ window.KaraokeeGuest = {
   lyricTime: guestLyricTime,
   trackTime: guestTrackTime,
   trackPlayhead: guestTrackPlayhead,
+  hostPaPlayhead,
+  hostPerformancePlayhead,
 };
 })();

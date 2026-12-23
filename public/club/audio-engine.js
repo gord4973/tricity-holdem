@@ -50,6 +50,9 @@ class KaraokeEngine {
     this.workletsReady = false;
     this.hostMicOn = false;
     this.hostMicSlider = 0.9;
+    this.singerLeadMs = 0;
+    this.musicDelaySec = 0;
+    this.voiceDelaySec = 0;
   }
   audioState() { return this.ctx ? this.ctx.state : 'closed'; }
   // Must run synchronously inside a click / pointerdown / touchend on iPadOS Safari.
@@ -98,9 +101,11 @@ class KaraokeEngine {
     this.duck = this.ctx.createGain(); this.duck.gain.value = 1;
     this.limiter = this.ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -1.5; this.limiter.knee.value = 0; this.limiter.ratio.value = 20; this.limiter.attack.value = 0.003; this.limiter.release.value = 0.12;
-    this.musicBus.connect(this.duck).connect(this.master).connect(this.limiter).connect(this.ctx.destination);
+    this.musicDelay = this.ctx.createDelay(5);
+    this.musicDelay.delayTime.value = this.musicDelaySec || 0;
+    this.musicBus.connect(this.musicDelay).connect(this.duck).connect(this.master).connect(this.limiter).connect(this.ctx.destination);
     this.musicAnalyser = this.ctx.createAnalyser(); this.musicAnalyser.fftSize = 512;
-    this.musicBus.connect(this.musicAnalyser);
+    this.musicDelay.connect(this.musicAnalyser);
     this.musicProbe = this.ctx.createGain(); this.musicProbe.gain.value = 0;
     this.musicAnalyser.connect(this.musicProbe).connect(this.ctx.destination);
     for (const k of ['instrumental', 'guide', 'backing']) {
@@ -109,6 +114,7 @@ class KaraokeEngine {
     }
     this.guideGate = this.gains.guide; // guide gain node holds fader * latch
     this.buildVocalRack();
+    this.applySyncDelays();
     this.nodesReady = true;
   }
   async ensure() {
@@ -153,7 +159,12 @@ class KaraokeEngine {
     this.voxOut.connect(this.notch).connect(this.master);
     this.analyser = c.createAnalyser(); this.analyser.fftSize = 512; this.voxOut.connect(this.analyser);
     this.singerAnalyser = c.createAnalyser(); this.singerAnalyser.fftSize = 512;
-    this.singerBus = c.createGain(); this.singerBus.connect(this.singerAnalyser); this.singerBus.connect(this.micIn);
+    this.singerDelay = c.createDelay(5);
+    this.singerDelay.delayTime.value = this.voiceDelaySec || 0;
+    this.singerBus = c.createGain();
+    this.singerBus.connect(this.singerDelay);
+    this.singerDelay.connect(this.singerAnalyser);
+    this.singerDelay.connect(this.micIn);
     this.hostMicGain = c.createGain(); this.hostMicGain.gain.value = 0;
     this.hostMicAnalyser = c.createAnalyser(); this.hostMicAnalyser.fftSize = 512;
     this.hostMicGain.connect(this.hostMicAnalyser);
@@ -412,6 +423,33 @@ class KaraokeEngine {
   playhead() {
     if (!this.playing) return this.offset;
     return this.offset + (this.ctx.currentTime - this.startedAt) * this.tempoFactor();
+  }
+  audiblePlayhead() {
+    return Math.max(0, this.playhead() - (this.musicDelaySec || 0) * this.tempoFactor());
+  }
+  setDelayParam(node, seconds) {
+    if (!node || !this.ctx) return;
+    const v = Math.max(0, Math.min(5, +seconds || 0));
+    const now = this.ctx.currentTime;
+    try {
+      node.delayTime.cancelScheduledValues(now);
+      node.delayTime.setTargetAtTime(v, now, 0.012);
+    } catch (e) {
+      node.delayTime.value = v;
+    }
+  }
+  applySyncDelays() {
+    this.setDelayParam(this.musicDelay, this.musicDelaySec);
+    this.setDelayParam(this.singerDelay, this.voiceDelaySec);
+  }
+  setSingerLeadMs(ms) {
+    const n = Math.round(+ms);
+    const lead = Number.isFinite(n) ? Math.max(-5000, Math.min(5000, n)) : 0;
+    this.singerLeadMs = lead;
+    this.musicDelaySec = Math.max(0, lead) / 1000;
+    this.voiceDelaySec = Math.max(0, -lead) / 1000;
+    this.applySyncDelays();
+    return lead;
   }
   stopSources() { for (const s of this.sources) { try { s.stop(); } catch (e) {} } this.sources = []; }
   startSources() {

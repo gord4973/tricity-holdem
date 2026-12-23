@@ -329,7 +329,14 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
   const Sync = require('../club/sync');
   assert.equal(Sync.autoSyncLeadMs(187), 190);
   assert.equal(Sync.autoSyncLeadMs(4), 0);
-  assert.equal(Sync.autoSyncLeadMs(812), 800);
+  assert.equal(Sync.autoSyncLeadMs(812), 810);
+  assert.equal(Sync.autoSyncLeadMs(2600), 2500);
+  assert.equal(Sync.paDelayMs(400), 400);
+  assert.equal(Sync.paDelayMs(-250), 0);
+  assert.equal(Sync.voiceDelayMs(-250), 250);
+  assert.equal(Sync.voiceDelayMs(400), 0);
+  assert.equal(Sync.paPlayheadSec(1, 400, 0), 0.6);
+  assert.equal(Sync.paPlayheadSec(0.2, 400, 0), 0);
   assert.equal(Sync.autoSyncLeadMs(-40), 0);
   assert.equal(Sync.SINGER_LEAD_MIN_MS, -5000);
   assert.equal(Sync.SINGER_LEAD_MAX_MS, 5000);
@@ -358,7 +365,8 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
 
   const karaokeHtml = await (await get('/host/karaoke')).text();
   assert.ok(karaokeHtml.includes('SYNC &amp; LATENCY') && karaokeHtml.includes('id=autoSyncBtn') && karaokeHtml.includes('id=singerLead') && karaokeHtml.includes('id=lyricOff'));
-  assert.ok(karaokeHtml.includes('Increase (+ms) if the singer'));
+  assert.ok(karaokeHtml.includes('Increase (+ms) to delay Host music'));
+  assert.ok(karaokeHtml.includes('even ahead of the beat'));
   assert.ok(karaokeHtml.includes('id=singerLead type=range min=-5000 max=5000 step=1'));
   assert.ok(karaokeHtml.includes('id=lyricOff type=range min=-10000 max=10000 step=1'));
   assert.ok(karaokeHtml.includes('data-lead="-50">-50') && karaokeHtml.includes('data-lead="-10">-10') && karaokeHtml.includes('data-lead="-1">-1 ms'));
@@ -374,9 +382,17 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
   assert.ok(karaokeJs.includes("return sign + Math.abs(ms) + ' ms'"));
   assert.ok(karaokeJs.includes('clampSingerLeadMs(singerLeadMs() + (+b.dataset.lead))'));
   assert.ok(karaokeJs.includes('clampLyricOffsetMs(lyricOffsetMs() + (+b.dataset.lyric))'));
+  assert.ok(karaokeJs.includes('applyHostSingerLead') && karaokeJs.includes('ytPaPlayhead') && karaokeJs.includes('hostPaPlayhead'));
+  assert.ok(karaokeJs.includes('engine.setSingerLeadMs'));
+  const engineJs = await (await get('/club/audio-engine.js')).text();
+  assert.ok(engineJs.includes('createDelay(5)') && engineJs.includes('audiblePlayhead') && engineJs.includes('setSingerLeadMs'));
+  assert.ok(engineJs.includes('this.musicBus.connect(this.musicDelay)') && engineJs.includes('this.singerBus.connect(this.singerDelay)'));
   const playJs = await (await get('/club/play.js')).text();
   assert.ok(playJs.includes('const n = Math.round(+v);'));
   assert.ok(!playJs.includes('/ 10) * 10') && !playJs.includes('/ 25) * 25'));
+  assert.ok(playJs.includes('performancePlayhead') && playJs.includes('hostPerformancePlayhead') && playJs.includes('hostPaPlayhead'));
+  const stageJs = await (await get('/club/stage.js')).text();
+  assert.ok(stageJs.includes('stagePaPlayhead') && stageJs.includes('performancePlayhead'));
   const guestHtml = await (await get('/club/play')).text();
   assert.ok(guestHtml.includes('id=syncBadge') && guestHtml.includes('Earbud / Phone Audio'));
 
@@ -440,7 +456,9 @@ test('singerLeadMs and lyricOffsetMs persist, broadcast, and Auto-Sync clamps', 
     assert.equal(auto.ok, 1, auto.error);
     assert.equal(auto.state.settings.singerLeadMs, 190);
     const autoHi = await new Promise(res => host.emit('host:sync', { autoSync: true, measuredMs: 940 }, res));
-    assert.equal(autoHi.state.settings.singerLeadMs, 800);
+    assert.equal(autoHi.state.settings.singerLeadMs, 940);
+    const autoCap = await new Promise(res => host.emit('host:sync', { autoSync: true, measuredMs: 2800 }, res));
+    assert.equal(autoCap.state.settings.singerLeadMs, 2500);
     const autoLo = await new Promise(res => host.emit('host:sync', { autoSync: true, measuredMs: -12 }, res));
     assert.equal(autoLo.state.settings.singerLeadMs, 0);
 

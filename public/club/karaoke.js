@@ -9,6 +9,8 @@ let st = null, catalog = [], lrc = [], mode = 'easy', wiz = 0, localSongs = [];
 let ytPlayer = null, ytMountedId = '', browser = null, libraryMeta = null, lastYtResults = [];
 let live = null, loadedSongId = '', loadWait = Promise.resolve();
 let measuredLatency = { ms: 0, path: 'idle' };
+let ytClock = { playing: false, startedAt: 0, offset: 0 };
+let ytPaStarted = false;
 const ytPrefetch = new Map();
 const SINGER_LEAD_MIN_MS = -5000, SINGER_LEAD_MAX_MS = 5000;
 const LYRIC_OFFSET_MIN_MS = -10000, LYRIC_OFFSET_MAX_MS = 10000;
@@ -28,6 +30,82 @@ function lyricOffsetMs() {
   return clampLyricOffsetMs(s.lyricsOffset || 0);
 }
 function singerLeadMs() { return clampSingerLeadMs(st && st.settings && st.settings.singerLeadMs); }
+function tempoPct() { return (st && st.mixer && st.mixer.tempo) || engine.tempo || 0; }
+function tempoFactor() { return 1 + Math.max(-25, Math.min(25, Math.round(+tempoPct() || 0))) / 100; }
+function paDelaySongSec() { return Math.max(0, singerLeadMs()) / 1000 * tempoFactor(); }
+function ytPerfPlayhead() {
+  if (!ytClock.playing) return ytClock.offset;
+  return ytClock.offset + (performance.now() - ytClock.startedAt) / 1000 * tempoFactor();
+}
+function ytPaPlayhead() { return Math.max(0, ytPerfPlayhead() - paDelaySongSec()); }
+function hostPerformancePlayhead() {
+  if (ytMountedId) return ytPerfPlayhead();
+  return engine.playhead();
+}
+function hostPaPlayhead() {
+  if (ytMountedId) return ytPaPlayhead();
+  return engine.audiblePlayhead ? engine.audiblePlayhead() : engine.playhead();
+}
+function applyHostSingerLead() {
+  const lead = singerLeadMs();
+  if (engine.setSingerLeadMs) engine.setSingerLeadMs(lead);
+  applyYtPaClock();
+}
+function startYtClock(at) {
+  ytClock.offset = Math.max(0, +at || 0);
+  ytClock.startedAt = performance.now();
+  ytClock.playing = true;
+  ytPaStarted = false;
+  applyYtPaClock();
+}
+function pauseYtClock() {
+  if (ytClock.playing) ytClock.offset = ytPerfPlayhead();
+  ytClock.playing = false;
+  ytPaStarted = false;
+  try { if (ytPlayer && ytPlayer.pauseVideo) ytPlayer.pauseVideo(); } catch (e) {}
+}
+function seekYtClock(at) {
+  const was = ytClock.playing;
+  ytClock.offset = Math.max(0, +at || 0);
+  ytClock.startedAt = performance.now();
+  ytClock.playing = was;
+  ytPaStarted = false;
+  applyYtPaClock();
+}
+function applyYtPaClock() {
+  if (!ytMountedId || !ytPlayer) return;
+  const pa = ytPaPlayhead();
+  const perf = ytPerfPlayhead();
+  const delay = paDelaySongSec();
+  try {
+    if (!ytClock.playing) {
+      if (ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+      const pausedAt = ytPlayer.getCurrentTime && ytPlayer.getCurrentTime();
+      if (ytPlayer.seekTo && (pausedAt == null || Math.abs(pausedAt - pa) > 0.2)) ytPlayer.seekTo(pa, true);
+      return;
+    }
+    if (perf + 0.001 < delay) {
+      ytPaStarted = false;
+      // Keep the player primed from the Play gesture, but silent until Host PA should start.
+      try { if (ytPlayer.mute) ytPlayer.mute(); } catch (e) {}
+      if (ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+      if (ytPlayer.seekTo) ytPlayer.seekTo(0, true);
+      return;
+    }
+    if (ytPlayer.startSound) ytPlayer.startSound();
+    else {
+      if (ytPlayer.unMute) ytPlayer.unMute();
+      if (ytPlayer.setVolume) ytPlayer.setVolume(100);
+      if (ytPlayer.playVideo) ytPlayer.playVideo();
+    }
+    try { if (ytPlayer.unMute) ytPlayer.unMute(); if (ytPlayer.setVolume) ytPlayer.setVolume(100); } catch (e) {}
+    const cur = ytPlayer.getCurrentTime && ytPlayer.getCurrentTime();
+    if (!ytPaStarted || (cur != null && Math.abs(cur - pa) > 0.28)) {
+      if (ytPlayer.seekTo) ytPlayer.seekTo(pa, true);
+    }
+    ytPaStarted = true;
+  } catch (e) {}
+}
 function formatSyncMs(ms) {
   ms = Math.round(+ms || 0);
   if (!ms) return '0 ms';
@@ -187,6 +265,7 @@ function render() {
   if (st.song) $('nowTitle').textContent = (st.now ? st.now.name + ' · ' : '') + st.song.title;
   if (live) live.syncFromState(st);
   paintSyncPanel();
+  applyHostSingerLead();
   prefetchQueueYouTube();
   maybeMountQueuedYouTube();
   renderScore();
@@ -216,10 +295,10 @@ function renderScore() {
   } else $('finalStand').classList.add('hidden');
 }
 function paintLyrics() {
-  const t = engine.playhead() + lyricOffsetMs() / 1000;
+  const t = hostPaPlayhead() + lyricOffsetMs() / 1000;
   const L = lineAt(lrc, t);
   $('lyrics').innerHTML = '<div class=cur>' + esc(L.cur ? L.cur.text : (st && st.song ? st.song.title : 'Lyrics appear here')) + '</div><div class=next>' + esc(L.next ? L.next.text : '') + '</div>';
-  if (window.cdgPlayer) window.cdgPlayer.sync(engine.playhead() + lyricOffsetMs() / 1000);
+  if (window.cdgPlayer) window.cdgPlayer.sync(hostPaPlayhead() + lyricOffsetMs() / 1000);
 }
 function paintSyncPanel() {
   if (!$('syncPanel') || !st) return;
@@ -236,7 +315,7 @@ function paintSyncPanel() {
   }
 }
 function sendSync(patch) {
-  emit('host:sync', patch).then(r => { if (r && r.state) { st = r.state; paintSyncPanel(); paintLyrics(); } });
+  emit('host:sync', patch).then(r => { if (r && r.state) { st = r.state; paintSyncPanel(); applyHostSingerLead(); paintLyrics(); } });
 }
 async function refreshLatency() {
   if (!live || !st) return;
@@ -310,6 +389,8 @@ async function loadSongNow(song) {
   if ($('ytTapHint')) $('ytTapHint').classList.add('hidden');
   if (song.source === 'drive-catalog' || song.source === 'billboard' || (!song.instrumental && song.youtubeQuery) || song.youtubeId) song = await resolveCatalogYouTube(song);
   if (song.youtubeId) {
+    pauseYtClock();
+    ytClock.offset = 0;
     await loadYouTube(song.youtubeId);
     paintYtPicker(song);
     try {
@@ -317,6 +398,8 @@ async function loadSongNow(song) {
       if (ly.synced) { lrc = parseLrc(ly.synced); $('lyrics').classList.remove('hidden'); }
     } catch (e) {}
   } else {
+    pauseYtClock();
+    ytClock.offset = 0;
     ytPlayer = null; ytMountedId = '';
     $('yt').classList.add('hidden');
     if (song.instrumental) {
@@ -346,18 +429,21 @@ async function loadYouTube(id) {
 
 function play() {
   unlockHostAudio();
+  applyHostSingerLead();
   const startYt = () => {
     if (!ytPlayer) return false;
-    if (ytPlayer.startSound) ytPlayer.startSound();
-    else {
-      try { if (ytPlayer.unMute) ytPlayer.unMute(); } catch (e) {}
-      try { if (ytPlayer.setVolume) ytPlayer.setVolume(100); } catch (e) {}
-      try { if (ytPlayer.playVideo) ytPlayer.playVideo(); } catch (e) {}
-    }
+    try {
+      if (ytPlayer.startSound) ytPlayer.startSound();
+      else {
+        if (ytPlayer.unMute) ytPlayer.unMute();
+        if (ytPlayer.playVideo) ytPlayer.playVideo();
+      }
+    } catch (e) {}
+    startYtClock(ytClock.offset || 0);
     setTimeout(() => {
       try {
         const state = ytPlayer.getPlayerState && ytPlayer.getPlayerState();
-        if (state !== 1 && $('ytTapHint')) $('ytTapHint').classList.remove('hidden');
+        if (ytPaPlayhead() > 0.05 && state !== 1 && $('ytTapHint')) $('ytTapHint').classList.remove('hidden');
       } catch (e) { if ($('ytTapHint')) $('ytTapHint').classList.remove('hidden'); }
     }, 700);
     return true;
@@ -369,15 +455,15 @@ function play() {
     if (!(engine.buffers && (engine.buffers.instrumental || engine.buffers.guide))) {
       Promise.resolve(loadWait).then(() => {
         if (!(engine.buffers && (engine.buffers.instrumental || engine.buffers.guide)) && st && st.song) return loadSong({ ...st.song });
-      }).then(() => { unlockHostAudio(); engine.play(); });
+      }).then(() => { unlockHostAudio(); applyHostSingerLead(); engine.play(); });
     } else engine.play();
   }
-  emit('host:play', { on: true, playhead: engine.playhead() });
+  emit('host:play', { on: true, playhead: hostPerformancePlayhead() });
 }
 function pause() {
-  if (ytPlayer && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+  pauseYtClock();
   engine.pause();
-  emit('host:play', { on: false, playhead: engine.playhead() });
+  emit('host:play', { on: false, playhead: hostPerformancePlayhead() });
 }
 
 async function cueSong(id, autoplay) {
@@ -400,6 +486,7 @@ async function nextSinger() {
 }
 function restartSong() {
   unlockHostAudio();
+  seekYtClock(0);
   if (ytPlayer && ytPlayer.seekTo) { try { ytPlayer.seekTo(0, true); } catch (e) {} }
   engine.seek(0);
   play();
@@ -537,7 +624,7 @@ document.querySelectorAll('[data-fader]').forEach(inp => inp.addEventListener('i
   const patch = {}; patch[name] = v; emit('host:mixer', patch);
 }));
 $('key').oninput = () => { $('keyV').textContent = $('key').value; engine.setKey(+$('key').value); emit('host:mixer', { key: +$('key').value }); if (st && st.now && st.now.guestId) emit('host:guest:key', { id: st.now.guestId, key: +$('key').value, guideLevel: engine.guideState().guide }); };
-$('tempo').oninput = () => { $('tempoV').textContent = $('tempo').value + '%'; engine.setTempo(+$('tempo').value); emit('host:mixer', { tempo: +$('tempo').value }); };
+$('tempo').oninput = () => { $('tempoV').textContent = $('tempo').value + '%'; engine.setTempo(+$('tempo').value); emit('host:mixer', { tempo: +$('tempo').value }); applyHostSingerLead(); };
 $('loud').oninput = () => { $('loudV').textContent = $('loud').value; if (engine.musicBus) engine.musicBus.gain.value = $('loud').value / 100; };
 $('songLimit').onchange = () => emit('host:settings', { songLimit: +$('songLimit').value });
 $('singerLead').oninput = () => { const v = clampSingerLeadMs(+$('singerLead').value); $('singerLead').value = String(v); $('singerLeadV').textContent = formatLead(v); sendSync({ singerLeadMs: v }); };
@@ -643,11 +730,13 @@ sock.on('karaoke:sync', m => {
   if (!st) st = { settings: {} };
   st.settings = { ...(st.settings || {}), ...(m || {}) };
   paintSyncPanel();
+  applyHostSingerLead();
   paintLyrics();
 });
 sock.on('connect', () => { if (pw && sessionStorage.getItem('clubPw') && $('app').classList.contains('hidden') === false) emit('host:resume', { pw }); });
 
 setInterval(() => {
+  applyYtPaClock();
   paintLyrics();
   paintAudioBanner();
   const singer = engine.singerLevel();
@@ -656,7 +745,13 @@ setInterval(() => {
   if ($('micMeter')) $('micMeter').style.width = Math.round(singer * 100) + '%';
   if (st && st.now && st.now.guestId && singer > 0 && Date.now() - (paintLyrics.levelAt || 0) > 400) { paintLyrics.levelAt = Date.now(); emit('host:level', { id: st.now.guestId, level: singer }); }
   if (st && st.scoring && st.playing && Math.max(singer, hostMic) > 0.02 && Date.now() - (renderScore.liveAt || 0) > 800) { renderScore.liveAt = Date.now(); emit('host:live', { score: Math.round(Math.min(100, Math.max(singer, hostMic) * 140)) }); }
-  if (engine.playing && engine.duration && engine.playhead() >= engine.duration - 0.05) { pause(); if (mode === 'easy') nextSinger(); }
+  if (engine.playing && engine.duration && hostPaPlayhead() >= engine.duration - 0.05) { pause(); if (mode === 'easy') nextSinger(); }
+  if (ytMountedId && ytClock.playing && ytPlayer && ytPlayer.getDuration) {
+    try {
+      const dur = ytPlayer.getDuration();
+      if (dur && hostPaPlayhead() >= dur - 0.12) { pause(); if (mode === 'easy') nextSinger(); }
+    } catch (e) {}
+  }
 }, 120);
 setInterval(() => { if (!$('app').classList.contains('hidden')) refreshLatency(); }, 1500);
 
@@ -686,6 +781,9 @@ window.KaraokeeHost = {
   clampLyricOffsetMs,
   formatLead,
   formatLyric,
+  hostPerformancePlayhead,
+  hostPaPlayhead,
+  applyHostSingerLead,
   measuredLatency: () => measuredLatency,
   refreshLatency,
 };
