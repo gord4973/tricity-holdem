@@ -158,14 +158,14 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'Starting the incoming song in the middle of a bar makes the kicks flam even when both BPMs match. Pause, cue, and start again on 1.',
   },
   sync: {
-    whatItDoes: 'The Sync button beside Tap matches this deck’s tempo to the master deck so both songs play at the same BPM. It can also slide the playhead so the beats land closer. The Sync button beside the red Beat Light is different: that one only nudges timing and leaves the tempo alone.',
+    whatItDoes: 'The Sync button beside Tap matches this deck’s tempo to the master deck so both songs play at the same BPM. It can also slide the playhead so the beats land closer. The Phase button beside the red Beat Light is different: that one only nudges timing and leaves the tempo alone.',
     howToUse: [
       'Play the deck the room should follow. That deck is the master unless you tap Make Master on the other deck.',
       'Tap Sync beside Tap on the other deck. Its BPM moves to match, and the Sync pill lights.',
-      'Watch the phase meter and the Beat Lights. If the kicks are still offset and the BPMs already match, tap Sync beside the Beat Light.',
+      'Watch the phase meter and the Beat Lights. If the kicks are still offset and the BPMs already match, tap Phase beside the Beat Light.',
     ],
-    proTips: 'Use Tempo Sync to get close, then finish with Phase Sync, the platter rim, and your ears. After the blend, you can turn Sync off and ride the pitch yourself.',
-    rookieMistake: 'The Sync beside Tap changes speed. The Sync beside the Beat Light does not. If the BPMs already match, use the Beat Light Sync so you do not jump the tempo.',
+    proTips: 'Use Tempo Sync to get close, then finish with Phase, the platter rim, and your ears. After the blend, you can turn Sync off and ride the pitch yourself.',
+    rookieMistake: 'The Sync beside Tap changes speed. Phase beside the Beat Light does not. If the BPMs already match, use Phase so you do not jump the tempo.',
   },
   tap: {
     whatItDoes: 'Tap sets the deck BPM by tapping along with the beat when the analyzed tempo looks wrong. BPM is beats per minute.',
@@ -905,15 +905,15 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'A dark Beat Light does not mean the song failed to load. The light flashes only while that deck is playing.',
   },
   'phase-sync': {
-    whatItDoes: 'Phase Sync is the compact Sync button beside the red Beat Light, above Cue and Play. It compares this deck’s beat position with the other deck and nudges this deck forward or back by at most half a beat. Pitch, the tempo slider, and playback speed stay where they are. The Sync button beside Tap is the tempo Sync. That one can change BPM.',
+    whatItDoes: 'Phase, also called Phase Sync, is the compact Phase button beside the red Beat Light, above Cue and Play. It compares this deck’s beat position with the other deck and nudges this deck forward or back by at most half a beat. Pitch, the tempo slider, and playback speed stay where they are. The Sync button beside Tap is the tempo Sync. That one can change BPM.',
     howToUse: [
       'Load a song with BPM on Deck A and on Deck B.',
       'Play one or both decks, or leave them paused on the beat you want.',
-      'Tap Sync beside the Beat Light on the deck you want to move.',
+      'Tap Phase beside the Beat Light on the deck you want to move.',
       'That deck’s playhead jumps slightly so its Beat Light flashes with the other deck.',
-      'If the other deck has no song or no BPM, Phase Sync leaves the playhead where it is and shows a short note.',
+      'If the other deck has no song or no BPM, Phase leaves the playhead where it is and shows a short note.',
     ],
-    proTips: 'Match tempos first with the pitch fader or the Sync beside Tap. Then tap Phase Sync so the Beat Lights lock without another speed change.',
-    rookieMistake: 'Phase Sync will not fix two songs that are playing at different BPMs. The lights will drift apart again until the tempos match.',
+    proTips: 'Match tempos first with the pitch fader or the Sync beside Tap. Then tap Phase so the Beat Lights lock without another speed change.',
+    rookieMistake: 'Phase will not fix two songs that are playing at different BPMs. The lights will drift apart again until the tempos match.',
   },
 }

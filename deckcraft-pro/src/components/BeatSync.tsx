@@ -3,8 +3,8 @@ import type { DeckId } from '../audio/types'
 import { engine } from '../studio'
 
 function beatGlow(phase: number) {
-  if (phase <= 0.03) return 1
-  const t = (phase - 0.03) / 0.14
+  if (phase <= 0.07) return 1
+  const t = (phase - 0.07) / 0.11
   if (t >= 1) return 0
   const remain = 1 - t
   return remain * remain
@@ -57,7 +57,7 @@ export function BeatSync({ id }: { id: DeckId }) {
     const ok = engine.syncPhase(id)
     if (!ok) {
       setHit(false)
-      pulse(`Load a song with BPM on both decks, then tap phase Sync.`)
+      pulse('Load a song with BPM on both decks, then tap Phase.')
       return
     }
     setHit(true)
@@ -80,11 +80,11 @@ export function BeatSync({ id }: { id: DeckId }) {
         className={hit ? 'phase-sync is-hit' : 'phase-sync'}
         data-testid={`phase-sync-${id.toLowerCase()}`}
         data-help={`phase-sync-${id.toLowerCase()}`}
-        title={hint || `Phase Sync — line Deck ${id} up with Deck ${other} without changing tempo`}
-        aria-label={`Phase Sync Deck ${id}`}
+        title={hint || `Phase (Phase Sync) — line Deck ${id} up with Deck ${other} without changing tempo`}
+        aria-label={`Phase (Phase Sync) Deck ${id}`}
         onClick={onSync}
       >
-        Sync
+        Phase
       </button>
     </div>
   )
