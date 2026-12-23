@@ -1,0 +1,231 @@
+// Startup health, catalog cache, stream errors, YouTube seek policy, Drive retry/fallback.
+const test = require('node:test');
+const assert = require('node:assert');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const { PassThrough, Writable } = require('node:stream');
+const { EventEmitter } = require('node:events');
+const { pipeNodeStream } = require('../jukebox/pipe');
+const YtSync = require('../public/club/yt-sync');
+const Drive = require('../jukebox/drive');
+const { Library } = require('../jukebox/library');
+
+test('YouTube seek policy ignores tiny drift and rate-limits corrections', () => {
+  assert.equal(YtSync.shouldSeekYouTube({ playing: true, currentTime: 10.02, targetTime: 10.0, lastSeekAt: 0, now: 5000 }), false);
+  assert.equal(YtSync.shouldSeekYouTube({ playing: true, currentTime: 10.0, targetTime: 12.0, lastSeekAt: 0, now: 5000 }), true);
+  assert.equal(YtSync.shouldSeekYouTube({ playing: true, currentTime: 10.0, targetTime: 12.0, lastSeekAt: 4500, now: 5000 }), false);
+  assert.equal(YtSync.shouldSeekYouTube({ playing: true, force: true, currentTime: 10.0, targetTime: 10.0, lastSeekAt: 4900, now: 5000 }), true);
+  assert.equal(YtSync.shouldSeekYouTube({ playing: false, currentTime: 1, targetTime: 9 }), false);
+  const karaokeJs = fs.readFileSync(path.join(__dirname, '../public/club/karaoke.js'), 'utf8');
+  const playJs = fs.readFileSync(path.join(__dirname, '../public/club/play.js'), 'utf8');
+  assert.ok(karaokeJs.includes('KaraokeeYtSync') && karaokeJs.includes('shouldSeekYouTube'));
+  assert.ok(!karaokeJs.includes('Math.abs(cur - pa) > 0.06'));
+  assert.ok(playJs.includes('KaraokeeYtSync') && playJs.includes('shouldSeekYouTube'));
+  assert.ok(!playJs.includes('Math.abs(cur - target) > 0.05'));
+  assert.ok(karaokeJs.includes('host:resume') && karaokeJs.includes('rehydrateHostAfterResume') && karaokeJs.includes('karaokeeHostSong'));
+});
+
+test('pipeNodeStream destroys upstream on stream errors without throwing', async () => {
+  const upstream = new PassThrough();
+  const req = new EventEmitter();
+  const res = new Writable({ write(chunk, enc, cb) { cb(); } });
+  res.headersSent = false;
+  res.statusCode = 200;
+  res.status = code => { res.statusCode = code; return res; };
+  res.json = body => { res.body = body; res.headersSent = true; };
+
+  pipeNodeStream(req, res, upstream);
+  upstream.write(Buffer.from('abc'));
+  upstream.emit('error', Object.assign(new Error('terminated'), { code: 'ERR_HTTP2_STREAM_ERROR' }));
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(upstream.destroyed, true);
+  assert.equal(res.statusCode, 502);
+});
+
+test('Drive Internal Error retries then falls back to the public listing', async () => {
+  const prevFetch = global.fetch;
+  const prevKey = process.env.GOOGLE_DRIVE_API_KEY;
+  process.env.GOOGLE_DRIVE_API_KEY = 'test-key';
+  let apiCalls = 0;
+  global.fetch = async url => {
+    const u = String(url);
+    if (u.includes('googleapis.com/drive/v3/files')) {
+      apiCalls += 1;
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: { message: 'Internal Error' } }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      url: u,
+      text: async () => '<a href="/file/d/abcdefghijk123/view">Track One.mp3</a>',
+    };
+  };
+  try {
+    const listed = await Drive.listChildren('folder123456');
+    assert.ok(apiCalls >= 4, 'transient Drive API errors should be retried');
+    assert.equal(listed.via, 'public');
+    assert.equal(listed.files.length, 1);
+    assert.equal(listed.files[0].name, 'Track One.mp3');
+  } finally {
+    global.fetch = prevFetch;
+    if (prevKey == null) delete process.env.GOOGLE_DRIVE_API_KEY;
+    else process.env.GOOGLE_DRIVE_API_KEY = prevKey;
+  }
+});
+
+test('failed Drive scan keeps the last good library in memory and on disk', async () => {
+  const libPath = path.join('/tmp', 'jukebox-lib-retain-' + process.pid + '.json');
+  try { fs.unlinkSync(libPath); } catch (e) {}
+  const good = {
+    ok: 1,
+    albums: [{ id: 'alb-keep', title: 'Keep', artist: 'Keep', tracks: ['trk-keep'], trackCount: 1, cover: '' }],
+    tracks: [{ id: 'trk-keep', title: 'Keep Song', artist: 'Keep', album: 'Keep', albumId: 'alb-keep', cover: '', url: '/x' }],
+    note: 'good',
+    files: 1,
+  };
+  const lib = new Library({
+    driveConfigured: true,
+    libraryPath: libPath,
+    indexLibrary: async () => good,
+  });
+  const first = await lib.scan();
+  assert.equal(first.tracks, 1);
+  assert.equal(lib.tracks[0].id, 'trk-keep');
+  lib.indexLibrary = async () => ({ ok: 0, error: 'Internal Error', albums: [], tracks: [], note: 'Google Drive scan failed.' });
+  const failed = await lib.scan();
+  assert.equal(failed.tracks, 1);
+  assert.equal(lib.tracks[0].id, 'trk-keep');
+  const restored = new Library({ driveConfigured: true, libraryPath: libPath, indexLibrary: async () => ({ ok: 0, tracks: [], albums: [] }) });
+  assert.equal(restored.tracks.length, 1);
+  assert.equal(restored.tracks[0].id, 'trk-keep');
+  try { fs.unlinkSync(libPath); } catch (e) {}
+});
+
+test('healthz responds while the karaoke catalog is still loading', async () => {
+  const PORT = 5100 + Math.floor(Math.random() * 80);
+  const PIN = String(crypto.randomInt(100000, 999999));
+  const STATE = path.join('/tmp', 'club-health-' + PORT + '-' + process.pid + '.json');
+  const LIBRARY = path.join('/tmp', 'jukebox-health-' + PORT + '-' + process.pid + '.json');
+  try { fs.unlinkSync(STATE); } catch (e) {}
+  const srv = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      HOST_PIN: PIN,
+      APP_MODE: 'club',
+      CLUB_STATE_PATH: STATE,
+      JUKEBOX_LIBRARY_PATH: LIBRARY,
+      JUKEBOX_STATE_PATH: path.join('/tmp', 'jukebox-health-state-' + PORT + '.json'),
+      CLUB_CATALOG_DELAY_MS: '1800',
+      JUKEBOX_REFRESH_MS: '3600000',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const B = 'http://127.0.0.1:' + PORT;
+  try {
+    const t0 = Date.now();
+    let health = null;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const r = await fetch(B + '/healthz');
+        if (r.ok) { health = await r.json(); break; }
+      } catch (e) {}
+      await new Promise(r => setTimeout(r, 50));
+    }
+    const healthMs = Date.now() - t0;
+    assert.ok(health && health.ok === 1, 'healthz should answer during catalog boot');
+    assert.ok(healthMs < 1500, 'healthz should not wait for the delayed catalog, took ' + healthMs + 'ms');
+    const hz2 = Date.now();
+    const again = await fetch(B + '/healthz');
+    assert.equal(again.ok, true);
+    assert.ok(Date.now() - hz2 < 500, 'healthz should stay fast while catalog loads');
+    let songs = 0;
+    for (let i = 0; i < 80; i++) {
+      try {
+        const cat = await (await fetch(B + '/api/club/catalog')).json();
+        songs = (cat.songs || []).length;
+        if (songs >= 5537) break;
+      } catch (e) {}
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.ok(songs >= 5537, 'catalog should become available after async boot');
+    const src = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+    assert.ok(src.includes('[event-loop-stall]') && src.includes('lagMs='));
+    assert.ok(src.includes("srv.listen(PORT, '0.0.0.0'"));
+    const club = fs.readFileSync(path.join(__dirname, '../club/server.js'), 'utf8');
+    assert.ok(club.includes('zlib.gzip(') && !club.includes('gzipSync'));
+    const juke = fs.readFileSync(path.join(__dirname, '../jukebox/server.js'), 'utf8');
+    assert.ok(juke.includes('pipeNodeStream'));
+  } finally {
+    await stopServer(srv);
+  }
+});
+
+function stopServer(child) {
+  return new Promise(resolve => {
+    if (!child || child.exitCode != null) return resolve();
+    child.once('exit', resolve);
+    try { child.kill(); } catch (e) { resolve(); }
+    setTimeout(resolve, 1500);
+  });
+}
+
+test('host resume restores persisted song state after a process restart', async () => {
+  const PORT = 5200 + Math.floor(Math.random() * 70);
+  const PIN = String(crypto.randomInt(100000, 999999));
+  const STATE = path.join('/tmp', 'club-resume-' + PORT + '-' + process.pid + '.json');
+  const LIBRARY = path.join('/tmp', 'jukebox-resume-' + PORT + '-' + process.pid + '.json');
+  try { fs.unlinkSync(STATE); } catch (e) {}
+  const env = {
+    ...process.env,
+    PORT: String(PORT),
+    HOST_PIN: PIN,
+    APP_MODE: 'club',
+    CLUB_STATE_PATH: STATE,
+    JUKEBOX_LIBRARY_PATH: LIBRARY,
+    JUKEBOX_STATE_PATH: path.join('/tmp', 'jukebox-resume-state-' + PORT + '.json'),
+    JUKEBOX_REFRESH_MS: '3600000',
+  };
+  const start = () => spawn(process.execPath, [path.join(__dirname, '../server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const waitCatalog = async () => {
+    const B = 'http://127.0.0.1:' + PORT;
+    for (let i = 0; i < 80; i++) {
+      try {
+        const cat = await (await fetch(B + '/api/club/catalog')).json();
+        if (cat.songs && cat.songs.length >= 5537) return B;
+      } catch (e) {}
+      await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error('catalog did not boot');
+  };
+  let srv = start();
+  try {
+    const B = await waitCatalog();
+    const { io } = require('socket.io-client');
+    const host = io(B + '/club', { transports: ['websocket'], forceNew: true });
+    const auth = await new Promise(res => host.emit('host:auth', { pw: PIN }, res));
+    assert.equal(auth.ok, 1, auth.error);
+    const loaded = await new Promise(res => host.emit('host:load', { song: { id: 'south-of-the-water', title: 'South of the Water', artist: 'Actions', source: 'studio', stems: true } }, res));
+    assert.equal(loaded.ok, 1, loaded.error);
+    assert.equal(loaded.state.song.title, 'South of the Water');
+    host.close();
+    await new Promise(r => setTimeout(r, 400));
+    await stopServer(srv);
+    srv = start();
+    const B2 = await waitCatalog();
+    const host2 = io(B2 + '/club', { transports: ['websocket'], forceNew: true });
+    const resumed = await new Promise(res => host2.emit('host:resume', { pw: PIN }, res));
+    assert.equal(resumed.ok, 1, resumed.error);
+    assert.equal(resumed.pin, auth.pin);
+    assert.equal(resumed.state.song && resumed.state.song.title, 'South of the Water');
+    host2.close();
+  } finally {
+    await stopServer(srv);
+  }
+});

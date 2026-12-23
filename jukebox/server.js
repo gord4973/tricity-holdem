@@ -5,6 +5,7 @@ const { Readable } = require('stream');
 const Demo = require('./demo');
 const Drive = require('./drive');
 const { Library } = require('./library');
+const { pipeNodeStream } = require('./pipe');
 
 const STATE_PATH = process.env.JUKEBOX_STATE_PATH || path.join(__dirname, '..', 'data', 'jukebox-state.json');
 const REFRESH_MS = Math.max(60000, Number(process.env.JUKEBOX_REFRESH_MS) || 10 * 60 * 1000);
@@ -12,7 +13,8 @@ const AUTO_SCAN_COOLDOWN_MS = Math.max(0, Number(process.env.JUKEBOX_SCAN_COOLDO
 
 module.exports = function attach({ app, io, pwOk }) {
   const nsp = io.of('/jukebox');
-  const lib = new Library();
+  const LIBRARY_PATH = process.env.JUKEBOX_LIBRARY_PATH || path.join(__dirname, '..', 'data', 'jukebox-library.json');
+  const lib = new Library({ deferInit: true, libraryPath: LIBRARY_PATH });
   const tok = () => crypto.randomBytes(12).toString('hex');
   let saveTimer = null;
   const state = {
@@ -293,21 +295,22 @@ module.exports = function attach({ app, io, pwOk }) {
       }
       if (!upstream.body) return res.end();
       const nodeStream = Readable.fromWeb(upstream.body);
-      req.on('close', () => { try { nodeStream.destroy(); } catch (e) {} });
-      nodeStream.pipe(res);
+      pipeNodeStream(req, res, nodeStream);
     } catch (e) {
-      res.status(502).json({ ok: 0, error: e.message });
+      if (!res.headersSent) res.status(502).json({ ok: 0, error: e.message });
     }
   }
 
-  app.get('/api/jukebox/status', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ ok: 1, ...lib.status(), state: snapshot() }); });
-  app.get('/api/jukebox/library', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ ok: 1, ...lib.catalog() }); });
-  app.get('/api/jukebox/search', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ ok: 1, q: q.query.q || '', hits: lib.search(q.query.q, q.query.limit) }); });
-  app.get('/api/jukebox/browse', (q, r) => {
+  app.get('/api/jukebox/status', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, ...lib.status(), state: snapshot() }); });
+  app.get('/api/jukebox/library', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, ...lib.catalog() }); });
+  app.get('/api/jukebox/search', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, q: q.query.q || '', hits: lib.search(q.query.q, q.query.limit) }); });
+  app.get('/api/jukebox/browse', async (q, r) => {
+    await ready;
     r.set('Cache-Control', 'no-store');
     r.json({ ok: 1, items: lib.browse(q.query || {}) });
   });
-  app.get('/api/jukebox/album/:id', (q, r) => {
+  app.get('/api/jukebox/album/:id', async (q, r) => {
+    await ready;
     const album = lib.album(q.params.id);
     if (!album) return r.status(404).json({ ok: 0, error: 'Album not found' });
     r.json({ ok: 1, album });
@@ -377,13 +380,25 @@ module.exports = function attach({ app, io, pwOk }) {
     r.json({ ok: 1, state: snapshot() });
   });
 
-  const ready = (async () => {
-    Demo.ensureDemo();
-    lib.rebuild();
-    requestScan({ force: true, reason: 'boot' });
-    setInterval(() => { requestScan({ force: true, reason: 'interval' }); }, REFRESH_MS).unref();
-    console.log('jukebox library', lib.status().mode, lib.tracks.length, 'tracks');
-  })().catch(e => console.error('jukebox boot failed', e));
+  let readyResolve;
+  const ready = new Promise(resolve => { readyResolve = resolve; });
+  async function boot() {
+    if (boot.started) return ready;
+    boot.started = true;
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+      lib.init();
+      requestScan({ force: true, reason: 'boot' });
+      setInterval(() => { requestScan({ force: true, reason: 'interval' }); }, REFRESH_MS).unref();
+      console.log('jukebox library', lib.status().mode, lib.tracks.length, 'tracks');
+    } catch (e) {
+      console.error('jukebox boot failed', e);
+    }
+    readyResolve();
+    return ready;
+  }
+  boot.started = false;
 
   nsp.on('connection', s => {
     s.emit('state', snapshot());
@@ -474,6 +489,7 @@ module.exports = function attach({ app, io, pwOk }) {
 
   return {
     ready,
+    boot,
     health: () => ({ mode: lib.mode, tracks: lib.tracks.length, queue: state.queue.length, playing: state.playing, partyMode: state.partyMode, scanning: lib.scanning, scanCount: lib.scanCount }),
     library: lib,
   };

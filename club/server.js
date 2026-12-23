@@ -35,14 +35,41 @@ module.exports = function attach({ app, io, pwOk }) {
     final: null,
   };
 
-  const ready = (async () => {
-    libraryMeta = Catalog.loadDriveLibrary();
-    catalog = [...Catalog.studioSongs(), ...libraryMeta.songs, ...Demo.ensureDemo()];
-    store = await openStore();
-    const saved = await store.load();
-    if (saved && saved.pin) restore(saved);
-    console.log('club store', store.kind, 'catalog songs', catalog.length);
-  })().catch(e => console.error('club boot failed', e));
+  let readySettled = false;
+  let readyResolve, readyReject;
+  const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  function gzipAsync(buf) {
+    return new Promise((resolve, reject) => zlib.gzip(buf, { level: 6 }, (err, out) => err ? reject(err) : resolve(out)));
+  }
+  async function warmCatalogWire() {
+    const payload = catalogPayload({});
+    const json = JSON.stringify(payload);
+    await new Promise(resolve => setImmediate(resolve));
+    const gzip = await gzipAsync(Buffer.from(json));
+    const etag = '"' + crypto.createHash('sha1').update(catalogVersion()).digest('hex') + '"';
+    catalogWire = { key: catalogVersion() + '|full', json, gzip, etag };
+  }
+  async function boot() {
+    if (boot.started) return ready;
+    boot.started = true;
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      libraryMeta = await Catalog.loadDriveLibraryAsync();
+      catalog = [...Catalog.studioSongs(), ...libraryMeta.songs, ...Demo.ensureDemo()];
+      store = await openStore();
+      const saved = await store.load();
+      if (saved && saved.pin) restore(saved);
+      await warmCatalogWire();
+      console.log('club store', store.kind, 'catalog songs', catalog.length);
+      readySettled = true;
+      readyResolve();
+    } catch (e) {
+      console.error('club boot failed', e);
+      readyReject(e);
+    }
+    return ready;
+  }
+  boot.started = false;
 
   function snapshot() {
     const guests = {};
@@ -527,7 +554,9 @@ module.exports = function attach({ app, io, pwOk }) {
     };
   }
   function rebuildCatalog() {
-    catalog = [...Catalog.studioSongs(), ...driveSongs, ...libraryMeta.songs, ...Demo.ensureDemo()];
+    catalog = [...Catalog.studioSongs(), ...driveSongs, ...(libraryMeta && libraryMeta.songs || []), ...Demo.ensureDemo()];
+    catalogWire = { key: '', json: '', gzip: null, etag: '' };
+    warmCatalogWire().catch(e => console.error('club catalog cache', e && e.message || e));
   }
   function findSong(id) {
     return catalog.find(c => c.id === id) || driveSongs.find(c => c.id === id) || null;
@@ -566,14 +595,15 @@ module.exports = function attach({ app, io, pwOk }) {
       library: libraryMeta ? { driveFolderId: Drive.folderId(), driveFolderUrl: libraryMeta.driveFolderUrl, sheetUrl: libraryMeta.sheetUrl, sheetId: libraryMeta.sheetId, count: libraryMeta.count } : null,
     };
   }
-  function sendCatalog(req, res, payload, cacheable) {
+  async function sendCatalog(req, res, payload, cacheable) {
     const key = catalogVersion() + (cacheable ? '|full' : '|' + JSON.stringify(req.query || {}));
     let json, gzip, etag;
     if (cacheable && catalogWire.key === key && catalogWire.gzip) {
       json = catalogWire.json; gzip = catalogWire.gzip; etag = catalogWire.etag;
     } else {
       json = JSON.stringify(payload);
-      gzip = zlib.gzipSync(Buffer.from(json), { level: 6 });
+      await new Promise(resolve => setImmediate(resolve));
+      gzip = await gzipAsync(Buffer.from(json));
       etag = '"' + crypto.createHash('sha1').update(cacheable ? catalogVersion() : json).digest('hex') + '"';
       if (cacheable) catalogWire = { key, json, gzip, etag };
     }
@@ -595,7 +625,7 @@ module.exports = function attach({ app, io, pwOk }) {
     await ready;
     const query = q.query || {};
     const cacheable = !query.q && !query.genre && !query.decade && !query.source && query.duet == null && query.crowd == null;
-    sendCatalog(q, r, catalogPayload(query), cacheable);
+    await sendCatalog(q, r, catalogPayload(query), cacheable);
   });
   app.get('/club/songs/:song/:file', (q, r) => {
     const p = Catalog.studioFile(q.params.song, q.params.file);
@@ -678,8 +708,10 @@ module.exports = function attach({ app, io, pwOk }) {
 
   return {
     ready,
+    boot,
+    catalogReady: () => readySettled,
     has: pin => state.pin === pin,
-    health: () => ({ pin: state.pin, guests: Object.keys(state.guests).length, queue: state.queue.length }),
+    health: () => ({ pin: state.pin, guests: Object.keys(state.guests).length, queue: state.queue.length, songs: catalog.length, ready: readySettled }),
     catalog: () => catalog,
   };
 };

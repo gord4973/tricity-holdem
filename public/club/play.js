@@ -192,12 +192,20 @@ async function syncGuestYouTube() {
   } catch (e) {}
   syncGuestYouTubeClock();
 }
+let lastGuestYtSeekAt = 0;
 function syncGuestYouTubeClock() {
   if (!guestYt || !st || !st.playing) return;
   try {
     const cur = guestYt.getCurrentTime && guestYt.getCurrentTime();
     const target = guestTrackTime();
-    if (cur != null && Math.abs(cur - target) > 0.05 && guestYt.seekTo) guestYt.seekTo(target, true);
+    const sync = window.KaraokeeYtSync;
+    const shouldSeek = sync && sync.shouldSeekYouTube
+      ? sync.shouldSeekYouTube({ playing: true, currentTime: cur, targetTime: target, lastSeekAt: lastGuestYtSeekAt, now: Date.now() })
+      : (cur != null && Math.abs(cur - target) > 0.85);
+    if (shouldSeek && guestYt.seekTo) {
+      guestYt.seekTo(target, true);
+      lastGuestYtSeekAt = Date.now();
+    }
   } catch (e) {}
 }
 function ensureGuestTrackCtx() {

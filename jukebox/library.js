@@ -1,4 +1,5 @@
 'use strict';
+const fs = require('fs'), path = require('path');
 const Demo = require('./demo');
 const Drive = require('./drive');
 
@@ -65,7 +66,7 @@ function withTimeout(promise, ms, message) {
 
 class Library {
   constructor(opts = {}) {
-    this.demo = Demo.ensureDemo();
+    this.demo = { albums: [], tracks: [] };
     this.drive = { albums: [], tracks: [], note: '', private: true, files: 0 };
     this.mode = 'demo';
     this.scanning = false;
@@ -77,9 +78,53 @@ class Library {
     this.scanTimeoutMs = Math.max(0, Number(opts.scanTimeoutMs != null ? opts.scanTimeoutMs : process.env.JUKEBOX_SCAN_TIMEOUT_MS) || 0);
     this.driveConfigured = typeof opts.driveConfigured === 'boolean' ? opts.driveConfigured : driveIsConfigured();
     this.indexLibrary = typeof opts.indexLibrary === 'function' ? opts.indexLibrary : (onProgress => Drive.indexLibrary(onProgress));
+    this.libraryPath = opts.libraryPath != null ? String(opts.libraryPath) : String(process.env.JUKEBOX_LIBRARY_PATH || '');
     this.albumsById = new Map();
     this.tracksById = new Map();
+    this.albums = [];
+    this.tracks = [];
+    if (!opts.deferInit) this.init();
+  }
+
+  init() {
+    this.demo = Demo.ensureDemo();
+    this.restoreLibrary();
     this.rebuild();
+  }
+
+  restoreLibrary() {
+    if (!this.libraryPath) return false;
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.libraryPath, 'utf8'));
+      if (saved && Array.isArray(saved.tracks) && saved.tracks.length) {
+        this.drive = {
+          albums: Array.isArray(saved.albums) ? saved.albums : [],
+          tracks: saved.tracks,
+          note: saved.note || 'Restored last good Jukebox library.',
+          private: !!saved.private,
+          files: Number(saved.files) || saved.tracks.length,
+        };
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  persistLibrary() {
+    if (!this.libraryPath || !(this.drive && this.drive.tracks && this.drive.tracks.length)) return;
+    try {
+      fs.mkdirSync(path.dirname(this.libraryPath), { recursive: true });
+      const tmp = this.libraryPath + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({
+        albums: this.drive.albums || [],
+        tracks: this.drive.tracks || [],
+        note: this.drive.note || '',
+        private: !!this.drive.private,
+        files: this.drive.files || 0,
+        savedAt: Date.now(),
+      }));
+      fs.renameSync(tmp, this.libraryPath);
+    } catch (e) {}
   }
 
   rebuild() {
@@ -88,8 +133,8 @@ class Library {
     else if (this.driveConfigured) this.mode = 'drive';
     else this.mode = 'demo';
     const src = useDrive ? this.drive : (this.driveConfigured ? { albums: [], tracks: [] } : this.demo);
-    this.albums = src.albums.map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
-    this.tracks = src.tracks.map(t => ({ ...t }));
+    this.albums = (src.albums || []).map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
+    this.tracks = (src.tracks || []).map(t => ({ ...t }));
     Drive.canonicalizeArtists(this.albums, this.tracks);
     const consolidated = Drive.consolidateAlbums(this.albums, this.tracks);
     this.albums = consolidated.albums;
@@ -257,6 +302,7 @@ class Library {
         if (scanOk) {
           this.drive = result;
           this.rebuild();
+          this.persistLibrary();
         } else if (result && result.note && this.drive) {
           this.drive = { ...this.drive, note: result.note };
         }

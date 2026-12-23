@@ -108,6 +108,16 @@ function apiKey() {
   return String(process.env.GOOGLE_DRIVE_API_KEY || '').trim();
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function isTransientDriveError(status, message) {
+  const code = Number(status) || 0;
+  if (code === 429 || code >= 500) return true;
+  return /internal error|backend error|rate limit|quota|timeout|unavailable|temporarily/i.test(String(message || ''));
+}
+
 async function listChildrenApi(parentId) {
   const key = apiKey();
   const headers = await authHeaders();
@@ -123,17 +133,33 @@ async function listChildrenApi(parentId) {
     u.searchParams.set('includeItemsFromAllDrives', 'true');
     if (key) u.searchParams.set('key', key);
     if (pageToken) u.searchParams.set('pageToken', pageToken);
-    const r = await fetch(u, { headers });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const err = (j.error && j.error.message) || ('Drive API ' + r.status);
-      const e = new Error(err);
-      e.status = r.status;
-      e.private = r.status === 401 || r.status === 403 || r.status === 404;
-      throw e;
+    let lastErr = null;
+    let page = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const r = await fetch(u, { headers });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          const err = (j.error && j.error.message) || ('Drive API ' + r.status);
+          const e = new Error(err);
+          e.status = r.status;
+          e.private = r.status === 401 || r.status === 403 || r.status === 404;
+          e.transient = isTransientDriveError(r.status, err);
+          throw e;
+        }
+        page = j;
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        const transient = e.transient || isTransientDriveError(e.status, e.message);
+        if (!transient || attempt === 3) throw e;
+        await sleep(250 * Math.pow(2, attempt));
+      }
     }
-    for (const f of j.files || []) files.push(f);
-    pageToken = j.nextPageToken || '';
+    if (lastErr) throw lastErr;
+    for (const f of (page && page.files) || []) files.push(f);
+    pageToken = (page && page.nextPageToken) || '';
   } while (pageToken);
   return files;
 }
@@ -166,11 +192,23 @@ async function listChildrenPublic(parentId) {
     'https://drive.google.com/drive/folders/' + encodeURIComponent(parentId),
   ];
   for (const url of urls) {
-    const r = await fetch(url, { headers: { 'User-Agent': ua(), 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow' });
-    const text = await r.text();
-    if (r.status === 401 || r.status === 403 || /accounts\.google\.com\/.*ServiceLogin/i.test(r.url)) continue;
-    const files = parsePublicFolder(text);
-    if (files.length) return files;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch(url, { headers: { 'User-Agent': ua(), 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow' });
+        const text = await r.text();
+        if (r.status === 401 || r.status === 403 || /accounts\.google\.com\/.*ServiceLogin/i.test(r.url)) break;
+        if (!r.ok && isTransientDriveError(r.status, text) && attempt < 2) {
+          await sleep(250 * Math.pow(2, attempt));
+          continue;
+        }
+        const files = parsePublicFolder(text);
+        if (files.length) return files;
+        break;
+      } catch (e) {
+        if (attempt === 2) break;
+        await sleep(250 * Math.pow(2, attempt));
+      }
+    }
   }
   return [];
 }
@@ -180,7 +218,8 @@ async function listChildren(parentId) {
     const api = await listChildrenApi(parentId);
     if (api) return { files: api, via: 'api' };
   } catch (e) {
-    if (!e.private) throw e;
+    // Retry already happened for transient API errors. Fall back to the public
+    // folder listing on auth failures and on remaining 5xx / Internal Error.
   }
   const files = await listChildrenPublic(parentId);
   return { files, via: 'public' };
@@ -1023,6 +1062,7 @@ async function indexLibrary(onProgress) {
 
 module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE, PLAYLIST_RE,
+  listChildren, listChildrenApi, listChildrenPublic, isTransientDriveError,
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
   cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary,
   parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums,

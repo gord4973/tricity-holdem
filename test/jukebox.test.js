@@ -4,6 +4,7 @@ const { io } = require('socket.io-client');
 const PORT = 4700 + Math.floor(Math.random() * 80), B = 'http://127.0.0.1:' + PORT, PIN = String(crypto.randomInt(100000, 999999));
 let srv;
 const STATE = path.join('/tmp', 'jukebox-state-' + PORT + '-' + process.pid + '.json');
+const LIBRARY = path.join('/tmp', 'jukebox-library-' + PORT + '-' + process.pid + '.json');
 
 function rawGet(urlPath, headers) {
   return new Promise((resolve, reject) => {
@@ -17,15 +18,25 @@ function rawGet(urlPath, headers) {
 
 test.before(async () => {
   try { require('node:fs').unlinkSync(STATE); } catch (e) {}
+  try { require('node:fs').unlinkSync(LIBRARY); } catch (e) {}
   srv = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
-    env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, JUKEBOX_STATE_PATH: STATE, JUKEBOX_REFRESH_MS: '3600000', JUKEBOX_SCAN_COOLDOWN_MS: '700', JUKEBOX_SCAN_DELAY_MS: '180', RENDER_GIT_COMMIT: 'abc1234567' },
+    env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, JUKEBOX_STATE_PATH: STATE, JUKEBOX_LIBRARY_PATH: LIBRARY, JUKEBOX_REFRESH_MS: '3600000', JUKEBOX_SCAN_COOLDOWN_MS: '700', JUKEBOX_SCAN_DELAY_MS: '180', RENDER_GIT_COMMIT: 'abc1234567' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let up = false;
   for (let i = 0; i < 120; i++) {
-    try { const r = await fetch(B + '/healthz'); if (r.ok) return; } catch (e) {}
+    try { const r = await fetch(B + '/healthz'); if (r.ok) { up = true; break; } } catch (e) {}
     await new Promise(r => setTimeout(r, 100));
   }
-  throw new Error('server did not start');
+  if (!up) throw new Error('server did not start');
+  for (let i = 0; i < 80; i++) {
+    try {
+      const st = await (await fetch(B + '/api/jukebox/status')).json();
+      if (st.tracks >= 18) return;
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 50));
+  }
+  throw new Error('jukebox library did not boot');
 });
 test.after(() => { srv && srv.kill(); });
 const get = (p, o) => fetch(B + p, { redirect: 'manual', ...o });

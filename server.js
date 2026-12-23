@@ -5,6 +5,31 @@ const { Table, blindsFor, rankPlayers } = require('./engine');
 const Bots = require('./bots');
 const Stats = require('./stats');
 const app = express(), srv = http.createServer(app), io = require('socket.io')(srv, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 30000, maxHttpBufferSize: 8e6 });
+const activeHttp = new Map();
+let httpSeq = 0;
+app.use((req, res, next) => {
+  const id = ++httpSeq;
+  activeHttp.set(id, { method: req.method, url: req.originalUrl || req.url, at: Date.now() });
+  const done = () => activeHttp.delete(id);
+  res.on('finish', done);
+  res.on('close', done);
+  next();
+});
+function startEventLoopMonitor() {
+  const intervalMs = 250;
+  let expected = Date.now() + intervalMs;
+  const timer = setInterval(() => {
+    const now = Date.now();
+    const lag = now - expected;
+    expected = now + intervalMs;
+    if (lag > 1000) {
+      const active = [...activeHttp.values()].map(r => r.method + ' ' + r.url + ' ' + (now - r.at) + 'ms');
+      console.warn('[event-loop-stall]', new Date(now).toISOString(), 'lagMs=' + lag, 'active=' + (active.join('; ') || 'none'));
+    }
+  }, intervalMs);
+  if (timer.unref) timer.unref();
+}
+startEventLoopMonitor();
 const PWF = path.join(__dirname, 'data/host_password.txt');
 fs.mkdirSync(path.dirname(PWF), { recursive: true });
 if (!process.env.HOST_PIN && !fs.existsSync(PWF)) fs.writeFileSync(PWF, String(crypto.randomInt(100000, 999999)), { mode: 0o600 });
@@ -423,4 +448,9 @@ const ROULETTE = require('./roulette/server')({ io, pwOk, pinTaken: p => CRAPS.h
 const TEAMQUIZ = require('./quiz/server')({ io, pwOk, pinTaken: p => CRAPS.has(p) || BJ.has(p) || ROULETTE.has(p) || Object.prototype.hasOwnProperty.call(rooms, p) });
 const CLUB = require('./club/server')({ app, io, pwOk });
 const JUKEBOX = require('./jukebox/server')({ app, io, pwOk });
-srv.listen(process.env.PORT || 3460, () => console.log('holdem on', process.env.PORT || 3460, CLUB_MODE ? '(club mode)' : ''));
+const PORT = process.env.PORT || 3460;
+srv.listen(PORT, '0.0.0.0', () => {
+  console.log('holdem on', PORT, CLUB_MODE ? '(club mode)' : '');
+  Promise.resolve(CLUB.boot && CLUB.boot()).catch(e => console.error('club boot failed', e));
+  Promise.resolve(JUKEBOX.boot && JUKEBOX.boot()).catch(e => console.error('jukebox boot failed', e));
+});

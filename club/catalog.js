@@ -45,8 +45,8 @@ function librarySource(s) {
   return 'drive-catalog';
 }
 
-function loadDriveLibrary() {
-  const raw = JSON.parse(fs.readFileSync(LIBRARY_JSON, 'utf8'));
+function parseDriveLibrary(rawText) {
+  const raw = JSON.parse(rawText);
   const songs = (raw.songs || []).map(s => {
     const source = librarySource(s);
     const song = {
@@ -92,6 +92,19 @@ function loadDriveLibrary() {
   };
 }
 
+function loadDriveLibrary() {
+  return parseDriveLibrary(fs.readFileSync(LIBRARY_JSON, 'utf8'));
+}
+
+async function loadDriveLibraryAsync() {
+  const delay = Math.max(0, Number(process.env.CLUB_CATALOG_DELAY_MS) || 0);
+  if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+  await new Promise(resolve => setImmediate(resolve));
+  const rawText = await fs.promises.readFile(LIBRARY_JSON, 'utf8');
+  await new Promise(resolve => setImmediate(resolve));
+  return parseDriveLibrary(rawText);
+}
+
 function filterSongs(songs, query) {
   const q = query || {};
   const needle = String(q.q || '').trim().toLowerCase();
@@ -135,6 +148,6 @@ function sourceBadge(song) {
 }
 
 module.exports = {
-  STUDIO_SONGS, studioSongs, studioFile, loadDriveLibrary, filterSongs, sourceBadge,
+  STUDIO_SONGS, studioSongs, studioFile, loadDriveLibrary, loadDriveLibraryAsync, filterSongs, sourceBadge,
   DRIVE_JSON, LIBRARY_JSON, SONGS_DIR, DEFAULT_DRIVE_FOLDER_ID,
 };
