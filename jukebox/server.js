@@ -6,8 +6,11 @@ const Demo = require('./demo');
 const Drive = require('./drive');
 const { Library } = require('./library');
 const { pipeNodeStream } = require('./pipe');
+const { PlaylistStore } = require('./playlists');
+const { remainingNow } = require('./wait');
 
 const STATE_PATH = process.env.JUKEBOX_STATE_PATH || path.join(__dirname, '..', 'data', 'jukebox-state.json');
+const PLAYLISTS_PATH = process.env.JUKEBOX_PLAYLISTS_PATH || path.join(__dirname, '..', 'data', 'jukebox-playlists.json');
 const REFRESH_MS = Math.max(60000, Number(process.env.JUKEBOX_REFRESH_MS) || 10 * 60 * 1000);
 const AUTO_SCAN_COOLDOWN_MS = Math.max(0, Number(process.env.JUKEBOX_SCAN_COOLDOWN_MS) || 60000);
 
@@ -15,6 +18,7 @@ module.exports = function attach({ app, io, pwOk }) {
   const nsp = io.of('/jukebox');
   const LIBRARY_PATH = process.env.JUKEBOX_LIBRARY_PATH || path.join(__dirname, '..', 'data', 'jukebox-library.json');
   const lib = new Library({ deferInit: true, libraryPath: LIBRARY_PATH });
+  const playlists = new PlaylistStore({ file: PLAYLISTS_PATH });
   const tok = () => crypto.randomBytes(12).toString('hex');
   let saveTimer = null;
   const state = {
@@ -91,12 +95,9 @@ module.exports = function attach({ app, io, pwOk }) {
 
   function remaining(item) {
     if (!item) return 0;
+    if (state.now && item.qid === state.now.qid) return remainingNow(state);
     const dur = Number(item.duration) || 0;
-    if (!dur) return 0;
-    const head = state.playing && state.now && state.now.qid === item.qid
-      ? state.playhead + (Date.now() - state.playheadAt) / 1000
-      : 0;
-    return Math.max(0, dur - head);
+    return Math.max(0, dur);
   }
 
   function snapshot() {
@@ -129,6 +130,28 @@ module.exports = function attach({ app, io, pwOk }) {
   }
 
   function emitState() { nsp.emit('state', snapshot()); persist(); }
+  function emitPlaylists() { nsp.emit('playlists', { ok: 1, playlists: playlists.list() }); }
+
+  function resolveTrackIds(ids) {
+    const tracks = [];
+    for (const id of ids || []) {
+      const live = lib.track(id);
+      if (live) tracks.push(live);
+    }
+    return tracks;
+  }
+
+  function tracksFromQueue() {
+    const rows = [];
+    if (state.now) rows.push(state.now);
+    rows.push(...state.queue);
+    return rows;
+  }
+
+  function playlistError(res, err, fallback) {
+    const status = err && err.status || 400;
+    return res.status(status).json({ ok: 0, error: (err && err.message) || fallback || 'Playlist error' });
+  }
 
   function catalogFingerprint() {
     return lib.tracks.map(t => [t.id, t.title, t.artist, t.album, t.cover, t.url].join('\t')).join('\n')
@@ -246,11 +269,21 @@ module.exports = function attach({ app, io, pwOk }) {
     const i = findQueueIndex(sel);
     if (i < 0 || i >= state.queue.length) return null;
     const [item] = state.queue.splice(i, 1);
+    if (state.now) state.queue.unshift(state.now);
     state.now = item;
     state.playing = true;
     state.playhead = 0;
     state.playheadAt = Date.now();
     bumpStat(item);
+    emitState();
+    return item;
+  }
+
+  function playQueueNext(sel) {
+    const i = findQueueIndex(sel);
+    if (i < 0 || i >= state.queue.length) return null;
+    const [item] = state.queue.splice(i, 1);
+    state.queue.unshift(item);
     emitState();
     return item;
   }
@@ -333,6 +366,123 @@ module.exports = function attach({ app, io, pwOk }) {
     r.set('Cache-Control', 'no-store');
     r.json({ ok: 1, items: lib.browse(q.query || {}) });
   });
+  app.get('/api/jukebox/years', async (q, r) => {
+    await ready;
+    r.set('Cache-Control', 'no-store');
+    const group = String((q.query && q.query.group) || '');
+    if (group) {
+      const { tracksForYearGroup } = require('./library');
+      const tracks = tracksForYearGroup(lib.tracks, lib.albums, group).map(publicTrack);
+      return r.json({ ok: 1, group, tracks, albums: lib.browse({ view: 'years', group }) });
+    }
+    r.json({ ok: 1, items: lib.browse({ view: 'years' }) });
+  });
+
+  app.get('/api/jukebox/playlists', (q, r) => {
+    r.set('Cache-Control', 'no-store');
+    r.json({ ok: 1, playlists: playlists.list(), store: playlists.store.kind });
+  });
+  app.get('/api/jukebox/playlists/:id', async (q, r) => {
+    await ready;
+    const playlist = playlists.get(q.params.id);
+    if (!playlist) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    r.set('Cache-Control', 'no-store');
+    r.json({ ok: 1, playlist: playlists.hydrate(playlist, lib) });
+  });
+  app.post('/api/jukebox/playlists', async (q, r) => {
+    await ready;
+    try {
+      const body = q.body || {};
+      let tracks = [];
+      if (body.fromQueue) tracks = tracksFromQueue();
+      else if (Array.isArray(body.trackIds)) tracks = resolveTrackIds(body.trackIds);
+      else if (Array.isArray(body.tracks)) tracks = resolveTrackIds(body.tracks.map(t => t && t.id).filter(Boolean));
+      const created = playlists.create({ name: body.name, trackIds: tracks.map(t => t.id), tracks, lib });
+      emitPlaylists();
+      r.json({ ok: 1, playlist: playlists.hydrate(created, lib), playlists: playlists.list() });
+    } catch (e) { playlistError(r, e, 'Could not create playlist'); }
+  });
+  app.put('/api/jukebox/playlists/:id', async (q, r) => {
+    await ready;
+    const body = q.body || {};
+    const patch = {};
+    if (body.name != null) patch.name = body.name;
+    if (body.fromQueue) patch.trackIds = tracksFromQueue().map(t => t.id);
+    else if (Array.isArray(body.trackIds)) patch.trackIds = body.trackIds;
+    const updated = playlists.update(q.params.id, patch, lib);
+    if (!updated) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlist: playlists.hydrate(updated, lib), playlists: playlists.list() });
+  });
+  app.post('/api/jukebox/playlists/:id/tracks', async (q, r) => {
+    await ready;
+    const body = q.body || {};
+    const ids = Array.isArray(body.trackIds) ? body.trackIds : body.id ? [body.id] : [];
+    const tracks = resolveTrackIds(ids);
+    if (!tracks.length) return r.status(404).json({ ok: 0, error: 'Track not found' });
+    const updated = playlists.addTracks(q.params.id, tracks);
+    if (!updated) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlist: playlists.hydrate(updated, lib) });
+  });
+  app.post('/api/jukebox/playlists/:id/remove', async (q, r) => {
+    await ready;
+    const updated = playlists.removeAt(q.params.id, q.body && q.body.index);
+    if (!updated) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlist: playlists.hydrate(updated, lib) });
+  });
+  app.post('/api/jukebox/playlists/:id/move', async (q, r) => {
+    await ready;
+    const updated = playlists.move(q.params.id, q.body && q.body.from, q.body && q.body.to);
+    if (!updated) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlist: playlists.hydrate(updated, lib) });
+  });
+  app.post('/api/jukebox/playlists/:id/shuffle', async (q, r) => {
+    await ready;
+    const updated = playlists.shuffle(q.params.id);
+    if (!updated) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlist: playlists.hydrate(updated, lib) });
+  });
+  app.post('/api/jukebox/playlists/:id/clear', async (q, r) => {
+    await ready;
+    const updated = playlists.clear(q.params.id);
+    if (!updated) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlist: playlists.hydrate(updated, lib) });
+  });
+  app.post('/api/jukebox/playlists/:id/load', async (q, r) => {
+    await ready;
+    const playlist = playlists.get(q.params.id);
+    if (!playlist) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    const mode = String((q.body && q.body.mode) || 'queue');
+    const pw = (q.body && q.body.pw) || q.headers['x-host-pin'];
+    if (mode === 'play' && locked(pw)) return r.status(401).json({ ok: 0, error: 'Host PIN required', locked: 1 });
+    const hydrated = playlists.hydrate(playlist, lib);
+    const live = hydrated.tracks.map(t => lib.track(t.id)).filter(Boolean);
+    if (!live.length) return r.status(400).json({ ok: 0, error: 'Playlist has no playable songs' });
+    if (mode === 'play') {
+      state.queue = [];
+      state.now = null;
+      live.forEach((track, i) => enqueue(track, { now: i === 0, by: 'Playlist' }));
+    } else {
+      for (const track of live) enqueue(track, { by: 'Playlist' });
+    }
+    r.json({ ok: 1, mode, state: snapshot(), playlist: hydrated });
+  });
+  app.post('/api/jukebox/playlists/sync', async (q, r) => {
+    await ready;
+    const restored = playlists.replaceAll(q.body && q.body.playlists, lib);
+    emitPlaylists();
+    r.json({ ok: 1, playlists: restored, restored: restored.length });
+  });
+  app.delete('/api/jukebox/playlists/:id', (q, r) => {
+    if (!playlists.remove(q.params.id)) return r.status(404).json({ ok: 0, error: 'Playlist not found' });
+    emitPlaylists();
+    r.json({ ok: 1, playlists: playlists.list() });
+  });
   app.get('/api/jukebox/album/:id', async (q, r) => {
     await ready;
     const album = lib.album(q.params.id);
@@ -383,6 +533,11 @@ module.exports = function attach({ app, io, pwOk }) {
     if (!item) return r.status(404).json({ ok: 0, error: 'Queue item not found' });
     r.json({ ok: 1, item, state: snapshot() });
   });
+  app.post('/api/jukebox/queue/play-next', (q, r) => {
+    const item = playQueueNext({ qid: q.body && q.body.qid, index: q.body && q.body.index });
+    if (!item) return r.status(404).json({ ok: 0, error: 'Queue item not found' });
+    r.json({ ok: 1, item, state: snapshot() });
+  });
   app.post('/api/jukebox/queue/remove', (q, r) => {
     const item = removeQueueItem({ qid: q.body && q.body.qid, index: q.body && q.body.index });
     if (!item) return r.status(404).json({ ok: 0, error: 'Queue item not found' });
@@ -427,6 +582,7 @@ module.exports = function attach({ app, io, pwOk }) {
   nsp.on('connection', s => {
     s.emit('state', snapshot());
     s.emit('library', lib.status());
+    s.emit('playlists', { ok: 1, playlists: playlists.list() });
     s.on('hello', (o = {}, cb) => {
       s.data.role = o.role === 'player' ? 'player' : 'remote';
       s.data.name = String(o.name || '').slice(0, 24);
@@ -464,6 +620,11 @@ module.exports = function attach({ app, io, pwOk }) {
     });
     s.on('playQueue', (o = {}, cb) => {
       const item = playQueueItem({ qid: o.qid, index: o.index });
+      if (!item) return typeof cb === 'function' && cb({ ok: 0, error: 'Queue item not found' });
+      if (typeof cb === 'function') cb({ ok: 1, item, state: snapshot() });
+    });
+    s.on('playNext', (o = {}, cb) => {
+      const item = playQueueNext({ qid: o.qid, index: o.index });
       if (!item) return typeof cb === 'function' && cb({ ok: 0, error: 'Queue item not found' });
       if (typeof cb === 'function') cb({ ok: 1, item, state: snapshot() });
     });
@@ -514,7 +675,8 @@ module.exports = function attach({ app, io, pwOk }) {
   return {
     ready,
     boot,
-    health: () => ({ mode: lib.mode, tracks: lib.tracks.length, queue: state.queue.length, playing: state.playing, partyMode: state.partyMode, scanning: lib.scanning, scanCount: lib.scanCount }),
+    health: () => ({ mode: lib.mode, tracks: lib.tracks.length, queue: state.queue.length, playing: state.playing, partyMode: state.partyMode, scanning: lib.scanning, scanCount: lib.scanCount, playlists: playlists.list().length }),
     library: lib,
+    playlists,
   };
 };

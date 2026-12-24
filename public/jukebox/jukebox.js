@@ -3,8 +3,9 @@
 const $ = id => document.getElementById(id);
 const ROLE = document.body.dataset.role || 'player';
 const LETTERS = ['⚡', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '~'];
-const PILL_VIEWS = new Set();
+const BAR_VIEWS = new Set(['artists', 'songs', 'genres', 'years']);
 const GENRE_COLORS = ['#d84a1b', '#c47a12', '#2f8f4e', '#2a6fbf', '#8a3d9b', '#b8324a', '#1f8a8a', '#a15c12'];
+const PLAYLIST_CACHE = 'jukeboxPlaylists';
 const sock = io('/jukebox');
 
 const ui = {
@@ -27,6 +28,13 @@ const ui = {
   pending: null,
   activeAudio: 'A',
   detail: null,
+  playlists: [],
+  playlistId: '',
+  playlist: null,
+  playlistPage: 0,
+  playlistSel: 0,
+  addingTo: '',
+  sheetMode: '',
 };
 
 function toast(msg) {
@@ -123,19 +131,28 @@ function letterOf(name) {
   if (/[A-Z]/.test(ch)) return ch;
   return '#';
 }
-function decadeOf(year) {
+function validMusicYear(year) {
   const y = Number(year) || 0;
-  if (!y) return 'Unknown';
+  return y >= 1900 && y <= 2035 ? y : 0;
+}
+function decadeOf(year) {
+  const y = validMusicYear(year);
+  if (!y) return '';
   const start = Math.floor(y / 10) * 10;
   return start + '-' + (start + 9);
 }
+function isBarView() {
+  return BAR_VIEWS.has(ui.view);
+}
 function isPillView() {
-  return ui.browse === 'list' && ui.view !== 'search' && ui.view !== 'playlist';
+  return isBarView();
 }
 function PAGE_SIZE() {
-  if (isPillView()) return innerWidth <= 640 ? 8 : 16;
+  if (isBarView()) return innerWidth <= 640 ? 8 : 16;
+  if (ui.browse === 'list' && ui.view === 'albums') return innerWidth <= 640 ? 8 : 16;
   return innerWidth <= 640 ? 8 : 12;
 }
+function PLAYLIST_PAGE() { return 8; }
 function itemKey(it) {
   if (ui.view === 'artists') return it.artist || it.title;
   return it.title || it.artist;
@@ -223,22 +240,10 @@ async function refreshBrowse(opts) {
     return;
   }
   hideSearch();
-  if (ui.view === 'years') {
-    const data = await (await fetch('/api/jukebox/browse?view=albums')).json();
-    const map = new Map();
-    for (const a of data.items || []) {
-      const label = decadeOf(a.year);
-      if (!map.has(label)) map.set(label, { id: 'dec-' + label, type: 'decade', title: label, artist: label, cover: a.cover, albums: 0, tracks: 0, year: a.year || 0 });
-      const decade = map.get(label);
-      decade.albums++;
-      decade.tracks += Number(a.trackCount) || (a.tracks && a.tracks.length) || 0;
-    }
-    ui.allItems = [...map.values()].sort((a, b) => (b.year || 0) - (a.year || 0) || String(a.title).localeCompare(String(b.title)));
-  } else {
-    const params = new URLSearchParams({ view: ui.view, sort: ui.sort, q: ui.q, group: ui.group, artist: ui.artist });
-    const data = await (await fetch('/api/jukebox/browse?' + params)).json();
-    ui.allItems = data.items || [];
-  }
+  hidePlaylist();
+  const params = new URLSearchParams({ view: ui.view, sort: ui.sort, q: ui.q, group: ui.group, artist: ui.artist });
+  const data = await (await fetch('/api/jukebox/browse?' + params)).json();
+  ui.allItems = data.items || [];
   applyLetterFilter();
   ui.page = Math.min(ui.page, maxPage());
   if (keepDetail) {
@@ -317,7 +322,7 @@ function switchView(view) {
   if (view === 'search' || view === 'playlist' || view === 'years') {
     if (view === 'playlist') renderPlaylist();
     else if (view === 'search') showSearch();
-    else renderStage();
+    else refreshBrowse();
     done();
     return;
   }
@@ -344,8 +349,8 @@ function renderFilterBar() {
     letters.classList.add('hidden');
     genres.classList.remove('hidden');
     const names = [...new Set(allAlbums().map(a => a.genre || 'Library'))].sort();
-    genres.innerHTML = names.map((g, i) => '<button type="button" data-genre="' + esc(g) + '" style="background:' + GENRE_COLORS[i % GENRE_COLORS.length] + '"' + (ui.group === g ? ' class="on"' : '') + '>' + esc(g) + '</button>').join('');
-    genres.querySelectorAll('button').forEach(b => b.onclick = () => openGenreDetail(b.dataset.genre));
+    genres.innerHTML = names.map(g => '<button type="button" data-genre="' + esc(g) + '"' + (ui.group === g ? ' class="on"' : '') + '>' + esc(g) + '</button>').join('');
+    genres.querySelectorAll('button').forEach(b => b.onclick = () => { ui.group = b.dataset.genre; openGenreDetail(b.dataset.genre); });
     return;
   }
   genres.classList.add('hidden');
@@ -370,10 +375,15 @@ function renderStage() {
     return;
   }
   $('detailView').classList.add('hidden');
+  hidePlaylist();
   $('cube').classList.remove('hidden');
   if (ui.view === 'search') {
     showSearch();
     $('rangeLabel').textContent = '';
+    return;
+  }
+  if (ui.view === 'playlist') {
+    renderPlaylist();
     return;
   }
   hideSearch();
@@ -388,21 +398,18 @@ function renderStage() {
 
   const grid = $('grid'), pills = $('pillGrid'), list = $('listView'), flow = $('flowView');
   const pillMode = isPillView();
-  const coverflow = !pillMode && ui.browse === 'coverflow';
-  const carousel = !pillMode && ui.browse === 'carousel';
-  grid.classList.toggle('hidden', pillMode || coverflow);
+  const listMode = !pillMode && ui.browse === 'list' && ui.view === 'albums';
+  const coverflow = !pillMode && !listMode && ui.browse === 'coverflow';
+  const carousel = !pillMode && !listMode && ui.browse === 'carousel';
+  grid.classList.toggle('hidden', pillMode || coverflow || listMode);
   pills.classList.toggle('hidden', !pillMode);
-  list.classList.add('hidden');
+  list.classList.toggle('hidden', !listMode);
   flow.classList.toggle('hidden', !coverflow);
   grid.classList.toggle('carousel', carousel);
   const empty = '<p class="emptyFilter">' + esc(emptyFilterMessage()) + '</p>';
 
   if (pillMode) {
-    pills.innerHTML = slice.map(it => {
-      const meta = cardMeta(it);
-      const thumb = '<img class="thumb" src="' + (it.cover || '') + '" alt="">';
-      return '<div class="pillItem" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '">' + thumb + '<span>' + esc(meta.title) + '</span>' + (meta.sub ? '<small>' + esc(meta.sub) + '</small>' : '') + '</div>';
-    }).join('') || empty;
+    pills.innerHTML = slice.map(it => barHtml(it)).join('') || empty;
     pills.querySelectorAll('[data-id]').forEach((el, i) => {
       el.onclick = () => openItem(el.dataset);
       el.onmouseenter = () => setFocus(i);
@@ -418,6 +425,14 @@ function renderStage() {
       return '<div class="flowItem" data-id="' + it.id + '" data-type="' + (it.type || 'album') + '" style="transform:translateX(' + (off * 46) + '%) rotateY(' + (off * -28) + 'deg) scale(' + (1 - Math.abs(off) * 0.12) + ');opacity:' + (1 - Math.abs(off) * 0.18) + ';z-index:' + (20 - Math.abs(off)) + '"><img src="' + (it.cover || '') + '" alt=""><div class="meta"><b>' + esc(meta.title) + '</b><span>' + esc(meta.sub) + '</span></div></div>';
     }).join('') || empty;
     flow.querySelectorAll('[data-id]').forEach(el => el.onclick = () => openItem(el.dataset));
+    return;
+  }
+  if (listMode) {
+    list.innerHTML = slice.map(it => {
+      const meta = cardMeta(it);
+      return '<div class="listRow" data-id="' + it.id + '" data-type="album"><img src="' + (it.cover || '') + '" alt=""><div><b>' + esc(meta.title) + '</b><div>' + esc(meta.sub) + '</div></div></div>';
+    }).join('') || empty;
+    list.querySelectorAll('[data-id]').forEach(el => el.onclick = () => openItem(el.dataset));
     return;
   }
   grid.innerHTML = slice.map((it, i) => {
@@ -451,6 +466,14 @@ function cardMeta(it) {
   }
   return { title: it.artist || it.title, sub: it.title || '' };
 }
+function barHtml(it) {
+  const type = it.type || (ui.view === 'songs' ? 'track' : ui.view === 'artists' ? 'artist' : ui.view === 'genres' ? 'genre' : ui.view === 'years' ? (it.type || 'year') : 'album');
+  if (ui.view === 'songs' || type === 'track') {
+    return '<div class="pillItem songBar" data-id="' + it.id + '" data-type="track"><img class="thumb" src="' + (it.cover || '') + '" alt=""><div class="songText"><b>' + esc(it.title) + '</b><span>' + esc(it.artist || '') + '</span></div><em class="dur">' + (it.duration ? fmt(it.duration) : '--:--') + '</em></div>';
+  }
+  const label = ui.view === 'artists' ? (it.artist || it.title) : (it.title || it.artist);
+  return '<div class="pillItem" data-id="' + it.id + '" data-type="' + type + '"><span>' + esc(label) + '</span></div>';
+}
 function visibleItems() {
   const size = PAGE_SIZE();
   return ui.items.slice(ui.page * size, ui.page * size + size);
@@ -471,12 +494,18 @@ function hideDetail() {
   $('detailBack').classList.add('hidden');
   $('listHead').classList.remove('detailHead');
 }
+function hidePlaylist() {
+  const view = $('playlistView');
+  if (view) view.classList.add('hidden');
+  document.body.classList.remove('playlistOpen');
+}
 function hideSearch() {
   $('searchView').classList.add('hidden');
-  $('cube').classList.remove('hidden');
+  if (ui.view !== 'playlist') $('cube').classList.remove('hidden');
 }
 function showSearch() {
   hideDetail();
+  hidePlaylist();
   $('cube').classList.add('hidden');
   $('searchView').classList.remove('hidden');
   $('viewLabel').textContent = 'Search';
@@ -496,6 +525,7 @@ function renderDetail() {
   const d = ui.detail;
   $('cube').classList.add('hidden');
   $('searchView').classList.add('hidden');
+  hidePlaylist();
   $('detailView').classList.remove('hidden');
   $('detailCover').src = d.cover || '';
   $('detailTitle').textContent = d.title;
@@ -514,7 +544,7 @@ function renderDetail() {
   }).join('') || '<p>No songs.</p>';
   $('detailTracks').querySelectorAll('.trackRow').forEach(row => {
     if (row.dataset.queued === '1') return;
-    row.onclick = () => queueTrack(row.dataset.id, ui.state && ui.state.now ? {} : { now: 1 });
+    row.onclick = () => queueTrack(row.dataset.id, ui.addingTo ? {} : (ui.state && ui.state.now ? {} : { now: 1 }));
   });
   const from = d.tracks.length ? start + 1 : 0;
   const to = Math.min(d.tracks.length, start + slice.length);
@@ -540,7 +570,7 @@ async function openItem(ds) {
   if (type === 'track') return queueTrack(ds.id);
   if (type === 'artist') return openArtist(ui.items.find(i => i.id === ds.id)?.artist || '');
   if (type === 'genre') return openGenreDetail(ui.items.find(i => i.id === ds.id)?.title || '');
-  if (type === 'decade' || type === 'year') return openDecade(ui.items.find(i => i.id === ds.id)?.title || '');
+  if (type === 'decade' || type === 'year') return openYearGroup(ui.items.find(i => i.id === ds.id)?.title || '');
 }
 
 function showDetail(detail) {
@@ -553,6 +583,10 @@ async function openAlbum(id) {
   if (!data.ok) return toast('Album not found');
   const a = data.album;
   const tracks = a.trackList || [];
+  if (ui.addingTo) {
+    await addTracksToPlaylist(tracks.map(t => t.id));
+    return;
+  }
   const total = tracks.reduce((n, t) => n + (Number(t.duration) || 0), 0);
   showDetail({
     kind: 'album',
@@ -570,6 +604,10 @@ async function openAlbum(id) {
 function openArtist(artist) {
   const albums = allAlbums().filter(a => sameArtist(a.artist, artist));
   const tracks = allTracks().filter(t => sameArtist(t.artist, artist));
+  if (ui.addingTo) {
+    addTracksToPlaylist(tracks.map(t => t.id));
+    return;
+  }
   const years = albums.map(a => a.year).filter(Boolean);
   const total = tracks.reduce((n, t) => n + (Number(t.duration) || 0), 0);
   showDetail({
@@ -601,23 +639,70 @@ function openGenreDetail(genre) {
   });
 }
 
-function openDecade(label) {
-  const albums = allAlbums().filter(a => decadeOf(a.year) === label);
-  const ids = new Set(albums.map(a => a.id));
-  const tracks = allTracks().filter(t => ids.has(t.albumId));
+function yearOfItem(item) {
+  return validMusicYear(item && item.year) || 0;
+}
+function tracksForYearGroup(label) {
+  const range = String(label || '').match(/^(\d{4})-(\d{4})$/);
+  const year = validMusicYear(label);
+  return allTracks().filter(t => {
+    const y = yearOfItem(t) || yearOfItem(allAlbums().find(a => a.id === t.albumId));
+    if (!y) return false;
+    if (range) return y >= Number(range[1]) && y <= Number(range[2]);
+    return year ? y === year : false;
+  });
+}
+function openYearGroup(label) {
+  const tracks = tracksForYearGroup(label);
+  const albumIds = [...new Set(tracks.map(t => t.albumId).filter(Boolean))];
+  const albums = allAlbums().filter(a => albumIds.includes(a.id));
   showDetail({
-    kind: 'decade',
+    kind: String(label).includes('-') ? 'decade' : 'year',
     title: label,
     subtitle: label,
-    cover: (albums[0] && albums[0].cover) || '',
+    cover: (tracks[0] && tracks[0].cover) || (albums[0] && albums[0].cover) || '',
     tracks,
     page: 0,
-    albumIds: albums.map(a => a.id),
+    albumIds,
     metaHtml: '<dt>Years</dt><dd>' + esc(label) + '</dd><dt>Songs</dt><dd>' + tracks.length + '</dd><dt>Albums</dt><dd>' + albums.length + '</dd>',
   });
 }
+function openDecade(label) { return openYearGroup(label); }
+
+function addingPlaylist() {
+  return ui.addingTo && ui.playlists.find(p => p.id === ui.addingTo);
+}
+function renderAddBanner() {
+  const banner = $('addBanner');
+  if (!banner) return;
+  const pl = addingPlaylist();
+  if (!pl) { banner.classList.add('hidden'); banner.innerHTML = ''; return; }
+  banner.classList.remove('hidden');
+  banner.innerHTML = 'Adding songs to <b>' + esc(pl.name) + '</b> · tap songs, albums, or artists. <button type="button" id="addBannerDone">Done</button>';
+  const done = $('addBannerDone');
+  if (done) done.onclick = () => { ui.addingTo = ''; renderAddBanner(); switchView('playlist'); ui.playlistId = pl.id; loadSavedPlaylist(pl.id); };
+}
+async function addTracksToPlaylist(ids) {
+  const pl = addingPlaylist() || (ui.playlistId && ui.playlist);
+  const id = (pl && (pl.id || ui.addingTo || ui.playlistId)) || '';
+  if (!id) return false;
+  const trackIds = (ids || []).filter(Boolean);
+  if (!trackIds.length) return false;
+  const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(id) + '/tracks', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trackIds }),
+  }).then(x => x.json()).catch(() => null);
+  if (r && r.ok) {
+    ui.playlist = r.playlist;
+    toast('Added to ' + (r.playlist && r.playlist.name || 'playlist'));
+    await refreshPlaylistIndex();
+    return true;
+  }
+  toast((r && r.error) || 'Could not add songs');
+  return false;
+}
 
 function queueTrack(id, extra) {
+  if (ui.addingTo) return addTracksToPlaylist([id]);
   sock.emit('queue', { id, ...(extra || {}) }, r => toast(r && r.ok ? (extra && extra.now ? 'Playing now' : extra && extra.next ? 'Playing next' : 'Queued') : (r && r.error) || 'Could not queue'));
 }
 
@@ -674,12 +759,105 @@ function confirmQueueDelete() {
   if (!qid) return;
   sock.emit('removeQueue', { qid }, r => toast(r && r.ok ? 'Removed from queue' : (r && r.error) || 'Could not remove song'));
 }
+function liveWaitSeconds(qid) {
+  const st = ui.state || {};
+  if (st.now && st.now.qid === qid) return 0;
+  let wait = liveRemain(st);
+  for (const item of st.queue || []) {
+    if (item.qid === qid) return wait;
+    wait += Number(item.duration) || 0;
+  }
+  return wait;
+}
+function formatWait(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+}
+function findSongOptionTrack(opts) {
+  const qid = opts && opts.qid;
+  if (qid && ui.state && ui.state.now && ui.state.now.qid === qid) return { ...ui.state.now, now: true };
+  if (qid) {
+    const queued = queuedItem(qid);
+    if (queued) return queued;
+  }
+  if (opts && opts.track) return opts.track;
+  const id = opts && opts.id;
+  return allTracks().find(t => t.id === id) || null;
+}
+let songOpt = null;
+function closeSongOptions() {
+  songOpt = null;
+  const sheet = $('songOptions');
+  if (sheet) sheet.classList.add('hidden');
+}
+function openSongOptions(opts) {
+  const track = findSongOptionTrack(opts || {});
+  if (!track) return;
+  songOpt = {
+    track,
+    qid: (opts && opts.qid) || track.qid || '',
+    playlistIndex: opts && Number.isInteger(opts.playlistIndex) ? opts.playlistIndex : -1,
+    saved: !!(opts && opts.saved),
+  };
+  const year = validMusicYear(track.year);
+  const genre = String(track.genre || '').trim();
+  $('songOptTitle').textContent = track.title || '';
+  $('songOptArtist').textContent = track.artist || '';
+  $('songOptDur').textContent = track.duration ? fmt(track.duration) : '--:--';
+  $('songOptCover').src = track.cover || '';
+  $('songOptAlbum').textContent = track.album || '';
+  $('songOptGenre').textContent = genre || '—';
+  $('songOptYear').textContent = year || '—';
+  $('songOptStatus').textContent = 'Is already in the playlist';
+  const wait = songOpt.qid ? liveWaitSeconds(songOpt.qid) : (songOpt.saved ? savedPlaylistWait(songOpt.playlistIndex) : 0);
+  $('songOptWait').textContent = track.now || (ui.state && ui.state.now && ui.state.now.qid && ui.state.now.qid === songOpt.qid)
+    ? 'Playing now'
+    : ('Playing in: ' + formatWait(wait));
+  $('songOptArtistBtn').classList.toggle('hidden', !track.artist);
+  $('songOptGenreBtn').classList.toggle('hidden', !genre || genre === 'Library');
+  $('songOptYearBtn').classList.toggle('hidden', !year);
+  $('songOptDelete').classList.toggle('hidden', !songOpt.qid && !songOpt.saved);
+  $('songOptPlayNext').classList.toggle('hidden', !!(ui.state && ui.state.now && songOpt.qid && ui.state.now.qid === songOpt.qid));
+  $('songOptions').classList.remove('hidden');
+}
+function savedPlaylistWait(index) {
+  const tracks = (ui.playlist && ui.playlist.tracks) || [];
+  let wait = 0;
+  for (let i = 0; i < index && i < tracks.length; i++) wait += Number(tracks[i].duration) || 0;
+  return wait;
+}
+function playSongOptionNow() {
+  if (!songOpt) return;
+  const { track, qid } = songOpt;
+  closeSongOptions();
+  if (qid && queuedItem(qid)) return playQueuedNow(qid);
+  if (ROLE === 'player' && window.JukeboxPlayer) player.prime(track);
+  sock.emit('queue', { id: track.id, now: 1 }, r => toast(r && r.ok ? 'Playing now' : (r && r.error) || 'Could not play song'));
+}
+function playSongOptionNext() {
+  if (!songOpt) return;
+  const { track, qid } = songOpt;
+  closeSongOptions();
+  if (qid && queuedItem(qid)) {
+    sock.emit('playNext', { qid }, r => toast(r && r.ok ? 'Playing next' : (r && r.error) || 'Could not move song'));
+    return;
+  }
+  sock.emit('queue', { id: track.id, next: 1 }, r => toast(r && r.ok ? 'Playing next' : (r && r.error) || 'Could not queue'));
+}
+function deleteSongOption() {
+  if (!songOpt) return;
+  const { qid, saved, playlistIndex } = songOpt;
+  closeSongOptions();
+  if (saved && playlistIndex >= 0) return removePlaylistTrack(playlistIndex);
+  if (qid) sock.emit('removeQueue', { qid }, r => toast(r && r.ok ? 'Removed from queue' : (r && r.error) || 'Could not remove song'));
+}
 function attachQueueGestures(container) {
   if (!container || container._queueGestures) return;
   container._queueGestures = true;
   let pressTimer = null, startX = 0, startY = 0, longFired = false, lastTap = 0, lastQid = '', activeQid = '';
   const clearPress = () => { clearTimeout(pressTimer); pressTimer = null; };
   const queuedEl = e => e.target.closest('[data-qid][data-queued="1"]');
+  let tapTimer = null;
   container.addEventListener('pointerdown', e => {
     const el = queuedEl(e);
     if (!el || e.button && e.button !== 0) return;
@@ -712,9 +890,12 @@ function attachQueueGestures(container) {
     const now = Date.now();
     if (lastQid === qid && now - lastTap < 380) {
       lastTap = 0; lastQid = '';
+      clearTimeout(tapTimer);
       playQueuedNow(qid);
     } else {
       lastTap = now; lastQid = qid;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => openSongOptions({ qid }), 300);
     }
     activeQid = '';
   };
@@ -744,9 +925,9 @@ function renderQueue() {
       const longArtist = String(s.artist || '').length > 18;
       const title = longTitle ? (esc(s.title) + ' · ' + esc(s.title)) : esc(s.title);
       const artist = longArtist ? (esc(s.artist) + ' · ' + esc(s.artist)) : esc(s.artist);
-      return '<div class="slot now"><img src="' + (s.cover || '') + '" alt=""><div><div class="marquee' + (longTitle ? ' long' : '') + '"><b>' + title + '</b></div><div class="marquee' + (longArtist ? ' long' : '') + '"><span>' + artist + '</span></div><em>' + fmt(elapsed) + ' / ' + fmt(dur) + '</em></div><div class="prog"><i style="width:' + pct + '%"></i></div></div>';
+      return '<div class="slot now" data-qid="' + esc(s.qid || '') + '" data-songopt="1"><img src="' + (s.cover || '') + '" alt=""><div><div class="marquee' + (longTitle ? ' long' : '') + '"><b>' + title + '</b></div><div class="marquee' + (longArtist ? ' long' : '') + '"><span>' + artist + '</span></div><em>' + fmt(elapsed) + ' / ' + fmt(dur) + '</em></div><div class="prog"><i style="width:' + pct + '%"></i></div></div>';
     }
-    return '<div class="slot" data-qid="' + esc(s.qid || '') + '" data-queued="1"><img src="' + (s.cover || '') + '" alt=""><div><b>' + esc(s.title) + '</b><span>' + esc(s.artist) + '</span><em>' + fmt(s.eta) + '</em></div></div>';
+    return '<div class="slot" data-qid="' + esc(s.qid || '') + '" data-queued="1" data-songopt="1"><img src="' + (s.cover || '') + '" alt=""><div><b>' + esc(s.title) + '</b><span>' + esc(s.artist) + '</span><em>' + fmt(s.eta) + '</em></div></div>';
   }).join('') + (peek ? '<div class="slot peek" data-qid="' + esc(peek.qid || '') + '" data-queued="1"><img src="' + (peek.cover || '') + '" alt=""><div></div></div>' : '');
   $('playBtn').querySelector('span').textContent = st.playing ? 'Pause' : 'Play';
   $('playBtn').querySelector('i').className = 'ico ' + (st.playing ? 'ico-pause' : 'ico-play');
@@ -766,27 +947,300 @@ function playlistTracks() {
   rows.push(...((ui.state && ui.state.queue) || []));
   return rows;
 }
-function renderPlaylist() {
-  const tracks = playlistTracks();
+function playlistStats(tracks) {
+  const artists = new Set(tracks.map(t => t.artist).filter(Boolean));
+  const albums = new Set(tracks.map(t => t.albumId || t.album).filter(Boolean));
+  const years = tracks.map(t => validMusicYear(t.year)).filter(Boolean);
+  const genres = [...new Set(tracks.map(t => t.genre).filter(Boolean))];
   const total = tracks.reduce((n, t) => n + (Number(t.duration) || 0), 0);
-  ui.items = tracks.map(q => ({ ...q, type: 'track' }));
-  const detail = {
-    kind: 'playlist',
-    title: 'Playlist',
-    subtitle: fmtLong(total),
-    cover: (tracks[0] && tracks[0].cover) || '',
-    tracks,
-    page: ui.detail && ui.detail.kind === 'playlist' ? ui.detail.page : 0,
+  return {
+    artists: artists.size,
+    songs: tracks.length,
+    albums: albums.size,
+    start: years.length ? Math.min(...years) : '—',
+    end: years.length ? Math.max(...years) : '—',
+    genre: genres.length === 1 ? genres[0] : (genres.length ? 'Mixed' : '—'),
     total,
-    metaHtml: '<dt>Songs</dt><dd>' + tracks.length + '</dd><dt>Total time</dt><dd>' + fmtLong(total) + '</dd><dt>Status</dt><dd>' + (ui.state && ui.state.playing ? 'Playing' : 'Paused') + '</dd>',
   };
-  if (ui.detail && ui.detail.kind === 'playlist') {
-    if (queueHold) return;
-    ui.detail = detail;
-    renderStage();
+}
+function cachePlaylists(list, full) {
+  ui.playlists = list || [];
+  try {
+    const prev = JSON.parse(localStorage.getItem(PLAYLIST_CACHE) || '{}');
+    const saved = { playlists: ui.playlists, full: full || prev.full || {}, at: Date.now() };
+    if (ui.playlist && ui.playlist.id) saved.full[ui.playlist.id] = ui.playlist;
+    localStorage.setItem(PLAYLIST_CACHE, JSON.stringify(saved));
+  } catch (e) {}
+}
+function readCachedPlaylists() {
+  try { return JSON.parse(localStorage.getItem(PLAYLIST_CACHE) || 'null'); } catch (e) { return null; }
+}
+async function refreshPlaylistIndex() {
+  try {
+    const data = await (await fetch('/api/jukebox/playlists')).json();
+    if (data && data.ok) cachePlaylists(data.playlists || []);
+  } catch (e) {}
+  const cached = readCachedPlaylists();
+  if ((!ui.playlists || !ui.playlists.length) && cached && Array.isArray(cached.playlists) && cached.playlists.length) {
+    const restored = await fetch('/api/jukebox/playlists/sync', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playlists: Object.values(cached.full || {}).length ? Object.values(cached.full) : cached.playlists }),
+    }).then(r => r.json()).catch(() => null);
+    if (restored && restored.ok) cachePlaylists(restored.playlists || []);
+    else ui.playlists = cached.playlists;
+  }
+  return ui.playlists;
+}
+async function loadSavedPlaylist(id) {
+  if (!id) {
+    ui.playlistId = '';
+    ui.playlist = null;
+    ui.playlistPage = 0;
+    renderPlaylist();
     return;
   }
-  showDetail(detail);
+  try {
+    const data = await (await fetch('/api/jukebox/playlists/' + encodeURIComponent(id))).json();
+    if (data && data.ok) {
+      ui.playlistId = id;
+      ui.playlist = data.playlist;
+      ui.playlistPage = 0;
+      ui.playlistSel = 0;
+      cachePlaylists(ui.playlists, { [id]: data.playlist });
+    } else toast((data && data.error) || 'Playlist not found');
+  } catch (e) { toast('Could not load playlist'); }
+  renderPlaylist();
+}
+function currentPlaylistTracks() {
+  if (ui.playlistId && ui.playlist) return ui.playlist.tracks || [];
+  if (ui.playlistId === '__browse') return [];
+  return playlistTracks();
+}
+function openPlaylistSheet(mode, name) {
+  ui.sheetMode = mode;
+  $('playlistSheetTitle').textContent = mode === 'rename' ? 'Rename playlist' : mode === 'create' ? 'New playlist' : 'Save playlist';
+  $('playlistNameInput').value = name || '';
+  $('playlistSheetErr').textContent = '';
+  $('playlistSheetOk').textContent = mode === 'rename' ? 'Rename' : 'Save';
+  $('playlistSheet').classList.remove('hidden');
+  $('playlistNameInput').focus();
+}
+async function submitPlaylistSheet() {
+  const name = $('playlistNameInput').value.trim();
+  if (!name) { $('playlistSheetErr').textContent = 'Enter a playlist name'; return; }
+  try {
+    if (ui.sheetMode === 'rename' && ui.playlistId) {
+      const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+      }).then(x => x.json());
+      if (!r.ok) throw new Error(r.error || 'Rename failed');
+      ui.playlist = r.playlist;
+    } else if (ui.sheetMode === 'create') {
+      const r = await fetch('/api/jukebox/playlists', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, trackIds: [] }),
+      }).then(x => x.json());
+      if (!r.ok) throw new Error(r.error || 'Create failed');
+      ui.playlistId = r.playlist.id;
+      ui.playlist = r.playlist;
+    } else {
+      const body = { name, fromQueue: !ui.playlistId };
+      if (ui.playlistId && ui.playlist) body.trackIds = ui.playlist.trackIds || (ui.playlist.tracks || []).map(t => t.id);
+      const existing = ui.playlists.find(p => p.name.toLowerCase() === name.toLowerCase());
+      let r;
+      if (ui.playlistId) {
+        r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId), {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, trackIds: body.trackIds }),
+        }).then(x => x.json());
+      } else if (existing) {
+        r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(existing.id), {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, fromQueue: true }),
+        }).then(x => x.json());
+      } else {
+        r = await fetch('/api/jukebox/playlists', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, fromQueue: true }),
+        }).then(x => x.json());
+      }
+      if (!r.ok) throw new Error(r.error || 'Save failed');
+      ui.playlistId = r.playlist.id;
+      ui.playlist = r.playlist;
+    }
+    $('playlistSheet').classList.add('hidden');
+    await refreshPlaylistIndex();
+    toast('Playlist saved');
+    renderPlaylist();
+  } catch (e) {
+    $('playlistSheetErr').textContent = e.message || 'Could not save playlist';
+  }
+}
+async function playlistAction(act) {
+  if (act === 'queue') { ui.playlistId = ''; ui.playlist = null; ui.playlistPage = 0; return renderPlaylist(); }
+  if (act === 'browse') { ui.playlistId = '__browse'; ui.playlist = null; ui.playlistPage = 0; return renderPlaylist(); }
+  if (act === 'new') return openPlaylistSheet('create', '');
+  if (act === 'save') return openPlaylistSheet('save', (ui.playlist && ui.playlist.name) || '');
+  if (act === 'rename') return openPlaylistSheet('rename', (ui.playlist && ui.playlist.name) || '');
+  if (act === 'add') {
+    if (!ui.playlistId || ui.playlistId === '__browse') return toast('Open a saved playlist first');
+    ui.addingTo = ui.playlistId;
+    renderAddBanner();
+    $('playlistPickSearch').value = '';
+    renderPlaylistPicker('');
+    $('playlistPickSheet').classList.remove('hidden');
+    return;
+  }
+  if (act === 'browseAdd') {
+    if (!ui.playlistId) return;
+    ui.addingTo = ui.playlistId;
+    renderAddBanner();
+    switchView('songs');
+    return;
+  }
+  if (!ui.playlistId || ui.playlistId === '__browse') {
+    if (act === 'shuffle') {
+      if (!await needPin(() => playlistAction('shuffle'))) return;
+      control('shuffle', { shuffle: !(ui.state && ui.state.shuffle) });
+      return;
+    }
+    if (act === 'clear') {
+      if (!await needPin(() => playlistAction('clear'))) return;
+      control('clear');
+      return;
+    }
+  }
+  if (act === 'shuffle' && ui.playlistId) {
+    const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId) + '/shuffle', { method: 'POST' }).then(x => x.json());
+    if (r && r.ok) { ui.playlist = r.playlist; renderPlaylist(); }
+    return;
+  }
+  if (act === 'clear' && ui.playlistId) {
+    const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId) + '/clear', { method: 'POST' }).then(x => x.json());
+    if (r && r.ok) { ui.playlist = r.playlist; renderPlaylist(); }
+    return;
+  }
+  if (act === 'delete' && ui.playlistId) {
+    const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId), { method: 'DELETE' }).then(x => x.json());
+    if (r && r.ok) { ui.playlistId = ''; ui.playlist = null; await refreshPlaylistIndex(); toast('Playlist deleted'); renderPlaylist(); }
+    return;
+  }
+  if ((act === 'play' || act === 'enqueue') && ui.playlistId) {
+    const body = { mode: act === 'play' ? 'play' : 'queue', pw: ui.hostPw };
+    const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId) + '/load', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-pin': ui.hostPw || '' }, body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401 || data.locked) {
+      needPin(() => playlistAction(act));
+      return;
+    }
+    if (data && data.ok) {
+      if (data.state) applyState(data.state);
+      toast(act === 'play' ? 'Playing playlist' : 'Added to queue');
+    } else toast((data && data.error) || 'Could not load playlist');
+  }
+}
+async function movePlaylistTrack(dir) {
+  if (!ui.playlistId || !ui.playlist) return;
+  const from = ui.playlistSel;
+  const to = from + dir;
+  const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId) + '/move', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }),
+  }).then(x => x.json());
+  if (r && r.ok) { ui.playlist = r.playlist; ui.playlistSel = Math.max(0, Math.min((r.playlist.tracks || []).length - 1, to)); renderPlaylist(); }
+}
+async function removePlaylistTrack(index) {
+  if (!ui.playlistId) return;
+  const r = await fetch('/api/jukebox/playlists/' + encodeURIComponent(ui.playlistId) + '/remove', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ index }),
+  }).then(x => x.json());
+  if (r && r.ok) { ui.playlist = r.playlist; ui.playlistSel = Math.min(ui.playlistSel, Math.max(0, (r.playlist.tracks || []).length - 1)); renderPlaylist(); }
+}
+function renderPlaylistPicker(q) {
+  const needle = String(q || '').trim().toLowerCase();
+  const hits = allTracks().filter(t => !needle || searchIncludes([t.title, t.artist, t.album].join(' '), needle)).slice(0, 40);
+  $('playlistPickHits').innerHTML = hits.map(t =>
+    '<div class="hit" data-id="' + t.id + '"><img src="' + (t.cover || '') + '" alt=""><div><b>' + esc(t.title) + '</b><div>' + esc(t.artist) + '</div></div></div>'
+  ).join('') || '<p>No matches.</p>';
+  $('playlistPickHits').querySelectorAll('.hit').forEach(el => el.onclick = () => addTracksToPlaylist([el.dataset.id]));
+}
+function flipPlaylistTracks(dir) {
+  const tracks = ui.playlistId === '__browse' ? ui.playlists : currentPlaylistTracks();
+  const max = Math.max(0, Math.ceil(tracks.length / PLAYLIST_PAGE()) - 1);
+  const next = Math.max(0, Math.min(max, ui.playlistPage + dir));
+  if (next === ui.playlistPage) return;
+  ui.playlistPage = next;
+  renderPlaylist();
+}
+function renderPlaylist() {
+  if (queueHold && !ui.playlistId) return;
+  hideDetail();
+  hideSearch();
+  $('cube').classList.add('hidden');
+  $('searchView').classList.add('hidden');
+  $('detailView').classList.add('hidden');
+  $('playlistView').classList.remove('hidden');
+  document.body.classList.add('playlistOpen');
+  $('viewLabel').textContent = 'Playlist';
+  document.querySelectorAll('#dock [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === 'playlist'));
+  renderFilterBar();
+  renderAddBanner();
+
+  if (ui.playlistId === '__browse') {
+    const list = ui.playlists || [];
+    const start = ui.playlistPage * PLAYLIST_PAGE();
+    const slice = list.slice(start, start + PLAYLIST_PAGE());
+    $('themeName').textContent = 'Saved';
+    $('rangeLabel').textContent = (list.length ? start + 1 : 0) + '-' + Math.min(list.length, start + slice.length) + ' of ' + list.length + ' playlists';
+    $('plTotal').textContent = String(list.length);
+    $('plCover').src = '';
+    $('plName').textContent = 'Saved playlists';
+    $('plMeta').innerHTML = '<dt>Playlists</dt><dd>' + list.length + '</dd><dt>Queue</dt><dd>' + playlistTracks().length + '</dd>';
+    $('plActions').innerHTML = '<button type="button" data-pl="queue">Queue</button><button type="button" data-pl="new">New</button><button type="button" data-pl="save">Save queue</button>';
+    $('plTracks').innerHTML = slice.map(p => '<div class="pillItem" data-open="' + p.id + '"><span>' + esc(p.name) + '</span><small>' + (p.trackCount || 0) + ' songs</small></div>').join('') || '<p class="emptyFilter">No saved playlists yet.</p>';
+    $('plTracks').querySelectorAll('[data-open]').forEach(el => el.onclick = () => loadSavedPlaylist(el.dataset.open));
+    $('plActions').querySelectorAll('[data-pl]').forEach(b => b.onclick = () => playlistAction(b.dataset.pl));
+    return;
+  }
+
+  const saved = !!(ui.playlistId && ui.playlist);
+  const tracks = currentPlaylistTracks();
+  const stats = playlistStats(tracks);
+  const start = ui.playlistPage * PLAYLIST_PAGE();
+  const slice = tracks.slice(start, start + PLAYLIST_PAGE());
+  const from = tracks.length ? start + 1 : 0;
+  const to = Math.min(tracks.length, start + slice.length);
+  $('themeName').textContent = saved ? ui.playlist.name : 'Queue';
+  $('rangeLabel').textContent = from + '-' + to + ' of ' + tracks.length + ' songs';
+  $('plTotal').textContent = fmtLong(stats.total);
+  $('plCover').src = (tracks[0] && tracks[0].cover) || '';
+  $('plName').textContent = saved ? ui.playlist.name : 'Now playing queue';
+  $('plMeta').innerHTML = '<dt>Artists</dt><dd>' + stats.artists + '</dd><dt>Songs</dt><dd>' + stats.songs + '</dd><dt>Start year</dt><dd>' + stats.start + '</dd><dt>End year</dt><dd>' + stats.end + '</dd><dt>Genre</dt><dd>' + esc(stats.genre) + '</dd><dt>Albums</dt><dd>' + stats.albums + '</dd>';
+  if (saved) {
+    $('plActions').innerHTML = '<button type="button" data-pl="play">Load &amp; Play</button><button type="button" data-pl="enqueue">Add to Queue</button><button type="button" data-pl="shuffle">Shuffle</button><button type="button" data-pl="add">Add songs</button><button type="button" data-pl="browseAdd">Browse add</button><button type="button" data-pl="save">Save</button><button type="button" data-pl="rename">Rename</button><button type="button" data-pl="clear">Delete all</button><button type="button" data-pl="delete">Delete playlist</button><button type="button" data-pl="browse">Playlists</button><button type="button" data-pl="queue">Queue</button>';
+  } else {
+    $('plActions').innerHTML = '<button type="button" data-pl="shuffle">Shuffle</button><button type="button" data-pl="clear">Delete all</button><button type="button" data-pl="save">Save queue</button><button type="button" data-pl="new">New</button><button type="button" data-pl="browse">Playlists</button>';
+  }
+  $('plActions').querySelectorAll('[data-pl]').forEach(b => b.onclick = () => playlistAction(b.dataset.pl));
+  $('plTracks').innerHTML = slice.map((t, i) => {
+    const idx = start + i;
+    const now = !saved && ui.state && ui.state.now && t.qid && ui.state.now.qid === t.qid;
+    const queued = !saved && t.qid && !now;
+    const sel = saved && idx === ui.playlistSel;
+    const edit = saved ? '<span class="plEdit"><button type="button" data-up="' + idx + '">▲</button><button type="button" data-down="' + idx + '">▼</button><button type="button" data-rm="' + idx + '">✕</button></span>' : '';
+    return '<div class="pillItem songBar' + (now || sel ? ' now sel' : '') + '" data-id="' + t.id + '" data-qid="' + (t.qid || '') + '" data-idx="' + idx + '" data-songopt="1"' + (queued ? ' data-queued="1"' : '') + '><img class="thumb" src="' + (t.cover || '') + '" alt=""><div class="songText"><b>' + esc(t.title) + '</b><span>' + esc(t.artist || '') + '</span></div><em class="dur">' + (t.duration ? fmt(t.duration) : '--:--') + '</em>' + edit + '</div>';
+  }).join('') || '<p class="emptyFilter">No songs.</p>';
+  $('plTracks').querySelectorAll('.pillItem').forEach(el => {
+    el.onclick = e => {
+      if (e.target.closest('.plEdit')) return;
+      const idx = Number(el.dataset.idx);
+      if (el.dataset.queued === '1') return;
+      const track = (saved ? (ui.playlist && ui.playlist.tracks) : currentPlaylistTracks())[idx];
+      if (saved) ui.playlistSel = idx;
+      openSongOptions({ id: el.dataset.id, qid: el.dataset.qid, track, playlistIndex: idx, saved });
+    };
+  });
+  $('plTracks').querySelectorAll('[data-up]').forEach(b => b.onclick = e => { e.stopPropagation(); ui.playlistSel = Number(b.dataset.up); movePlaylistTrack(-1); });
+  $('plTracks').querySelectorAll('[data-down]').forEach(b => b.onclick = e => { e.stopPropagation(); ui.playlistSel = Number(b.dataset.down); movePlaylistTrack(1); });
+  $('plTracks').querySelectorAll('[data-rm]').forEach(b => b.onclick = e => { e.stopPropagation(); removePlaylistTrack(Number(b.dataset.rm)); });
 }
 
 async function runSearch(q) {
@@ -819,6 +1273,7 @@ async function runSearch(q) {
     '<div class="hit" data-id="' + h.id + '" data-type="' + h.type + '" data-artist="' + esc(h.artist || '') + '"><img src="' + (h.cover || '') + '" alt=""><div><b>' + esc(h.title) + '</b><div>' + esc(h.artist) + (h.album && h.type !== 'artist' ? ' · ' + esc(h.album) : '') + '</div></div></div>'
   ).join('') || (needle ? '<p>No matches.</p>' : '<p>Type to search songs, artists, and albums.</p>');
   $('searchHits').querySelectorAll('.hit').forEach(el => el.onclick = () => {
+    if (ui.addingTo && el.dataset.type === 'track') return addTracksToPlaylist([el.dataset.id]);
     if (el.dataset.type === 'artist') openArtist(el.dataset.artist);
     else openItem(el.dataset);
   });
@@ -886,7 +1341,7 @@ function applyState(st) {
   if (!queueHold) renderQueue();
   setVol();
   if (ROLE === 'player' && player) player.sync(st, { cut });
-  if (ui.view === 'playlist') renderPlaylist();
+  if (ui.view === 'playlist' && !ui.playlistId) renderPlaylist();
   $('libNote').textContent = (st.library && st.library.note) || '';
   $('statsBox').textContent = 'History: ' + ((st.history || []).map(h => h.title).slice(-5).join(' · ') || 'none yet');
   $('partyToggle').checked = !!st.partyMode;
@@ -908,6 +1363,10 @@ sock.on('tick', t => {
   if (ui.state.now && t.duration) ui.state.now.duration = t.duration;
   if (!queueHold) renderQueue();
 });
+sock.on('playlists', payload => {
+  if (payload && Array.isArray(payload.playlists)) cachePlaylists(payload.playlists);
+  if (ui.view === 'playlist' && ui.playlistId === '__browse') renderPlaylist();
+});
 sock.on('library', payload => {
   const Sync = librarySync();
   if (payload && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library, payload)) return;
@@ -922,11 +1381,12 @@ sock.on('scan', info => {
 });
 
 document.querySelectorAll('#dock [data-view]').forEach(b => b.onclick = () => {
-  if (b.dataset.view === ui.view && !ui.detail && ui.view !== 'search') return;
+  if (b.dataset.view === ui.view && !ui.detail && ui.view !== 'search' && ui.view !== 'playlist') return;
+  if (b.dataset.view === 'playlist') { ui.playlistPage = 0; }
   switchView(b.dataset.view);
 });
-$('prevPage').onclick = () => ui.detail ? flipDetailTracks(-1) : flipTo(ui.page - 1, -1);
-$('nextPage').onclick = () => ui.detail ? flipDetailTracks(1) : flipTo(ui.page + 1, 1);
+$('prevPage').onclick = () => ui.view === 'playlist' && !ui.detail ? flipPlaylistTracks(-1) : ui.detail ? flipDetailTracks(-1) : flipTo(ui.page - 1, -1);
+$('nextPage').onclick = () => ui.view === 'playlist' && !ui.detail ? flipPlaylistTracks(1) : ui.detail ? flipDetailTracks(1) : flipTo(ui.page + 1, 1);
 $('trackPrev').onclick = () => flipDetailTracks(-1);
 $('trackNext').onclick = () => flipDetailTracks(1);
 function goBack() {
@@ -942,6 +1402,10 @@ $('backBtn').onclick = goBack;
 $('detailBack').onclick = goBack;
 $('detailAddAll').onclick = () => {
   if (!ui.detail) return;
+  if (ui.addingTo) {
+    addTracksToPlaylist((ui.detail.tracks || []).map(t => t.id));
+    return;
+  }
   if (ui.detail.kind === 'album') sock.emit('queueAlbum', { id: ui.detail.id }, () => toast('Album queued'));
   else {
     for (const t of ui.detail.tracks) sock.emit('queue', { id: t.id });
@@ -957,16 +1421,19 @@ $('detailDeleteAll').onclick = async () => { if (!await needPin(() => $('detailD
   stage.addEventListener('touchend', e => {
     const dx = e.changedTouches[0].clientX - startX;
     const dy = e.changedTouches[0].clientY - startY;
+    if (ui.view === 'playlist' && Math.abs(dy) > 50) return flipPlaylistTracks(dy < 0 ? 1 : -1);
     if (ui.detail && Math.abs(dy) > 50) return flipDetailTracks(dy < 0 ? 1 : -1);
     if (Math.abs(dx) < 50) return;
-    if (ui.detail) flipDetailTracks(dx < 0 ? 1 : -1);
+    if (ui.view === 'playlist') flipPlaylistTracks(dx < 0 ? 1 : -1);
+    else if (ui.detail) flipDetailTracks(dx < 0 ? 1 : -1);
     else flipTo(ui.page + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
   }, { passive: true });
   stage.addEventListener('wheel', e => {
     if (Math.abs(e.deltaY) < 8 && Math.abs(e.deltaX) < 8) return;
     e.preventDefault();
     const dir = (e.deltaY || e.deltaX) > 0 ? 1 : -1;
-    if (ui.detail) flipDetailTracks(dir);
+    if (ui.view === 'playlist') flipPlaylistTracks(dir);
+    else if (ui.detail) flipDetailTracks(dir);
     else flipTo(ui.page + dir, dir);
   }, { passive: false });
 })();
@@ -1004,8 +1471,26 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
 $('queueConfirmCancel').onclick = closeQueueDelete;
 $('queueConfirmDelete').onclick = confirmQueueDelete;
 $('queueConfirm').addEventListener('click', e => { if (e.target === $('queueConfirm')) closeQueueDelete(); });
+$('songOptClose').onclick = closeSongOptions;
+$('songOptDelete').onclick = deleteSongOption;
+$('songOptPlayNow').onclick = playSongOptionNow;
+$('songOptPlayNext').onclick = playSongOptionNext;
+$('songOptArtistBtn').onclick = () => { const artist = songOpt && songOpt.track && songOpt.track.artist; closeSongOptions(); if (artist) openArtist(artist); };
+$('songOptGenreBtn').onclick = () => { const genre = songOpt && songOpt.track && songOpt.track.genre; closeSongOptions(); if (genre) openGenreDetail(genre); };
+$('songOptYearBtn').onclick = () => { const year = songOpt && validMusicYear(songOpt.track && songOpt.track.year); closeSongOptions(); if (year) openYearGroup(String(year)); };
+$('songOptions').addEventListener('click', e => { if (e.target === $('songOptions')) closeSongOptions(); });
+$('queueStrip').addEventListener('click', e => {
+  const now = e.target.closest('.slot.now[data-songopt="1"]');
+  if (now) openSongOptions({ qid: now.dataset.qid });
+});
 attachQueueGestures($('queueStrip'));
 attachQueueGestures($('detailTracks'));
+attachQueueGestures($('plTracks'));
+$('plPrev').onclick = () => flipPlaylistTracks(-1);
+$('plNext').onclick = () => flipPlaylistTracks(1);
+$('playlistSheetOk').onclick = submitPlaylistSheet;
+$('playlistPickSearch').oninput = () => renderPlaylistPicker($('playlistPickSearch').value);
+$('playlistNameInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitPlaylistSheet(); });
 $('searchInput').oninput = () => runSearch($('searchInput').value);
 $('unlockBtn').onclick = () => {
   const pw = $('pinInput').value;
@@ -1052,6 +1537,7 @@ $('browseMode').value = ui.browse;
 renderLetters();
 buildKeys();
 loadLibrary();
+refreshPlaylistIndex();
 requestBackgroundScan();
 setInterval(() => { if (ui.state && !queueHold) renderQueue(); }, 500);
 addEventListener('keydown', e => {
@@ -1059,8 +1545,8 @@ addEventListener('keydown', e => {
   if (e.key === '/' && document.activeElement !== $('searchInput')) { e.preventDefault(); switchView('search'); }
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') && ui.view !== 'search') return;
   if (ui.view === 'search' && e.target === $('searchInput') && e.key !== 'Escape') return;
-  if (e.key === 'ArrowRight') { e.preventDefault(); ui.detail ? flipDetailTracks(1) : flipTo(ui.page + 1, 1); }
-  if (e.key === 'ArrowLeft') { e.preventDefault(); ui.detail ? flipDetailTracks(-1) : flipTo(ui.page - 1, -1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); ui.view === 'playlist' && !ui.detail ? flipPlaylistTracks(1) : ui.detail ? flipDetailTracks(1) : flipTo(ui.page + 1, 1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); ui.view === 'playlist' && !ui.detail ? flipPlaylistTracks(-1) : ui.detail ? flipDetailTracks(-1) : flipTo(ui.page - 1, -1); }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
     if (ui.detail) return flipDetailTracks(e.key === 'ArrowDown' ? 1 : -1);
@@ -1072,6 +1558,7 @@ addEventListener('keydown', e => {
     const item = visibleItems()[ui.focus];
     if (item) openItem({ id: item.id, type: item.type || 'album' });
   }
+  if (e.key === 'Escape' && songOpt) { closeSongOptions(); return; }
   if (e.key === 'Escape' || e.key === 'Backspace' && ui.detail) goBack();
   if (e.key === 'MediaTrackNext' || e.key === 'MediaNextTrack') {
     e.preventDefault();

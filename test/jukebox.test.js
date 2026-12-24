@@ -5,6 +5,7 @@ const PORT = 4700 + Math.floor(Math.random() * 80), B = 'http://127.0.0.1:' + PO
 let srv;
 const STATE = path.join('/tmp', 'jukebox-state-' + PORT + '-' + process.pid + '.json');
 const LIBRARY = path.join('/tmp', 'jukebox-library-' + PORT + '-' + process.pid + '.json');
+const PLAYLISTS = path.join('/tmp', 'jukebox-playlists-' + PORT + '-' + process.pid + '.json');
 
 function rawGet(urlPath, headers) {
   return new Promise((resolve, reject) => {
@@ -19,8 +20,9 @@ function rawGet(urlPath, headers) {
 test.before(async () => {
   try { require('node:fs').unlinkSync(STATE); } catch (e) {}
   try { require('node:fs').unlinkSync(LIBRARY); } catch (e) {}
+  try { require('node:fs').unlinkSync(PLAYLISTS); } catch (e) {}
   srv = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
-    env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, JUKEBOX_STATE_PATH: STATE, JUKEBOX_LIBRARY_PATH: LIBRARY, JUKEBOX_REFRESH_MS: '3600000', JUKEBOX_SCAN_COOLDOWN_MS: '700', JUKEBOX_SCAN_DELAY_MS: '180', RENDER_GIT_COMMIT: 'abc1234567' },
+    env: { ...process.env, PORT: String(PORT), HOST_PIN: PIN, JUKEBOX_STATE_PATH: STATE, JUKEBOX_LIBRARY_PATH: LIBRARY, JUKEBOX_PLAYLISTS_PATH: PLAYLISTS, JUKEBOX_REFRESH_MS: '3600000', JUKEBOX_SCAN_COOLDOWN_MS: '700', JUKEBOX_SCAN_DELAY_MS: '180', RENDER_GIT_COMMIT: 'abc1234567' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let up = false;
@@ -66,6 +68,7 @@ test('jukebox routes and club hub links', async () => {
   assert.ok(page.includes('id="pillGrid"') && page.includes('id="listHead"') && page.includes('id="themeName"') && page.includes('id="pagePane"'));
   assert.ok(page.includes('id="loadCard"') && page.includes('id="detailAddAll"') && page.includes('Add all') && page.includes('id="cube"'));
   assert.ok(page.includes('id="detailView"') && page.includes('id="searchView"') && page.includes('id="genreBar"') && page.includes('id="detailBack"'));
+  assert.ok(page.includes('id="playlistView"') && page.includes('id="plTracks"') && page.includes('id="playlistSheet"'));
   assert.ok(page.includes('<span>Albums</span>') && page.includes('<span>Artists</span>') && page.includes('<span>Home</span>'));
   assert.ok(page.includes('/jukebox/jukebox.js?v=abc1234567') && page.includes('/jukebox/jukebox.css?v=abc1234567'));
   assert.ok(page.includes('/jukebox/player.js?v=abc1234567'));
@@ -496,6 +499,8 @@ test('jukebox client filters by letter and uses queue gestures', async () => {
   assert.ok(page.includes('Delete from queue') && page.includes('id="queueConfirm"'));
   assert.ok(remote.includes('playQueue') && remote.includes('removeQueue') && remote.includes('data-queued'));
   assert.ok(js.includes("ui.view === 'artists'") && js.includes('cardMeta'));
+  assert.ok(js.includes('openSongOptions') && js.includes('playNext') && js.includes('Playing in:'));
+  assert.ok(page.includes('id="songOptions"') && page.includes('Play as next') && page.includes('Show songs from'));
 });
 
 test('search keyboard has a period key under delete', async () => {
@@ -1245,6 +1250,176 @@ test('player recovers if play() fails during a queued switch', async () => {
   await clock.advance(400);
   assert.equal(player.currentQid(), 'qid-c');
   assert.equal(player.isFading(), false);
+});
+
+test('years browse lists decades first, then years, and skips garbage years', () => {
+  const { Library, buildYearBrowseItems, validMusicYear, decadeLabel } = require('../jukebox/library');
+  assert.equal(validMusicYear(6240), 0);
+  assert.equal(validMusicYear(1978), 1978);
+  assert.equal(decadeLabel(2014), '2010-2019');
+  const grouped = buildYearBrowseItems([
+    { id: 'a', year: 2014, albumId: 'alb-a', cover: 'a' },
+    { id: 'b', year: 1999, albumId: 'alb-b', cover: 'b' },
+    { id: 'c', year: 6240, albumId: 'alb-c', cover: 'c' },
+    { id: 'd', year: 2011, albumId: 'alb-d', cover: 'd' },
+    { id: 'e', year: 2014, albumId: 'alb-e', cover: 'e' },
+  ], []);
+  assert.deepEqual(grouped.map(item => item.title), ['2010-2019', '1990-1999', '2014', '2011', '1999']);
+  assert.equal(grouped.some(item => String(item.title).includes('6240')), false);
+  const lib = new Library();
+  lib.rebuild();
+  const years = lib.browse({ view: 'years' });
+  const decadeIdx = years.findIndex(item => item.type === 'decade');
+  const yearIdx = years.findIndex(item => item.type === 'year');
+  assert.ok(decadeIdx >= 0 && yearIdx > decadeIdx);
+  assert.equal(years.filter(item => item.type === 'decade').every((item, i, arr) => i === 0 || arr[i - 1].year >= item.year), true);
+  assert.equal(years.filter(item => item.type === 'year').every((item, i, arr) => i === 0 || arr[i - 1].year >= item.year), true);
+  const decadeTracks = lib.browse({ view: 'years', group: '2010-2019' });
+  assert.ok(decadeTracks.length >= 1);
+  const yearTracks = require('../jukebox/library').tracksForYearGroup(lib.tracks, lib.albums, '2012');
+  assert.ok(yearTracks.length >= 1);
+  assert.equal(yearTracks.every(t => Number(t.year) === 2012), true);
+});
+
+test('browse pagination and letter filters stay stable for bar views', async () => {
+  const artists = await (await get('/api/jukebox/browse?view=artists')).json();
+  const songs = await (await get('/api/jukebox/browse?view=songs')).json();
+  const genres = await (await get('/api/jukebox/browse?view=genres')).json();
+  const years = await (await get('/api/jukebox/browse?view=years')).json();
+  assert.ok(artists.items.length >= 10);
+  assert.ok(songs.items.length >= 16);
+  assert.ok(genres.items.length >= 4);
+  assert.ok(years.items.length >= 8);
+  const page = songs.items.slice(0, 16);
+  assert.equal(page.length, 16);
+  assert.ok(page[0].duration);
+  const letter = await (await get('/api/jukebox/browse?view=songs&letter=A')).json();
+  assert.equal(letter.items.every(item => String(item.title || '').toUpperCase().startsWith('A')), true);
+  const js = await (await get('/jukebox/jukebox.js')).text();
+  assert.ok(js.includes("BAR_VIEWS") && js.includes('innerWidth <= 640 ? 8 : 16'));
+  const css = await (await get('/jukebox/jukebox.css')).text();
+  assert.ok(css.includes('grid-auto-flow:column') && css.includes('repeat(8,minmax(0,1fr))'));
+});
+
+test('saved playlists support create, save, edit, load, and persist', async () => {
+  const lib = await (await get('/api/jukebox/library')).json();
+  const ids = lib.tracks.slice(0, 4).map(t => t.id);
+  const created = await (await get('/api/jukebox/playlists', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Friday Night', trackIds: ids.slice(0, 2) }),
+  })).json();
+  assert.equal(created.ok, 1);
+  assert.equal(created.playlist.name, 'Friday Night');
+  assert.equal(created.playlist.tracks.length, 2);
+  const id = created.playlist.id;
+  const renamed = await (await get('/api/jukebox/playlists/' + id, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Saturday Night' }),
+  })).json();
+  assert.equal(renamed.playlist.name, 'Saturday Night');
+  const added = await (await get('/api/jukebox/playlists/' + id + '/tracks', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackIds: [ids[2]] }),
+  })).json();
+  assert.equal(added.playlist.tracks.length, 3);
+  const moved = await (await get('/api/jukebox/playlists/' + id + '/move', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: 2, to: 0 }),
+  })).json();
+  assert.equal(moved.playlist.tracks[0].id, ids[2]);
+  const removed = await (await get('/api/jukebox/playlists/' + id + '/remove', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ index: 1 }),
+  })).json();
+  assert.equal(removed.playlist.tracks.length, 2);
+  const shuffled = await (await get('/api/jukebox/playlists/' + id + '/shuffle', { method: 'POST' })).json();
+  assert.equal(shuffled.playlist.tracks.length, 2);
+  const listed = await (await get('/api/jukebox/playlists')).json();
+  assert.equal(listed.playlists.some(p => p.id === id && p.name === 'Saturday Night'), true);
+  const loaded = await (await get('/api/jukebox/playlists/' + id + '/load', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'queue' }),
+  })).json();
+  assert.equal(loaded.ok, 1);
+  const played = await get('/api/jukebox/playlists/' + id + '/load', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-pin': PIN },
+    body: JSON.stringify({ mode: 'play', pw: PIN }),
+  });
+  assert.equal(played.status, 200);
+  const fromQueue = await (await get('/api/jukebox/playlists', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'From Queue', fromQueue: true }),
+  })).json();
+  assert.equal(fromQueue.ok, 1);
+  assert.ok(fromQueue.playlist.tracks.length >= 1);
+  const cleared = await (await get('/api/jukebox/playlists/' + id + '/clear', { method: 'POST' })).json();
+  assert.equal(cleared.playlist.tracks.length, 0);
+  const deleted = await (await get('/api/jukebox/playlists/' + id, { method: 'DELETE' })).json();
+  assert.equal(deleted.ok, 1);
+  const missing = await get('/api/jukebox/playlists/' + id);
+  assert.equal(missing.status, 404);
+  const disk = JSON.parse(require('node:fs').readFileSync(PLAYLISTS, 'utf8'));
+  assert.equal(disk.playlists.some(p => p.name === 'From Queue'), true);
+});
+
+test('song options wait time, delete, play now, and play as next', async () => {
+  const { queueWaitSeconds, formatWait } = require('../jukebox/wait');
+  const waitState = {
+    now: { qid: 'now', duration: 200 },
+    playing: true,
+    playhead: 20,
+    playheadAt: 1000,
+    queue: [
+      { qid: 'q1', duration: 100 },
+      { qid: 'q2', duration: 80 },
+    ],
+  };
+  assert.equal(queueWaitSeconds(waitState, 'now', 1000), 0);
+  assert.equal(queueWaitSeconds(waitState, 'q1', 1000), 180);
+  assert.equal(queueWaitSeconds(waitState, 'q2', 1000), 280);
+  assert.equal(formatWait(112), '01:52');
+
+  await waitIdle();
+  const lib = await (await get('/api/jukebox/library')).json();
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    await new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); });
+    await new Promise(resolve => player.emit('hello', { role: 'player', name: 'Kiosk' }, resolve));
+    await new Promise(resolve => player.emit('queue', { id: lib.tracks[0].id, now: 1 }, resolve));
+    await new Promise(resolve => player.emit('queue', { id: lib.tracks[1].id }, resolve));
+    await new Promise(resolve => player.emit('queue', { id: lib.tracks[2].id }, resolve));
+    await new Promise(resolve => player.emit('queue', { id: lib.tracks[3].id }, resolve));
+    const before = await jukeStatus();
+    assert.ok(before.state.queue.length >= 3);
+    assert.equal(typeof before.state.queue[0].eta, 'number');
+    assert.ok(before.state.queue[1].eta >= before.state.queue[0].eta);
+    const third = before.state.queue[2];
+    const moved = await new Promise(resolve => player.emit('playNext', { qid: third.qid }, resolve));
+    assert.equal(moved.ok, 1);
+    const afterNext = await jukeStatus();
+    assert.equal(afterNext.state.queue[0].qid, third.qid);
+    assert.equal(afterNext.state.now.id, lib.tracks[0].id);
+    const httpNext = await (await get('/api/jukebox/queue/play-next', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qid: afterNext.state.queue[1].qid }),
+    })).json();
+    assert.equal(httpNext.ok, 1);
+    assert.equal(httpNext.state.queue[0].qid, afterNext.state.queue[1].qid);
+    const playTarget = httpNext.state.queue[1];
+    const previousNow = httpNext.state.now;
+    const played = await new Promise(resolve => player.emit('playQueue', { qid: playTarget.qid }, resolve));
+    assert.equal(played.ok, 1);
+    const afterPlay = await jukeStatus();
+    assert.equal(afterPlay.state.now.qid, playTarget.qid);
+    assert.equal(afterPlay.state.queue[0].id, previousNow.id);
+    const victim = afterPlay.state.queue[afterPlay.state.queue.length - 1];
+    const removed = await new Promise(resolve => player.emit('removeQueue', { qid: victim.qid }, resolve));
+    assert.equal(removed.ok, 1);
+    const afterDelete = await jukeStatus();
+    assert.equal(afterDelete.state.queue.some(q => q.qid === victim.qid), false);
+  } finally {
+    player.close();
+  }
 });
 
 test('existing casino root still redirects', async () => {

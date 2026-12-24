@@ -85,14 +85,21 @@ body{position:relative;overflow:hidden}
 .card:hover img,.card:focus-visible img,.card.focus img,.card.sel img{filter:brightness(1.12);outline:3px solid #fff;box-shadow:0 0 0 3px #ff8a1a,0 8px 18px #0008}
 .card.focus,.card.sel{outline:none}
 
-.pillGrid{height:100%;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(8,minmax(0,1fr));gap:7px 18px;padding:2px 8px 10px}
-.pillItem{display:flex;align-items:center;min-width:0;padding:0 16px;border-radius:999px;cursor:pointer;color:#fff8e8;font:700 18px/1.1 sans-serif;letter-spacing:.01em;
-  background:linear-gradient(180deg,#ffe7a8cc,#f0b24acc 42%,#d9841ecc);
-  border:1px solid #fff6;box-shadow:inset 0 1px 0 #fff9,inset 0 -8px 14px #a84a0044,0 4px 10px #0005;
-  text-shadow:0 1px 0 #0005;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pillItem:hover,.pillItem:focus-visible,.pillItem.focus,.pillItem.sel{filter:brightness(1.1);background:linear-gradient(180deg,#ffb347,#ff8a1a);border:2px solid #fff;box-shadow:0 0 0 2px #ff8a1a,inset 0 1px 0 #fff9}
+.pillGrid{height:100%;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(8,minmax(0,1fr));grid-auto-flow:column;gap:7px 18px;padding:2px 8px 14px}
+.pillItem{display:flex;align-items:center;min-width:0;padding:0 16px;border-radius:8px;cursor:pointer;color:#fff;font:700 18px/1.1 sans-serif;letter-spacing:.01em;
+  background:linear-gradient(180deg,#f3d48a,#e0a84a 46%,#c9842a);
+  border:1px solid #f6e2b0;box-shadow:inset 0 1px 0 #fff8,inset 0 -10px 16px #8a3e0040,0 5px 10px #0006;
+  text-shadow:0 1px 1px #0007;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pillItem:hover,.pillItem:focus-visible,.pillItem.focus,.pillItem.sel{filter:brightness(1.08);background:linear-gradient(180deg,#ffe9b0,#f0c060 48%,#d4922e);outline:2px solid #fff6;box-shadow:0 0 0 2px #ffe08a,inset 0 1px 0 #fff9}
 .pillItem small{margin-left:auto;padding-left:10px;font-weight:600;opacity:.8}
-.pillItem img.thumb{width:28px;height:28px;object-fit:cover;border-radius:4px;margin-right:10px;border:1px solid #fff8;flex:0 0 auto}
+.pillItem img.thumb{width:28px;height:28px;object-fit:cover;border-radius:3px;margin-right:10px;border:1px solid #fff8;flex:0 0 auto}
+.pillItem.songBar{padding:3px 12px 3px 6px;gap:10px}
+.pillItem.songBar .songText{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.pillItem.songBar .songText b,.pillItem.songBar .songText span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pillItem.songBar .songText b{font-size:16px;font-weight:800;color:#fff}
+.pillItem.songBar .songText span{font-size:12px;font-weight:600;color:#fff4d8;opacity:.92}
+.pillItem.songBar .dur{flex:0 0 auto;margin-left:8px;font-weight:700;font-size:15px;color:#fff8e8}
+.pillItem.songBar img.thumb{width:34px;height:34px;margin-right:0}
 
 .listView{height:100%;overflow:hidden;padding:4px}
 .listRow{display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;padding:6px;border-bottom:1px solid #ffffff22;cursor:pointer}
@@ -105,8 +112,8 @@ body{position:relative;overflow:hidden}
 #alphaBar{margin:2px 54px 4px;padding:5px 10px;border-radius:10px;background:linear-gradient(180deg,#3a180ccc,#1a0c08ee);border:1px solid #ffd27a44;box-shadow:inset 0 1px 0 #fff2,0 4px 12px #0006;min-height:34px}
 #alphaBar.emptyBar{background:transparent;border-color:transparent;box-shadow:none}
 .genreBar{display:flex;gap:8px;overflow:auto;align-items:center}
-.genreBar button{border:0;border-radius:999px;padding:6px 12px;color:#fff;font-weight:700;cursor:pointer;white-space:nowrap}
-.genreBar button.on{outline:2px solid #fff}
+.genreBar button{border:0;border-radius:6px;padding:6px 12px;color:#fff;font-weight:700;cursor:pointer;white-space:nowrap;background:linear-gradient(180deg,#3a2218,#1a0c08);box-shadow:inset 0 1px 0 #fff2}
+.genreBar button.on{background:linear-gradient(180deg,#ffe7a8,#e0a84a);color:#2a1404;outline:2px solid #fff}
 #letters{display:flex;justify-content:space-between;align-items:center;gap:2px;font:800 15px sans-serif}
 #letters button{flex:1;border:0;background:transparent;color:#fff;padding:5px 0;cursor:pointer;border-radius:999px;min-width:0}
 #letters button.on{background:linear-gradient(180deg,#fff,#ffe08a);color:#3a2200;box-shadow:0 0 10px #ffe08aaa}
@@ -126,7 +133,23 @@ body{position:relative;overflow:hidden}
 .slot .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3aa0ff,#7ad0ff)}
 @keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .slot.empty{opacity:.45}
-.slot[data-queued="1"],.trackRow[data-queued="1"],.listRow[data-queued="1"]{cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.slot[data-queued="1"],.slot[data-songopt="1"],.trackRow[data-queued="1"],.listRow[data-queued="1"],.pillItem[data-songopt="1"]{cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.songOptCard{width:min(760px,96vw);border:3px solid #f0c060;border-radius:10px;overflow:hidden;background:linear-gradient(180deg,#e85a18,#c43a08);box-shadow:0 18px 40px #000c;color:#fff}
+.songOptHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:10px 14px;background:linear-gradient(180deg,#1a1a1a,#0a0a0a)}
+.songOptHead b{display:block;font:800 26px/1.1 Georgia,serif}
+.songOptHead span{display:block;margin-top:4px;font:700 16px/1.2 sans-serif;color:#ffe7b8}
+.songOptHead em{font:800 28px/1 sans-serif;font-style:normal;color:#fff}
+.songOptBody{display:grid;grid-template-columns:140px 1fr 150px;gap:12px;padding:12px}
+.songOptBody img{width:140px;height:140px;object-fit:cover;border:2px solid #fff8;background:#1a0a04}
+.songOptInfo strong{display:block;font-size:18px;margin-bottom:6px}
+.songOptInfo div,.songOptInfo p{margin:0 0 4px;font-size:15px}
+.songOptBtns{display:flex;flex-direction:column;gap:8px}
+.songOptBtns button,.songOptDiscover button{border:2px solid #f0c060;border-radius:8px;background:linear-gradient(180deg,#1a1a1a,#050505);color:#fff;font-weight:800;cursor:pointer}
+.songOptBtns button{min-height:42px;padding:8px 10px}
+.songOptBtns #songOptPlayNext{background:linear-gradient(180deg,#f3d48a,#d4922e);color:#2a1404}
+.songOptDiscover{display:flex;gap:8px;padding:0 12px 12px}
+.songOptDiscover button{flex:1;min-height:52px;padding:6px 8px;background:linear-gradient(180deg,#f3d48a,#d4922e);color:#2a1404;line-height:1.15}
+.songOptDiscover button.hidden{display:none}
 .queueConfirmCard{width:min(420px,100%)}
 .queueConfirmSong{margin:8px 0 14px;font-size:16px;line-height:1.35}
 .queueConfirmSong b{display:block;font-size:20px}
@@ -183,6 +206,27 @@ body{position:relative;overflow:hidden}
 body:has(#searchView:not(.hidden)) .pageArrow{visibility:hidden;pointer-events:none}
 .searchView #searchInput{margin:0}
 .searchView .touchKeys{margin:0}
+.playlistView{position:absolute;inset:0;display:grid;grid-template-columns:minmax(240px,38%) 1fr;gap:14px;padding:6px 8px 10px}
+.plCard{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:10px;overflow:hidden;border:1px solid #f0c87888;box-shadow:0 10px 24px #0008;background:#1a0c08}
+.plTotal{background:linear-gradient(180deg,#1a1a1a,#0a0a0a);color:#fff;text-align:center;font:800 28px/1.2 Georgia,serif;padding:10px 8px;letter-spacing:.04em}
+.plBody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(90px,42%) 1fr;gap:10px;align-items:center;padding:12px;background:linear-gradient(180deg,#f0c878,#d4922e 55%,#b86a18)}
+.plBody img{width:100%;aspect-ratio:1;object-fit:cover;border:3px solid #fff8;border-radius:4px;background:#1a0a04;box-shadow:0 8px 16px #0006}
+.plMeta{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 10px;color:#2a1404;font-size:14px}
+.plMeta dt{font-weight:700;opacity:.8}
+.plMeta dd{margin:0;font-weight:800;text-align:right}
+.plName{padding:6px 10px;background:#2a140c;color:#ffe7b8;font:700 14px/1.2 sans-serif;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plActions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:linear-gradient(180deg,#1a1a1a,#0c0c0c)}
+.plActions button{border:0;border-radius:8px;padding:7px 10px;background:linear-gradient(180deg,#f3d48a,#d4922e);color:#2a1404;font-weight:800;cursor:pointer;font-size:12px}
+.plTracksWrap{min-width:0;min-height:0;display:grid;grid-template-rows:auto 1fr auto;gap:6px}
+.plTracks{min-height:0;display:grid;grid-template-columns:1fr;grid-template-rows:repeat(8,minmax(0,1fr));gap:6px}
+.plTracks .pillItem{width:100%}
+.plTracks .pillItem.now,.plTracks .pillItem.sel{background:linear-gradient(180deg,#fff4cc,#f3d48a 50%,#e8c070);color:#2a1404;text-shadow:none}
+.plTracks .pillItem.now .songText b,.plTracks .pillItem.sel .songText b,.plTracks .pillItem.now .dur,.plTracks .pillItem.sel .dur{color:#2a1404}
+.plEdit{display:flex;gap:4px;margin-left:6px}
+.plEdit button{border:0;border-radius:6px;padding:2px 6px;background:#0005;color:#fff;font-size:12px;cursor:pointer}
+.playlistPickHits{max-height:46dvh;overflow:auto;margin-top:8px}
+.playlistPickHits .hit{cursor:pointer}
+#playlistSheet label{display:block;margin:8px 0}
 .albumDetail{position:fixed;inset:54px 18px 168px;z-index:35;display:grid;grid-template-columns:minmax(240px,34%) 1fr;gap:16px;padding:16px 44px 16px 16px;background:linear-gradient(180deg,#2a1008ee,#140804f2);border:2px solid #ffd27a88;border-radius:16px;box-shadow:0 18px 40px #000a}
 .albumDetail .closeX{z-index:2}
 .albumLeft{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;min-width:0}
@@ -235,8 +279,9 @@ body.remote{background:linear-gradient(#3a1408,#1a0a04);min-height:100dvh;paddin
 
 @media (max-width:980px){
   .grid{grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,1fr)}
-  .pillGrid{grid-template-columns:1fr 1fr;grid-template-rows:repeat(8,minmax(0,1fr))}
+  .pillGrid{grid-template-columns:1fr 1fr;grid-template-rows:repeat(8,minmax(0,1fr));grid-auto-flow:column}
   .pillItem{font-size:15px;padding:0 12px}
+  .playlistView{grid-template-columns:minmax(200px,36%) 1fr;gap:8px}
   #dock{grid-template-columns:repeat(6,1fr)}
   #dock button i{width:44px;height:44px}
   #queueStrip{gap:8px}
@@ -246,8 +291,28 @@ body.remote{background:linear-gradient(#3a1408,#1a0a04);min-height:100dvh;paddin
 }
 @media (max-width:640px){
   .grid{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(4,minmax(0,1fr));gap:6px 8px}
-  .pillGrid{grid-template-columns:1fr;grid-template-rows:repeat(8,minmax(0,1fr));gap:6px;padding:2px 4px 6px}
+  .pillGrid{grid-template-columns:1fr;grid-template-rows:repeat(8,minmax(0,1fr));grid-auto-flow:row;gap:6px;padding:2px 4px 6px}
   .pillItem{font-size:14px;padding:0 12px}
+  .pillItem.songBar .songText b{font-size:14px}
+  body.playlistOpen #queueStrip{display:none}
+  body.playlistOpen #listHead{margin:4px 10px 0;padding:5px 10px}
+  body.playlistOpen #stage{padding-bottom:6px}
+  .playlistView{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:6px;overflow:hidden}
+  .plCard{overflow:visible}
+  .plBody{grid-template-columns:56px 1fr;padding:6px 8px;gap:8px}
+  .plBody img{width:56px;height:56px}
+  .plTotal{font-size:18px;padding:5px}
+  .plName{padding:3px 8px;font-size:12px}
+  .plMeta{font-size:11px;gap:1px 8px}
+  .plActions{padding:5px;gap:4px}
+  .plActions button{padding:5px 7px;font-size:11px}
+  .plTracksWrap{min-height:0;overflow:hidden}
+  .plTracks{grid-template-rows:none;grid-auto-rows:36px;gap:4px;overflow-y:auto}
+  .plTracks .pillItem.songBar{min-height:36px;padding:2px 8px 2px 4px}
+  .plTracks .pillItem.songBar img.thumb{width:24px;height:24px}
+  .plTracks .pillItem.songBar .songText b{font-size:13px}
+  .plTracks .pillItem.songBar .dur{font-size:12px}
+  .trackArrow{height:22px}
   .brand{font-size:18px}
   #topbar{padding:6px 8px;gap:6px}
   .scanBadge{max-width:110px}
@@ -295,4 +360,11 @@ body.remote{background:linear-gradient(#3a1408,#1a0a04);min-height:100dvh;paddin
   .albumRight{border-left:0;padding-left:0}
   .volPop{right:8px;bottom:128px}
   .toast{bottom:132px}
+  .songOptCard{width:min(420px,96vw)}
+  .songOptHead b{font-size:20px}
+  .songOptHead em{font-size:22px}
+  .songOptBody{grid-template-columns:84px 1fr;grid-template-rows:auto auto}
+  .songOptBody img{width:84px;height:84px}
+  .songOptBtns{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr}
+  .songOptDiscover{flex-direction:column}
 }

@@ -21,6 +21,77 @@ function browseLetterName(view, item) {
   return item.title || item.artist;
 }
 
+const YEAR_MIN = 1900;
+const YEAR_MAX = 2035;
+
+function validMusicYear(year) {
+  const y = Number(year) || 0;
+  return y >= YEAR_MIN && y <= YEAR_MAX ? y : 0;
+}
+
+function decadeLabel(year) {
+  const y = validMusicYear(year);
+  if (!y) return '';
+  const start = Math.floor(y / 10) * 10;
+  return start + '-' + (start + 9);
+}
+
+function decadeRange(label) {
+  const m = String(label || '').match(/^(\d{4})-(\d{4})$/);
+  if (!m) return null;
+  const start = Number(m[1]), end = Number(m[2]);
+  if (!validMusicYear(start) || end !== start + 9) return null;
+  return { start, end };
+}
+
+function yearOfTrack(track, albumsById) {
+  const fromTrack = validMusicYear(track && track.year);
+  if (fromTrack) return fromTrack;
+  const album = albumsById && track && track.albumId ? albumsById.get(track.albumId) : null;
+  return validMusicYear(album && album.year);
+}
+
+function buildYearBrowseItems(tracks, albums) {
+  const albumsById = new Map((albums || []).map(a => [a.id, a]));
+  const decades = new Map();
+  const years = new Map();
+  const touch = (map, key, seed, track) => {
+    if (!map.has(key)) map.set(key, { ...seed, albums: new Set(), tracks: 0 });
+    const item = map.get(key);
+    item.tracks += 1;
+    if (track.albumId) item.albums.add(track.albumId);
+    if (!item.cover && track.cover) item.cover = track.cover;
+  };
+  for (const track of tracks || []) {
+    const year = yearOfTrack(track, albumsById);
+    if (!year) continue;
+    const decade = decadeLabel(year);
+    touch(decades, decade, {
+      id: 'dec-' + decade, type: 'decade', title: decade, artist: decade, year: Math.floor(year / 10) * 10, cover: track.cover || '',
+    }, track);
+    touch(years, String(year), {
+      id: 'yr-' + year, type: 'year', title: String(year), artist: String(year), year, cover: track.cover || '',
+    }, track);
+  }
+  const finish = item => ({ ...item, albums: item.albums.size });
+  const decadeItems = [...decades.values()].map(finish).sort((a, b) => (b.year || 0) - (a.year || 0));
+  const yearItems = [...years.values()].map(finish).sort((a, b) => (b.year || 0) - (a.year || 0));
+  return decadeItems.concat(yearItems);
+}
+
+function tracksForYearGroup(tracks, albums, group) {
+  const albumsById = new Map((albums || []).map(a => [a.id, a]));
+  const range = decadeRange(group);
+  const year = validMusicYear(group);
+  return (tracks || []).filter(track => {
+    const y = yearOfTrack(track, albumsById);
+    if (!y) return false;
+    if (range) return y >= range.start && y <= range.end;
+    if (year) return y === year;
+    return false;
+  });
+}
+
 function hay(item) {
   return [item.title, item.artist, item.album, item.genre, item.year].filter(Boolean).join(' ').toLowerCase();
 }
@@ -299,29 +370,31 @@ class Library {
       }
       items = [...map.values()];
     } else if (view === 'years') {
-      const map = new Map();
-      for (const a of this.albums) {
-        const y = a.year || 0;
-        const label = y ? String(y) : 'Unknown';
-        if (q && !label.includes(q) && !matchQuery(a, q)) continue;
-        if (!map.has(label)) map.set(label, { id: 'yr-' + label, type: 'year', title: label, artist: label, year: y, cover: a.cover, albums: 0, tracks: 0 });
-        const item = map.get(label);
-        item.albums++;
-        item.tracks += Number(a.trackCount) || (a.tracks && a.tracks.length) || 0;
-      }
-      items = [...map.values()];
+      items = buildYearBrowseItems(this.tracks, this.albums).filter(item => !q || String(item.title).includes(q));
     } else {
       items = this.albums.filter(a => matchQuery({ title: a.title, artist: a.artist, album: a.title, genre: a.genre, year: a.year }, q)).map(a => ({ ...a, type: 'album' }));
     }
     if (group) {
       if (view === 'albums' || view === 'artists') items = items.filter(it => artistKey(it.artist || it.title) === artistKey(group) || it.title === group);
       if (view === 'genres') items = this.albums.filter(a => (a.genre || 'Library') === group).map(a => ({ ...a, type: 'album' }));
-      if (view === 'years') items = this.albums.filter(a => String(a.year || 'Unknown') === group || String(a.year || 0) === group).map(a => ({ ...a, type: 'album' }));
+      if (view === 'years') {
+        const matched = tracksForYearGroup(this.tracks, this.albums, group);
+        const albumIds = new Set(matched.map(t => t.albumId).filter(Boolean));
+        items = this.albums.filter(a => albumIds.has(a.id) || String(a.year || '') === group || decadeLabel(a.year) === group).map(a => ({ ...a, type: 'album' }));
+      }
       if (opts.artist) items = this.albums.filter(a => artistKey(a.artist) === artistKey(opts.artist)).map(a => ({ ...a, type: 'album' }));
     }
     if (opts.artist && view !== 'songs') items = this.albums.filter(a => artistKey(a.artist) === artistKey(opts.artist)).map(a => ({ ...a, type: 'album' }));
     if (letter && letter !== 'ALL' && letter !== '⚡' && letter !== '~') {
       items = items.filter(it => letterOf(browseLetterName(view, it)) === letter);
+    }
+    if (view === 'years' && !group) {
+      items.sort((a, b) => {
+        const aDec = a.type === 'decade' ? 0 : 1;
+        const bDec = b.type === 'decade' ? 0 : 1;
+        return aDec - bDec || (Number(b.year) || 0) - (Number(a.year) || 0) || Drive.compareLibraryText(a.title, b.title);
+      });
+      return items;
     }
     const key = sort === 'artist' ? 'artist' : sort === 'year' ? 'year' : sort === 'track' ? 'track' : 'title';
     items.sort((a, b) => {
@@ -383,4 +456,7 @@ class Library {
   }
 }
 
-module.exports = { Library, letterOf, matchQuery, foldSearch, artistKey, browseLetterName, driveIsConfigured };
+module.exports = {
+  Library, letterOf, matchQuery, foldSearch, artistKey, browseLetterName, driveIsConfigured,
+  validMusicYear, decadeLabel, decadeRange, buildYearBrowseItems, tracksForYearGroup, YEAR_MIN, YEAR_MAX,
+};
