@@ -53,8 +53,11 @@ export function App() {
   const [quantize, setQuantize] = useState(true)
 
   useEffect(() => {
-    void catalog.load().catch(() => engine.flash('This browser blocked local storage for the library.'))
-    void restoreGdriveSettings()
+    void catalog.load()
+      .catch(() => engine.flash('This browser blocked local storage for the library.'))
+      .then(() => restoreGdriveSettings())
+      .then(() => catalog.bootstrapHostDrive())
+      .catch(() => undefined)
     void completeGraphRedirect()
       .then((message) => {
         if (!message) return

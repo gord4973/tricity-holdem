@@ -13,11 +13,14 @@ import {
   gdriveCredentialsSaved,
   gdriveFolderId,
   gdriveFolderLabel,
+  gdriveKeyFromHost,
   gdriveOpenUrl,
   linkGdriveFolder,
   linkedGdriveFolderName,
+  loadHostDriveConfig,
   readDriveIndex,
   restoreGdriveSettings,
+  subscribeGdriveSettings,
   saveGdriveApiKey,
   saveGdriveAuthMode,
   saveGdriveClientId,
@@ -54,6 +57,7 @@ export function GoogleDrivePanel({
   const [setupOpen, setSetupOpen] = useState(() => !gdriveCredentialsSaved())
   const [showKey, setShowKey] = useState(false)
   const [savedOnDevice, setSavedOnDevice] = useState(() => gdriveCredentialsSaved())
+  const [hostLoaded, setHostLoaded] = useState(() => gdriveKeyFromHost())
   const revision = useCatalogRevision()
   const abortRef = useRef<AbortController | null>(null)
   const picker = folderPickerSupported()
@@ -66,17 +70,24 @@ export function GoogleDrivePanel({
 
   useEffect(() => {
     let cancel = false
-    void restoreGdriveSettings().then(() => {
+    const syncFromStore = () => {
       if (cancel) return
       setApiKey(gdriveApiKey())
       setClientId(gdriveClientId())
       setFolderInput(gdriveOpenUrl() || gdriveFolderId())
       setMode(gdriveAuthMode())
       setSavedOnDevice(gdriveCredentialsSaved())
+      setHostLoaded(gdriveKeyFromHost())
       setSetupOpen(!gdriveCredentialsSaved())
-    })
+    }
+    const unsubscribe = subscribeGdriveSettings(syncFromStore)
+    void restoreGdriveSettings()
+      .then(() => loadHostDriveConfig())
+      .then(() => catalog.bootstrapHostDrive())
+      .then(syncFromStore)
     return () => {
       cancel = true
+      unsubscribe()
     }
   }, [])
 
@@ -123,6 +134,7 @@ export function GoogleDrivePanel({
 
   function rememberSaved() {
     setSavedOnDevice(gdriveCredentialsSaved())
+    setHostLoaded(gdriveKeyFromHost())
     setSetupOpen(!gdriveCredentialsSaved())
   }
 
@@ -289,6 +301,7 @@ export function GoogleDrivePanel({
             Google API key
             {savedOnDevice && gdriveApiKey() ? <span className="gd-saved" data-testid="gdrive-saved">Saved on this device</span> : null}
           </span>
+          {hostLoaded ? <span className="gd-host" data-testid="gdrive-host-key">Auto-loaded from the TriCity Club server</span> : null}
           <span className="gd-key-row">
             <input
               data-testid="gdrive-key"
@@ -372,6 +385,7 @@ export function GoogleDrivePanel({
               setApiKey('')
               setClientId('')
               setSavedOnDevice(false)
+              setHostLoaded(false)
               setSetupOpen(true)
               return 'Cleared the saved Google Drive API key and client ID on this device.'
             })}
