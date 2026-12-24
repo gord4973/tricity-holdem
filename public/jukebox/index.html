@@ -28,6 +28,7 @@
     </header>
 
     <div id="setupBanner" class="setupBanner hidden"></div>
+    <div id="addBanner" class="setupBanner hidden"></div>
 
     <div id="listHead">
       <button type="button" class="detailBack hidden" id="detailBack" aria-label="Back">‹</button>
@@ -71,6 +72,22 @@
           <div id="searchHits" class="searchHits"></div>
           <input id="searchInput" type="search" placeholder="Artist, album, or song" autocomplete="off">
           <div id="touchKeys" class="touchKeys"></div>
+        </div>
+        <div id="playlistView" class="playlistView hidden">
+          <aside class="plCard">
+            <div class="plTotal" id="plTotal">00:00:00</div>
+            <div class="plBody">
+              <img id="plCover" alt="">
+              <dl id="plMeta" class="plMeta"></dl>
+            </div>
+            <div class="plName" id="plName">Queue</div>
+            <div class="plActions" id="plActions"></div>
+          </aside>
+          <div class="plTracksWrap">
+            <button type="button" class="trackArrow up" id="plPrev" aria-label="Previous playlist tracks">⌃</button>
+            <div id="plTracks" class="plTracks"></div>
+            <button type="button" class="trackArrow down" id="plNext" aria-label="Next playlist tracks">⌄</button>
+          </div>
         </div>
         <div class="glassReflect" aria-hidden="true"></div>
       </div>
@@ -166,6 +183,61 @@
         <button type="button" data-close="pinSheet">Cancel</button>
       </div>
       <p id="pinErr" class="err"></p>
+    </div>
+  </div>
+
+  <div id="playlistSheet" class="sheet hidden">
+    <div class="sheetCard">
+      <button type="button" class="closeX" data-close="playlistSheet">✕</button>
+      <h2 id="playlistSheetTitle">Save playlist</h2>
+      <label>Playlist name <input id="playlistNameInput" type="text" maxlength="80" autocomplete="off"></label>
+      <div class="rowBtns">
+        <button type="button" id="playlistSheetOk">Save</button>
+        <button type="button" data-close="playlistSheet">Cancel</button>
+      </div>
+      <p id="playlistSheetErr" class="err"></p>
+    </div>
+  </div>
+
+  <div id="playlistPickSheet" class="sheet hidden">
+    <div class="sheetCard">
+      <button type="button" class="closeX" data-close="playlistPickSheet">✕</button>
+      <h2>Add songs</h2>
+      <input id="playlistPickSearch" type="search" placeholder="Search songs to add" autocomplete="off">
+      <div id="playlistPickHits" class="playlistPickHits"></div>
+    </div>
+  </div>
+
+  <div id="songOptions" class="sheet hidden">
+    <div class="songOptCard" role="dialog" aria-modal="true" aria-labelledby="songOptTitle">
+      <div class="songOptHead">
+        <div>
+          <b id="songOptTitle"></b>
+          <span id="songOptArtist"></span>
+        </div>
+        <em id="songOptDur">00:00</em>
+      </div>
+      <div class="songOptBody">
+        <img id="songOptCover" alt="">
+        <div class="songOptInfo">
+          <strong id="songOptAlbum"></strong>
+          <div>Genre: <span id="songOptGenre">—</span></div>
+          <div>Year: <span id="songOptYear">—</span></div>
+          <p id="songOptStatus">Is already in the playlist</p>
+          <p id="songOptWait">Playing in: 00:00</p>
+        </div>
+        <div class="songOptBtns">
+          <button type="button" id="songOptDelete">Delete</button>
+          <button type="button" id="songOptPlayNow">Play now</button>
+          <button type="button" id="songOptPlayNext">Play as next</button>
+          <button type="button" id="songOptClose">Close</button>
+        </div>
+      </div>
+      <div class="songOptDiscover">
+        <button type="button" id="songOptArtistBtn">Show songs from<br>Same artist</button>
+        <button type="button" id="songOptGenreBtn">Show songs from<br>Same genre</button>
+        <button type="button" id="songOptYearBtn">Show songs from<br>Same year</button>
+      </div>
     </div>
   </div>
 
