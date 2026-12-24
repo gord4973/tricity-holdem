@@ -54,6 +54,8 @@ type SamplePlayer = {
   volume: number
   creating: Promise<void> | null
   lastPlayCommandAt: number
+  entered: boolean
+  lastSeekAt: number
 }
 
 const DECK_EMBED_HOST: Record<DeckId, string> = {
@@ -79,6 +81,8 @@ const sample: SamplePlayer = {
   volume: 80,
   creating: null,
   lastPlayCommandAt: 0,
+  entered: false,
+  lastSeekAt: 0,
 }
 
 let apiPromise: Promise<YoutubeNamespace> | null = null
@@ -285,6 +289,10 @@ export function youtubeDeckDuration(id: DeckId) {
   }
 }
 
+export function youtubeDeckVideoId(id: DeckId) {
+  return decks[id].videoId || ''
+}
+
 export async function prepareYoutubeSampler() {
   if (!sample.host) return
   await ensureSamplePlayer()
@@ -305,11 +313,14 @@ export async function playYoutubeSample(options: {
   sample.padIndex = options.padIndex
   sample.volume = options.volume
   sample.wantPlay = true
+  sample.entered = false
+  sample.lastSeekAt = Date.now()
   sample.lastPlayCommandAt = Date.now()
   if (dualPlay) scheduleKeepAlive()
   await ensureSamplePlayer()
   const player = sample.player
   if (!player || !sample.ready) throw new Error('YouTube sampler is not ready yet.')
+  if (!sample.wantPlay || sample.padIndex !== options.padIndex) return
   player.setVolume(Math.max(0, Math.min(100, Math.round(sample.volume))))
   if (typeof player.loadVideoById === 'function') {
     player.loadVideoById({ videoId: options.videoId, startSeconds: options.inSec })
@@ -321,6 +332,7 @@ export async function playYoutubeSample(options: {
 
 export function stopYoutubeSample() {
   sample.wantPlay = false
+  sample.entered = false
   try {
     sample.player?.pauseVideo()
   } catch {
@@ -496,15 +508,33 @@ function startSamplePoll() {
     try {
       const time = player.getCurrentTime() || 0
       const state = player.getPlayerState()
+      const inside = time >= sample.inSec - 0.08 && time < sample.outSec - 0.02
+      // YouTube keeps reporting the previous clock for a short time after loadVideoById.
+      // A leftover time past OUT must not count as the end of this slice.
+      if (!sample.entered) {
+        if (inside && (state === 1 || state === 3)) {
+          sample.entered = true
+        } else {
+          if (Date.now() - sample.lastSeekAt > 180) {
+            player.seekTo(sample.inSec, true)
+            sample.lastSeekAt = Date.now()
+          }
+          if (state !== 1 && state !== 3) player.playVideo()
+          sampleListener?.(sample.padIndex, sample.inSec, state === 1 || state === 3, false)
+          return
+        }
+      }
       if (time + 0.02 < sample.inSec && state === 1) player.seekTo(sample.inSec, true)
       if (time >= sample.outSec - 0.05) {
         if (sample.loop) {
           player.seekTo(sample.inSec, true)
+          sample.lastSeekAt = Date.now()
           if (state !== 1) player.playVideo()
           sampleListener?.(sample.padIndex, sample.inSec, true, false)
           return
         }
         sample.wantPlay = false
+        sample.entered = false
         player.pauseVideo()
         const padIndex = sample.padIndex
         stopSamplePoll()
