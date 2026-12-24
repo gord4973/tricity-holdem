@@ -116,14 +116,86 @@ function yieldTick() {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-function createYielder(budgetMs) {
-  const budget = Math.max(8, Number(budgetMs) || 20);
+function createYielder(budgetMs, everyN) {
+  const budget = Math.max(8, Number(budgetMs) || 16);
+  const batch = Math.max(50, Number(everyN) || 200);
   let slice = Date.now();
+  let count = 0;
   return async function yieldIfNeeded(force) {
-    if (!force && Date.now() - slice < budget) return;
+    count += 1;
+    if (!force && count < batch && Date.now() - slice < budget) return;
+    count = 0;
     await yieldTick();
     slice = Date.now();
   };
+}
+
+function slimDriveFile(file) {
+  if (!file) return { id: '', name: '', mimeType: 'application/octet-stream', size: 0 };
+  const name = String(file.name || '');
+  return {
+    id: String(file.id || ''),
+    name,
+    mimeType: file.mimeType || mimeFromName(name),
+    size: Number(file.size) || 0,
+  };
+}
+
+async function sortAsync(items, compare) {
+  const list = items || [];
+  if (list.length < 2) return list;
+  let src = list;
+  let dst = list.slice();
+  for (let width = 1; width < list.length; width *= 2) {
+    for (let i = 0; i < list.length; i += 2 * width) {
+      const mid = Math.min(i + width, list.length);
+      const end = Math.min(i + 2 * width, list.length);
+      let left = i;
+      let right = mid;
+      let out = i;
+      while (left < mid && right < end) {
+        dst[out++] = compare(src[left], src[right]) <= 0 ? src[left++] : src[right++];
+      }
+      while (left < mid) dst[out++] = src[left++];
+      while (right < end) dst[out++] = src[right++];
+    }
+    const swap = src;
+    src = dst;
+    dst = swap;
+    await yieldTick();
+  }
+  if (src !== list) {
+    for (let i = 0; i < list.length; i++) list[i] = src[i];
+  }
+  return list;
+}
+
+async function stringifyJsonAsync(value) {
+  if (Array.isArray(value)) {
+    const parts = ['['];
+    for (let i = 0; i < value.length; i++) {
+      if (i) parts.push(',');
+      parts.push(JSON.stringify(value[i]));
+      if (i && i % 200 === 0) await yieldTick();
+    }
+    parts.push(']');
+    return parts.join('');
+  }
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value);
+    const parts = ['{'];
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (i) parts.push(',');
+      parts.push(JSON.stringify(key) + ':');
+      const child = value[key];
+      parts.push(Array.isArray(child) ? await stringifyJsonAsync(child) : JSON.stringify(child));
+      if (i && i % 8 === 0) await yieldTick();
+    }
+    parts.push('}');
+    return parts.join('');
+  }
+  return JSON.stringify(value);
 }
 
 function isTransientDriveError(status, message) {
@@ -172,7 +244,7 @@ async function listChildrenApi(parentId) {
       }
     }
     if (lastErr) throw lastErr;
-    for (const f of (page && page.files) || []) files.push(f);
+    for (const f of (page && page.files) || []) files.push(slimDriveFile(f));
     pageToken = (page && page.nextPageToken) || '';
   } while (pageToken);
   return files;
@@ -244,6 +316,7 @@ async function walkFolder(rootId, onProgress) {
   const queue = [{ id: rootId, path: [] }];
   const seen = new Set();
   let folders = 0;
+  if (onProgress) onProgress({ folders, files: files.length, queued: queue.length });
   while (queue.length) {
     const batch = queue.splice(0, 4);
     const listed = await Promise.all(batch.map(async node => {
@@ -255,13 +328,14 @@ async function walkFolder(rootId, onProgress) {
     for (const { node, files: kids } of listed) {
       folders++;
       for (const f of kids) {
-        const mime = f.mimeType || mimeFromName(f.name);
-        if (mime === FOLDER_MIME) queue.push({ id: f.id, path: node.path.concat(f.name) });
-        else files.push({ ...f, mimeType: mime, path: node.path.concat(f.name) });
+        const slim = slimDriveFile(f);
+        if (slim.mimeType === FOLDER_MIME) queue.push({ id: slim.id, path: node.path.concat(slim.name) });
+        else files.push({ ...slim, path: node.path.concat(slim.name) });
       }
       if (onProgress) onProgress({ folders, files: files.length, queued: queue.length });
-      if (files.length && files.length % 400 === 0) await yieldTick();
+      if (files.length && files.length % 200 === 0) await yieldTick();
     }
+    await yieldTick();
     if (folders > 8000 || files.length > 40000) break;
   }
   return files;
@@ -571,14 +645,49 @@ function preferArtistName(current, candidate) {
 
 function canonicalizeArtists(albums, tracks) {
   const best = new Map();
-  for (const item of [...(tracks || []), ...(albums || [])]) {
+  const consider = item => {
     const key = artistKey(item && item.artist);
-    if (!key) continue;
+    if (!key) return;
     best.set(key, preferArtistName(best.get(key), item.artist));
-  }
-  for (const item of [...(tracks || []), ...(albums || [])]) {
+  };
+  for (const item of tracks || []) consider(item);
+  for (const item of albums || []) consider(item);
+  const apply = item => {
     const key = artistKey(item && item.artist);
     if (key && best.has(key)) item.artist = best.get(key);
+  };
+  for (const item of tracks || []) apply(item);
+  for (const item of albums || []) apply(item);
+  return best;
+}
+
+async function canonicalizeArtistsAsync(albums, tracks) {
+  const yieldIfNeeded = createYielder(16, 200);
+  const best = new Map();
+  const consider = item => {
+    const key = artistKey(item && item.artist);
+    if (!key) return;
+    best.set(key, preferArtistName(best.get(key), item.artist));
+  };
+  for (const item of tracks || []) {
+    consider(item);
+    await yieldIfNeeded();
+  }
+  for (const item of albums || []) {
+    consider(item);
+    await yieldIfNeeded();
+  }
+  const apply = item => {
+    const key = artistKey(item && item.artist);
+    if (key && best.has(key)) item.artist = best.get(key);
+  };
+  for (const item of tracks || []) {
+    apply(item);
+    await yieldIfNeeded();
+  }
+  for (const item of albums || []) {
+    apply(item);
+    await yieldIfNeeded();
   }
   return best;
 }
@@ -664,13 +773,26 @@ function albumIsCompilation(album, tracksById) {
 
 function displayArtistName(key, tracks, albums) {
   let name = '';
-  for (const item of [...(tracks || []), ...(albums || [])]) {
+  for (const item of tracks || []) {
+    if (artistKey(item && item.artist) === key) name = preferArtistName(name, item.artist);
+  }
+  for (const item of albums || []) {
     if (artistKey(item && item.artist) === key) name = preferArtistName(name, item.artist);
   }
   return name;
 }
 
-function pickMergedAlbumArtist(groupAlbums, albumTracks, allTracks) {
+function buildLibraryArtistIndex(tracks) {
+  const libraryArtists = new Map();
+  for (const track of tracks || []) {
+    const key = artistKey(track && track.artist);
+    if (!key || isCompilationArtist(track.artist)) continue;
+    libraryArtists.set(key, preferArtistName(libraryArtists.get(key), track.artist));
+  }
+  return libraryArtists;
+}
+
+function pickMergedAlbumArtist(groupAlbums, albumTracks, allTracks, libraryArtists) {
   const titleKeys = new Set();
   for (const album of groupAlbums || []) {
     titleKeys.add(normalizeAlbumTitle(album.title));
@@ -692,15 +814,13 @@ function pickMergedAlbumArtist(groupAlbums, albumTracks, allTracks) {
     return displayArtistName(ranked[0][0], albumTracks, groupAlbums) || ranked[0][0];
   }
 
-  const libraryArtists = new Map();
-  for (const track of allTracks || []) {
-    const key = artistKey(track && track.artist);
-    if (!key || isCompilationArtist(track.artist)) continue;
-    if (titleKeys.has(normalizeAlbumTitle(track.artist))) continue;
-    libraryArtists.set(key, preferArtistName(libraryArtists.get(key), track.artist));
-  }
+  const index = libraryArtists || buildLibraryArtistIndex(allTracks);
+  const haystacks = (albumTracks || []).map(track => ' ' + normalizeAlbumTitle(track && track.artist) + ' ');
   const featured = [];
-  for (const [key, name] of libraryArtists) {
+  for (const [key, name] of index) {
+    const needle = normalizeAlbumTitle(name);
+    if (needle.length < 3 || titleKeys.has(needle)) continue;
+    if (!haystacks.some(hay => hay.includes(' ' + needle + ' '))) continue;
     let score = 0;
     let contained = 0;
     for (const track of albumTracks || []) {
@@ -761,6 +881,7 @@ function consolidateAlbums(albums, tracks) {
   const albumList = (albums || []).map(a => ({ ...a, tracks: (a.tracks || []).slice() }));
   const trackList = (tracks || []).map(t => ({ ...t }));
   const tracksById = new Map(trackList.map(t => [t.id, t]));
+  const libraryArtists = buildLibraryArtistIndex(trackList);
   const items = albumList.map(album => ({
     album,
     titleKey: normalizeAlbumTitle(album.title),
@@ -853,7 +974,7 @@ function consolidateAlbums(albums, tracks) {
       }
     }
 
-    artist = pickMergedAlbumArtist(group.map(item => item.album), chosen, trackList);
+    artist = pickMergedAlbumArtist(group.map(item => item.album), chosen, trackList, libraryArtists);
     const merged = {
       ...primary,
       title: displayAlbumTitle(title) || title,
@@ -913,6 +1034,7 @@ async function consolidateAlbumsAsync(albums, tracks) {
     await yieldIfNeeded();
   }
   const tracksById = new Map(trackList.map(t => [t.id, t]));
+  const libraryArtists = buildLibraryArtistIndex(trackList);
   const items = [];
   for (const album of albumList) {
     items.push({
@@ -938,10 +1060,13 @@ async function consolidateAlbumsAsync(albums, tracks) {
     await yieldIfNeeded();
   }
   for (const idxs of byTitle.values()) {
+    let checks = 0;
     for (let a = 0; a < idxs.length; a++) {
       for (let b = a + 1; b < idxs.length; b++) {
         const i = idxs[a], j = idxs[b];
         if (shouldUnionAlbums(items[i], items[j])) union(i, j);
+        checks += 1;
+        if (checks % 400 === 0) await yieldIfNeeded(true);
       }
     }
     await yieldIfNeeded();
@@ -1012,7 +1137,7 @@ async function consolidateAlbumsAsync(albums, tracks) {
       }
     }
 
-    artist = pickMergedAlbumArtist(group.map(item => item.album), chosen, trackList);
+    artist = pickMergedAlbumArtist(group.map(item => item.album), chosen, trackList, libraryArtists);
     const merged = {
       ...primary,
       title: displayAlbumTitle(title) || title,
@@ -1180,7 +1305,7 @@ function buildLibrary(files) {
 }
 
 async function buildLibraryAsync(files) {
-  const yieldIfNeeded = createYielder(20);
+  const yieldIfNeeded = createYielder(16, 200);
   const byDir = new Map();
   for (const f of files || []) {
     addFileToLibraryBuckets(byDir, f);
@@ -1192,7 +1317,7 @@ async function buildLibraryAsync(files) {
     indexLibraryBucket(dir, bucket, albums, tracks);
     await yieldIfNeeded();
   }
-  canonicalizeArtists(albums, tracks);
+  await canonicalizeArtistsAsync(albums, tracks);
   await yieldIfNeeded(true);
   return consolidateAlbumsAsync(albums, tracks);
 }
@@ -1284,7 +1409,8 @@ async function indexLibrary(onProgress) {
 module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE, PLAYLIST_RE,
   listChildren, listChildrenApi, listChildrenPublic, isTransientDriveError,
-  isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, preferArtistName,
+  isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, canonicalizeArtistsAsync, preferArtistName,
+  slimDriveFile, stringifyJsonAsync, sortAsync, yieldTick,
   cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary, buildLibraryAsync,
   parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums, consolidateAlbumsAsync,
   isGenericAlbumTitle, isYearAlbumTitle, pickMergedAlbumArtist, compareLibraryText,

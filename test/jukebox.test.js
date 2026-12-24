@@ -1007,6 +1007,17 @@ test('client with a Drive library ignores transient demo payloads during a scan'
   assert.equal(Sync.shouldIgnoreLibraryPayload(drive, { demo: false, scanning: true, tracks: drive.tracks, albums: drive.albums }), false);
   assert.equal(Sync.shouldShowDriveSearchOverlay(null, { driveConfigured: true, scanning: true, demo: false, tracks: [] }), true);
   assert.equal(Sync.shouldShowDriveSearchOverlay(drive, demoScan), false);
+  assert.equal(Sync.formatScanProgress(null), 'Connecting to Google Drive…');
+  assert.equal(Sync.formatScanProgress({ folders: 0, files: 0, queued: 1 }), 'Connecting to Google Drive…');
+  assert.equal(Sync.formatScanProgress({ folders: 1581, files: 22057, queued: 650 }), '1,581 folders · 22,057 files found · 650 left');
+  assert.equal(Sync.formatScanProgress({ folders: 2231, files: 26782, queued: 0 }), '2,231 folders · 26,782 files');
+  assert.equal(Sync.formatScanProgress({ folders: 12, files: 0, queued: 0 }), 'Finishing up…');
+  assert.equal(Sync.scanProgressPercent({ folders: 0, files: 0, queued: 0 }, true), 4);
+  assert.equal(Sync.scanProgressPercent({ folders: 1581, queued: 650 }, true), Math.max(4, Math.min(96, (1581 / (1581 + 650)) * 100)));
+  assert.equal(Sync.scanProgressPercent({ folders: 2231, queued: 0 }, true), 96);
+  assert.equal(Sync.scanProgressPercent({ folders: 10, queued: 10 }, false), 100);
+  assert.equal(Sync.scanBadgeLabel({ scanning: true, progress: { folders: 1581, files: 22057, queued: 650 } }), 'Checking Drive… 1,581 folders');
+  assert.equal(Sync.scanBadgeLabel({ scanning: true, progress: { folders: 0, files: 0, queued: 1 } }), 'Checking Drive…');
 
   const store = {
     data: {},
@@ -1019,6 +1030,49 @@ test('client with a Drive library ignores transient demo payloads during a scan'
   assert.equal(cached.tracks[0].id, 'trk-drive');
   store.setItem = () => { throw new Error('quota'); };
   assert.equal(Sync.writeCachedDriveLibrary(drive, store), false);
+});
+
+test('library scan exposes live Drive folder and file progress', async () => {
+  const { Library } = require('../jukebox/library');
+  let release;
+  const seen = [];
+  const lib = new Library({
+    driveConfigured: true,
+    scanDelayMs: 0,
+    indexLibrary: async onProgress => {
+      onProgress({ folders: 12, files: 40, queued: 8 });
+      seen.push({ ...lib.status().progress, scanning: lib.scanning });
+      await new Promise(resolve => { release = resolve; });
+      onProgress({ folders: 20, files: 90, queued: 0 });
+      seen.push({ ...lib.status().progress, scanning: lib.scanning });
+      return {
+        ok: 1,
+        albums: [{ id: 'alb-drive', title: 'Drive Album', artist: 'Drive Artist', tracks: ['trk-drive'], trackCount: 1, cover: '' }],
+        tracks: [{ id: 'trk-drive', title: 'Drive Song', artist: 'Drive Artist', album: 'Drive Album', albumId: 'alb-drive', cover: '', url: '/x' }],
+        note: 'drive',
+        files: 90,
+      };
+    },
+  });
+  const pending = lib.scan();
+  for (let i = 0; i < 40 && !release; i++) await sleep(10);
+  assert.equal(lib.scanning, true);
+  assert.deepEqual(lib.status().progress, { folders: 12, files: 40, queued: 8 });
+  release();
+  await pending;
+  assert.equal(lib.scanning, false);
+  assert.equal(lib.status().progress, null);
+  assert.equal(seen[0].folders, 12);
+  assert.equal(seen[1].queued, 0);
+});
+
+test('jukebox page includes a live Drive scan progress readout', async () => {
+  const page = await (await get('/jukebox')).text();
+  assert.ok(page.includes('id="loadProgress"'));
+  const js = await (await get('/jukebox/jukebox.js')).text();
+  assert.ok(js.includes('formatScanProgress') && js.includes('/api/jukebox/status') && js.includes('scanProgressPercent'));
+  const css = await (await get('/jukebox/jukebox.css')).text();
+  assert.ok(css.includes('loadShimmer') && css.includes('.loadProgress'));
 });
 
 test('jukebox stylesheet keeps a filled portrait stage and compact chrome', async () => {

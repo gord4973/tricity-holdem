@@ -182,12 +182,19 @@ module.exports = function attach({ app, io, pwOk }) {
     return { ok: 1, cooldownMs: AUTO_SCAN_COOLDOWN_MS, ...lib.status(), ...rest };
   }
 
+  function emitScanProgress(reason, force) {
+    if (!lib.scanning) return;
+    nsp.emit('scan', publicScan({ scanning: 1, reason, force: force ? 1 : 0, note: 'Checking Drive for new music…' }));
+  }
+
   async function runScan({ force, reason }) {
     const beforeFp = await catalogFingerprintAsync();
     const beforeMode = lib.mode;
     const beforeTracks = new Set(lib.tracks.map(t => t.id));
     const beforeAlbums = new Set(lib.albums.map(a => a.id));
     nsp.emit('scan', publicScan({ scanning: 1, reason, force: force ? 1 : 0, note: 'Checking Drive for new music…' }));
+    const progressTimer = setInterval(() => emitScanProgress(reason, force), 1000);
+    if (progressTimer.unref) progressTimer.unref();
     try {
       const status = await lib.scan();
       await new Promise(resolve => setImmediate(resolve));
@@ -213,7 +220,7 @@ module.exports = function attach({ app, io, pwOk }) {
       });
       nsp.emit('scan', result);
       await new Promise(resolve => setImmediate(resolve));
-      nsp.emit('library', changed ? lib.catalog() : lib.status());
+      nsp.emit('library', lib.status());
       emitState();
       return result;
     } catch (e) {
@@ -221,6 +228,8 @@ module.exports = function attach({ app, io, pwOk }) {
       nsp.emit('scan', result);
       emitState();
       return result;
+    } finally {
+      clearInterval(progressTimer);
     }
   }
 
@@ -359,7 +368,11 @@ module.exports = function attach({ app, io, pwOk }) {
   }
 
   app.get('/api/jukebox/status', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, ...lib.status(), state: snapshot() }); });
-  app.get('/api/jukebox/library', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, ...lib.catalog() }); });
+  app.get('/api/jukebox/library', async (q, r) => {
+    await ready;
+    r.set('Cache-Control', 'no-store');
+    r.type('json').send(await lib.catalogJson());
+  });
   app.get('/api/jukebox/search', async (q, r) => { await ready; r.set('Cache-Control', 'no-store'); r.json({ ok: 1, q: q.query.q || '', hits: lib.search(q.query.q, q.query.limit) }); });
   app.get('/api/jukebox/browse', async (q, r) => {
     await ready;
@@ -583,6 +596,7 @@ module.exports = function attach({ app, io, pwOk }) {
     s.emit('state', snapshot());
     s.emit('library', lib.status());
     s.emit('playlists', { ok: 1, playlists: playlists.list() });
+    if (lib.scanning) s.emit('scan', publicScan({ scanning: 1, reason: 'join', force: 0, note: 'Checking Drive for new music…' }));
     s.on('hello', (o = {}, cb) => {
       s.data.role = o.role === 'player' ? 'player' : 'remote';
       s.data.name = String(o.name || '').slice(0, 24);

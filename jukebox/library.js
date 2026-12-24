@@ -154,6 +154,10 @@ class Library {
     this.tracksById = new Map();
     this.albums = [];
     this.tracks = [];
+    this.catalogTracks = null;
+    this.albumsJson = '';
+    this.tracksJson = '';
+    this.browseCache = new Map();
     if (!opts.deferInit) this.init();
   }
 
@@ -227,7 +231,7 @@ class Library {
     try {
       await fs.promises.mkdir(path.dirname(this.libraryPath), { recursive: true });
       await new Promise(resolve => setImmediate(resolve));
-      const json = JSON.stringify(this.persistPayload());
+      const json = await Drive.stringifyJsonAsync(this.persistPayload());
       await new Promise(resolve => setImmediate(resolve));
       const tmp = this.libraryPath + '.tmp';
       await fs.promises.writeFile(tmp, json);
@@ -248,6 +252,75 @@ class Library {
     this.tracks = consolidated.tracks;
     this.albumsById = new Map(this.albums.map(a => [a.id, a]));
     this.tracksById = new Map(this.tracks.map(t => [t.id, t]));
+    this.catalogTracks = null;
+    this.albumsJson = '';
+    this.tracksJson = '';
+    this.browseCache = new Map();
+  }
+
+  catalogTrackView(track) {
+    return {
+      id: track.id, title: track.title, artist: track.artist, album: track.album, albumId: track.albumId,
+      track: track.track, year: track.year, genre: track.genre, duration: track.duration, source: track.source,
+      url: track.url, cover: track.cover,
+    };
+  }
+
+  async warmCatalogCache() {
+    const tracks = [];
+    for (let i = 0; i < this.tracks.length; i++) {
+      tracks.push(this.catalogTrackView(this.tracks[i]));
+      if (i && i % 200 === 0) await Drive.yieldTick();
+    }
+    this.catalogTracks = tracks;
+    this.albumsJson = await Drive.stringifyJsonAsync(this.albums);
+    this.tracksJson = await Drive.stringifyJsonAsync(tracks);
+    await this.warmBrowseCache();
+  }
+
+  browseSort(items, sort) {
+    const key = sort === 'artist' ? 'artist' : sort === 'year' ? 'year' : sort === 'track' ? 'track' : 'title';
+    return (a, b) => {
+      if (key === 'year' || key === 'track') return (Number(a[key]) || 0) - (Number(b[key]) || 0) || Drive.compareLibraryText(a.title, b.title);
+      return Drive.compareLibraryText(a[key] || a.title, b[key] || b.title) || Drive.compareLibraryText(a.title, b.title);
+    };
+  }
+
+  async warmBrowseCache() {
+    const songs = this.tracks.map(t => {
+      const row = this.catalogTrackView(t);
+      row.type = 'track';
+      return row;
+    });
+    await Drive.sortAsync(songs, this.browseSort(songs, 'title'));
+    this.browseCache.set(['songs', '', '', 'title', '', ''].join('\t'), songs);
+
+    const albums = this.albums.map(a => ({ ...a, type: 'album' }));
+    await Drive.sortAsync(albums, this.browseSort(albums, 'title'));
+    this.browseCache.set(['albums', '', '', 'title', '', ''].join('\t'), albums);
+  }
+
+  async catalogJson() {
+    if (!this.catalogTracks || !this.albumsJson || !this.tracksJson) await this.warmCatalogCache();
+    const st = this.status();
+    const head = {
+      ok: 1,
+      mode: st.mode,
+      demo: st.demo,
+      scanning: st.scanning,
+      progress: st.progress,
+      scannedAt: st.scannedAt,
+      scanCount: st.scanCount,
+      folderId: st.folderId,
+      folderUrl: st.folderUrl,
+      hasKey: st.hasKey,
+      hasAuth: st.hasAuth,
+      driveConfigured: st.driveConfigured,
+      note: st.note,
+      driveTracks: st.driveTracks,
+    };
+    const prefix = JSON.stringify(head).slice(0, -1);
+    return prefix + ',"albums":' + this.albumsJson + ',"tracks":' + this.tracksJson + '}';
   }
 
   rebuild() {
@@ -272,9 +345,10 @@ class Library {
     }
     this.albums = albums;
     this.tracks = tracks;
-    Drive.canonicalizeArtists(this.albums, this.tracks);
+    await Drive.canonicalizeArtistsAsync(this.albums, this.tracks);
     await new Promise(resolve => setImmediate(resolve));
     this.applyRebuilt(await Drive.consolidateAlbumsAsync(this.albums, this.tracks));
+    await this.warmCatalogCache();
   }
 
   status() {
@@ -300,14 +374,11 @@ class Library {
   }
 
   catalog() {
+    if (!this.catalogTracks) this.catalogTracks = this.tracks.map(t => this.catalogTrackView(t));
     return {
       ...this.status(),
       albums: this.albums,
-      tracks: this.tracks.map(t => ({
-        id: t.id, title: t.title, artist: t.artist, album: t.album, albumId: t.albumId,
-        track: t.track, year: t.year, genre: t.genre, duration: t.duration, source: t.source,
-        url: t.url, cover: t.cover,
-      })),
+      tracks: this.catalogTracks,
     };
   }
 
@@ -337,6 +408,8 @@ class Library {
     const q = String(opts.q || '').trim();
     const sort = String(opts.sort || 'title');
     const group = String(opts.group || '');
+    const cacheKey = [view, letter, q, sort, group, String(opts.artist || '')].join('\t');
+    if (this.browseCache.has(cacheKey)) return this.browseCache.get(cacheKey);
     let items = [];
     if (view === 'artists') {
       const map = new Map();
@@ -357,7 +430,11 @@ class Library {
       for (const [key, item] of map) item.albums = albumIdsByArtist.get(key).size;
       items = [...map.values()];
     } else if (view === 'songs') {
-      items = this.tracks.filter(t => matchQuery(t, q)).map(t => ({ ...t, type: 'track' }));
+      items = this.tracks.filter(t => matchQuery(t, q)).map(t => {
+        const row = this.catalogTrackView(t);
+        row.type = 'track';
+        return row;
+      });
     } else if (view === 'genres') {
       const map = new Map();
       for (const a of this.albums) {
@@ -394,13 +471,11 @@ class Library {
         const bDec = b.type === 'decade' ? 0 : 1;
         return aDec - bDec || (Number(b.year) || 0) - (Number(a.year) || 0) || Drive.compareLibraryText(a.title, b.title);
       });
+      this.browseCache.set(cacheKey, items);
       return items;
     }
-    const key = sort === 'artist' ? 'artist' : sort === 'year' ? 'year' : sort === 'track' ? 'track' : 'title';
-    items.sort((a, b) => {
-      if (key === 'year' || key === 'track') return (Number(a[key]) || 0) - (Number(b[key]) || 0) || Drive.compareLibraryText(a.title, b.title);
-      return Drive.compareLibraryText(a[key] || a.title, b[key] || b.title) || Drive.compareLibraryText(a.title, b.title);
-    });
+    items.sort(this.browseSort(items, sort));
+    this.browseCache.set(cacheKey, items);
     return items;
   }
 
@@ -428,7 +503,13 @@ class Library {
       try {
         if (this.scanDelayMs) await new Promise(resolve => setTimeout(resolve, this.scanDelayMs));
         const result = await withTimeout(
-          this.indexLibrary(p => { this.progress = p; }),
+          this.indexLibrary(p => {
+            this.progress = {
+              folders: Math.max(0, Number(p && p.folders) || 0),
+              files: Math.max(0, Number(p && p.files) || 0),
+              queued: Math.max(0, Number(p && p.queued) || 0),
+            };
+          }),
           this.scanTimeoutMs,
           'Drive scan timed out',
         );

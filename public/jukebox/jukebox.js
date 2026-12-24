@@ -48,12 +48,19 @@ function setScanBadge(msg, show) {
   el.textContent = msg;
   el.classList.remove('hidden');
 }
+function scanIsActive(info) {
+  return !!(info && (info.scanning || info.started));
+}
 function applyScanStatus(info) {
   if (!info) return;
-  if (info.scanning || info.started) {
-    setScanBadge('Checking Drive for new music…', true);
+  if (scanIsActive(info)) {
+    const Sync = librarySync();
+    const label = typeof Sync.scanBadgeLabel === 'function' ? Sync.scanBadgeLabel(info) : 'Checking Drive…';
+    setScanBadge(label, true);
+    startScanWatch();
     return;
   }
+  stopScanWatch();
   if (info.skipped) { setScanBadge('', false); return; }
   if (info.addedTracks > 0) {
     const msg = '+' + info.addedTracks + ' new track' + (info.addedTracks === 1 ? '' : 's') + ' added';
@@ -75,11 +82,14 @@ function showLoad(on) {
   if (!card) return;
   if (!on) {
     card.classList.add('hidden');
+    card.classList.remove('driveScan');
     clearInterval(showLoad._tm);
     $('loadFill').style.width = '100%';
+    if ($('loadProgress')) { $('loadProgress').textContent = ''; $('loadProgress').classList.add('hidden'); }
     return;
   }
-  card.classList.remove('hidden');
+  card.classList.remove('hidden', 'driveScan');
+  if ($('loadProgress')) { $('loadProgress').textContent = ''; $('loadProgress').classList.add('hidden'); }
   let i = 0;
   $('loadStatus').textContent = LOAD_MSGS[0];
   clearInterval(showLoad._tm);
@@ -90,7 +100,24 @@ function showLoad(on) {
     $('loadFill').style.width = ui.loadPct + '%';
   }, 700);
 }
-function showDriveSearch(on) {
+function librarySync() {
+  return window.JukeboxLibrarySync || {};
+}
+function currentScanProgress(info) {
+  return (info && info.progress) || (ui.scanInfo && ui.scanInfo.progress) || (ui.library && ui.library.progress) || null;
+}
+function renderDriveSearchProgress(info) {
+  const Sync = librarySync();
+  const progress = currentScanProgress(info);
+  const pct = typeof Sync.scanProgressPercent === 'function' ? Sync.scanProgressPercent(progress, true) : 4;
+  $('loadFill').style.width = pct + '%';
+  const line = $('loadProgress');
+  if (line) {
+    line.textContent = typeof Sync.formatScanProgress === 'function' ? Sync.formatScanProgress(progress) : 'Connecting to Google Drive…';
+    line.classList.remove('hidden');
+  }
+}
+function showDriveSearch(on, info) {
   const card = $('loadCard');
   if (!card) return;
   if (!on) {
@@ -98,12 +125,50 @@ function showDriveSearch(on) {
     return;
   }
   card.classList.remove('hidden');
+  card.classList.add('driveScan');
   clearInterval(showLoad._tm);
   $('loadStatus').textContent = 'Searching for new music…';
-  $('loadFill').style.width = '28%';
+  renderDriveSearchProgress(info);
+  if (scanIsActive(info) || scanIsActive(ui.scanInfo) || (ui.library && ui.library.scanning)) {
+    applyScanStatus({ scanning: true, progress: currentScanProgress(info) });
+    startScanWatch();
+  }
 }
-function librarySync() {
-  return window.JukeboxLibrarySync || {};
+function stopScanWatch() {
+  clearInterval(startScanWatch._tm);
+  startScanWatch._tm = null;
+}
+function startScanWatch() {
+  if (startScanWatch._tm) return;
+  pollScanStatus();
+  startScanWatch._tm = setInterval(pollScanStatus, 1500);
+}
+async function pollScanStatus() {
+  if (pollScanStatus._busy) return;
+  pollScanStatus._busy = true;
+  try {
+    const st = await (await fetch('/api/jukebox/status')).json();
+    applyLiveScan(st, { fromPoll: true });
+  } catch (e) {
+  } finally {
+    pollScanStatus._busy = false;
+  }
+}
+function applyLiveScan(info, opts) {
+  if (!info) return;
+  ui.scanInfo = info;
+  const scanning = scanIsActive(info);
+  if (scanning) {
+    applyScanStatus(info);
+    const overlayVisible = $('loadCard') && !$('loadCard').classList.contains('hidden') && $('loadCard').classList.contains('driveScan');
+    const Sync = librarySync();
+    const showOverlay = overlayVisible || (typeof Sync.shouldShowDriveSearchOverlay === 'function' && Sync.shouldShowDriveSearchOverlay(ui.library, ui.library));
+    if (showOverlay) showDriveSearch(true, info);
+    return;
+  }
+  const wasWatching = !!startScanWatch._tm;
+  applyScanStatus(info);
+  if ((opts && opts.fromPoll) && wasWatching) loadLibrary({ silent: true });
 }
 function applyLibraryChrome() {
   const lib = ui.library || {};
@@ -218,13 +283,14 @@ async function loadLibrary(opts) {
   applyLibraryChrome();
   const waitingForDrive = typeof Sync.shouldShowDriveSearchOverlay === 'function' && Sync.shouldShowDriveSearchOverlay(ui.library, incoming || ui.library);
   if (waitingForDrive) {
-    showDriveSearch(true);
+    showDriveSearch(true, incoming || ui.library);
     return;
   }
   await refreshBrowse({ silent: silent || hadDrive });
   if ((ui.library && ui.library.tracks || []).length) showDriveSearch(false);
   else if (ui.library && ui.library.demo) showLoad(true);
-  else showDriveSearch(!!(ui.library && ui.library.driveConfigured));
+  else showDriveSearch(!!(ui.library && ui.library.driveConfigured), ui.library);
+  if (ui.library && ui.library.scanning) startScanWatch();
 }
 
 async function refreshBrowse(opts) {
@@ -1373,10 +1439,7 @@ sock.on('library', payload => {
   loadLibrary({ silent: true });
 });
 sock.on('scan', info => {
-  applyScanStatus(info);
-  if (info && (info.scanning || info.started) && librarySync().shouldShowDriveSearchOverlay && librarySync().shouldShowDriveSearchOverlay(ui.library, info)) {
-    showDriveSearch(true);
-  }
+  applyLiveScan(info);
   if (info && !info.scanning) loadLibrary({ silent: true });
 });
 
