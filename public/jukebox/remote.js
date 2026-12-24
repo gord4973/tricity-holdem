@@ -107,12 +107,41 @@ sock.on('library', payload => {
   if (payload && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library, payload)) return;
   load();
 });
+function scanBadgeText(info) {
+  const Sync = window.JukeboxLibrarySync || {};
+  return typeof Sync.scanBadgeLabel === 'function' ? Sync.scanBadgeLabel(info) : 'Checking Drive…';
+}
+function stopRemoteScanWatch() {
+  clearInterval(stopRemoteScanWatch._tm);
+  stopRemoteScanWatch._tm = null;
+}
+function startRemoteScanWatch() {
+  if (stopRemoteScanWatch._tm) return;
+  pollRemoteScan();
+  stopRemoteScanWatch._tm = setInterval(pollRemoteScan, 1500);
+}
+async function pollRemoteScan() {
+  try {
+    const st = await (await fetch('/api/jukebox/status')).json();
+    if (st && (st.scanning || st.started)) setScanBadge(scanBadgeText(st), true);
+    else {
+      stopRemoteScanWatch();
+      if (!(st && st.addedTracks > 0)) setScanBadge('', false);
+    }
+  } catch (e) {}
+}
 sock.on('scan', info => {
-  if (info && (info.scanning || info.started)) setScanBadge('Checking Drive for new music…', true);
-  else if (info && info.addedTracks > 0) {
+  if (info && (info.scanning || info.started)) {
+    setScanBadge(scanBadgeText(info), true);
+    startRemoteScanWatch();
+  } else if (info && info.addedTracks > 0) {
+    stopRemoteScanWatch();
     setScanBadge('+' + info.addedTracks + ' new track' + (info.addedTracks === 1 ? '' : 's') + ' added', true);
     setTimeout(() => setScanBadge('', false), 2400);
-  } else setScanBadge('', false);
+  } else {
+    stopRemoteScanWatch();
+    setScanBadge('', false);
+  }
   if (info && !info.scanning) load();
 });
 document.querySelectorAll('.remoteTabs [data-view]').forEach(b => b.onclick = () => {

@@ -29,7 +29,10 @@ body{position:relative;overflow:hidden}
 .loadBrand{font:800 28px/1 Georgia,serif;margin-bottom:10px}
 #loadStatus{font:700 16px/1.3 sans-serif;color:#ffe7b8;min-height:22px}
 .loadBar{margin-top:14px;height:12px;border-radius:999px;background:#0006;overflow:hidden;border:1px solid #9dffb055}
-.loadBar i{display:block;height:100%;width:8%;background:linear-gradient(90deg,#3dcc5a,#9dff7a);transition:width .35s ease}
+.loadBar i{display:block;position:relative;height:100%;width:8%;overflow:hidden;background:linear-gradient(90deg,#3dcc5a,#9dff7a);transition:width .35s ease}
+.loadCard.driveScan .loadBar i:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 0%,#fff8 42%,transparent 78%);background-size:220% 100%;animation:loadShimmer 1.35s linear infinite}
+@keyframes loadShimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+.loadProgress{margin-top:10px;min-height:18px;font:600 13px/1.35 sans-serif;color:#c8f5c0}
 #app{position:relative;z-index:1;height:100dvh;max-height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:transparent}
 #topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 14px;background:linear-gradient(180deg,var(--header1),var(--header2));color:#fff;box-shadow:0 3px 0 #0006, inset 0 1px 0 #fff6}
 .brand{font:800 22px/1 Georgia,serif;letter-spacing:.02em}
@@ -315,7 +318,8 @@ body.remote{background:linear-gradient(#3a1408,#1a0a04);min-height:100dvh;paddin
   .trackArrow{height:22px}
   .brand{font-size:18px}
   #topbar{padding:6px 8px;gap:6px}
-  .scanBadge{max-width:110px}
+  .scanBadge{max-width:148px}
+  .loadProgress{font-size:12px}
   #stage{padding:6px 34px 4px;min-height:180px}
   #listHead,#listHead.detailHead{grid-template-columns:1fr;text-align:center;margin:4px 10px 0;padding:6px 10px}
   #listHead.detailHead{grid-template-columns:36px 1fr;text-align:left}

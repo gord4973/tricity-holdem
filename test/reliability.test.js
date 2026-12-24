@@ -412,11 +412,78 @@ test('building and saving a 13,000+ track Jukebox library does not block the eve
     });
     await lib.initAsync();
     const scanned = await lib.scan();
+    await new Promise(r => setTimeout(r, 40));
     const maxLag = lag.stop();
     assert.ok(scanned.tracks >= 13000, 'scan should keep the 13,000+ track library');
     assert.ok(maxLag < 500, 'library finish/save should keep event-loop lag under 500ms, got ' + maxLag + 'ms');
     const saved = JSON.parse(fs.readFileSync(libPath, 'utf8'));
     assert.ok(saved.tracks.length >= 13000, 'saved jukebox-library.json should contain the built tracks');
+  } finally {
+    lag.stop();
+    try { fs.unlinkSync(libPath); } catch (e) {}
+    try { fs.unlinkSync(libPath + '.tmp'); } catch (e) {}
+  }
+});
+
+function realisticDriveFiles(count) {
+  const files = [];
+  for (let n = 1; n <= count; n++) {
+    const artistN = n % 1800;
+    const albumN = n % 2400;
+    const name = String((n % 18) + 1).padStart(2, '0') + ' Song ' + n + '.mp3';
+    let pathParts;
+    if (n % 17 === 0) pathParts = ['Compilations', 'Greatest Hits', name];
+    else if (n % 13 === 0) pathParts = ['Years', String(1960 + (n % 50)), name];
+    else if (n % 11 === 0) pathParts = ['Rock', 'Artist ' + artistN, 'Greatest Hits', name];
+    else if (n % 9 === 0) pathParts = ['Pop', 'Artist ' + artistN, 'Live', 'CD 1', name];
+    else pathParts = ['Genre ' + (n % 12), 'Artist ' + artistN, 'Album ' + albumN, name];
+    files.push({
+      id: 'file' + String(n).padStart(10, '0'),
+      name,
+      mimeType: 'audio/mpeg',
+      size: 1000000 + n,
+      modifiedTime: '2020-01-01T00:00:00.000Z',
+      path: pathParts,
+    });
+  }
+  return files;
+}
+
+test('building a 28,000 track Jukebox catalog keeps event-loop lag under 250ms', async () => {
+  const files = realisticDriveFiles(28000);
+  const libPath = path.join('/tmp', 'jukebox-lib-28k-' + process.pid + '.json');
+  try { fs.unlinkSync(libPath); } catch (e) {}
+  const lag = startLagMonitor(20);
+  const heapBefore = process.memoryUsage().heapUsed;
+  try {
+    const built = await Drive.buildLibraryAsync(files);
+    assert.ok(built.tracks.length >= 25000, 'async library build should index 25,000+ tracks');
+    const lib = new Library({
+      deferInit: true,
+      driveConfigured: true,
+      libraryPath: libPath,
+      indexLibrary: async () => ({
+        ok: 1,
+        albums: built.albums,
+        tracks: built.tracks,
+        files: files.length,
+        note: 'Indexed ' + built.tracks.length + ' track(s) from Google Drive.',
+      }),
+    });
+    await lib.initAsync();
+    const scanned = await lib.scan();
+    const json = await lib.catalogJson();
+    const parsed = JSON.parse(json);
+    const songs = lib.browse({ view: 'songs' });
+    await new Promise(r => setTimeout(r, 40));
+    const maxLag = lag.stop();
+    const heapMb = Math.round(process.memoryUsage().heapUsed / 1048576);
+    assert.equal(scanned.tracks, built.tracks.length);
+    assert.equal(parsed.tracks.length, built.tracks.length);
+    assert.equal(songs.length, built.tracks.length);
+    assert.ok(maxLag < 250, '28,000-track catalog build should keep event-loop lag under 250ms, got ' + maxLag + 'ms');
+    assert.ok(heapMb < 400, '28,000-track catalog heap should stay reasonable, got ' + heapMb + 'MB');
+    assert.ok(process.memoryUsage().heapUsed - heapBefore < 350 * 1048576, 'catalog build should not balloon heap');
   } finally {
     lag.stop();
     try { fs.unlinkSync(libPath); } catch (e) {}

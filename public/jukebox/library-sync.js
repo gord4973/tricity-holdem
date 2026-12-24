@@ -27,6 +27,50 @@
     return driveConfiguredStatus(src) && !trackCount(src);
   }
 
+  function scanCount(value) {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+
+  function formatScanCount(value) {
+    return scanCount(value).toLocaleString('en-US');
+  }
+
+  function scanProgressParts(progress) {
+    const src = progress && typeof progress === 'object' ? progress : {};
+    return {
+      folders: scanCount(src.folders),
+      files: scanCount(src.files),
+      queued: scanCount(src.queued),
+    };
+  }
+
+  function formatScanProgress(progress) {
+    const { folders, files, queued } = scanProgressParts(progress);
+    if (!(folders > 0 || files > 0)) return 'Connecting to Google Drive…';
+    if (queued === 0) {
+      if (folders > 0 && files > 0) return formatScanCount(folders) + ' folders · ' + formatScanCount(files) + ' files';
+      return 'Finishing up…';
+    }
+    return formatScanCount(folders) + ' folders · ' + formatScanCount(files) + ' files found · ' + formatScanCount(queued) + ' left';
+  }
+
+  function scanProgressPercent(progress, scanning) {
+    if (!scanning) return 100;
+    const { folders, queued } = scanProgressParts(progress);
+    if (!(folders > 0 || queued > 0)) return 4;
+    const total = folders + queued;
+    const raw = total ? (folders / total) * 100 : 4;
+    return Math.max(4, Math.min(96, raw));
+  }
+
+  function scanBadgeLabel(info) {
+    const progress = info && info.progress;
+    const { folders } = scanProgressParts(progress);
+    if (folders > 0) return 'Checking Drive… ' + formatScanCount(folders) + ' folders';
+    return 'Checking Drive…';
+  }
+
   function readCachedDriveLibrary(storage) {
     try {
       const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
@@ -69,6 +113,10 @@
     shouldShowDriveSearchOverlay,
     readCachedDriveLibrary,
     writeCachedDriveLibrary,
+    formatScanCount,
+    formatScanProgress,
+    scanProgressPercent,
+    scanBadgeLabel,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.JukeboxLibrarySync = api;
