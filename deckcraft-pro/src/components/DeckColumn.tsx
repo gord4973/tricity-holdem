@@ -647,7 +647,11 @@ function Pad({
 
   function down(event: React.PointerEvent<HTMLButtonElement>) {
     event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      /* A missing pointer id must not cancel the hold timer. */
+    }
     long.current = false
     if (mode === 'sampler' && event.button === 2) return
     if (mode === 'cues') {

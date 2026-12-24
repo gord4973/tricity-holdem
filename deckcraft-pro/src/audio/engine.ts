@@ -43,7 +43,9 @@ import {
   stopYoutubeSample,
   volumeYoutubeDeck,
   volumeYoutubeSample,
+  youtubeDeckDuration,
   youtubeDeckTime,
+  youtubeDeckVideoId,
   youtubeSamplePad,
 } from '../lib/youtubePlayer'
 
@@ -837,12 +839,18 @@ export class Engine {
       return null
     }
     const name = `${deck.title} loop`
-    if (deck.youtube && deck.videoId) {
-      this.loadYoutubePad(index, deck.videoId, name, deck.effectiveBpm, true, region.start, region.end)
+    if (deck.youtube) {
+      const videoId = deck.videoId || youtubeDeckVideoId(deckId)
+      if (!videoId) {
+        this.flash('YouTube is still loading on this deck. Wait for the video, then store the loop.')
+        return null
+      }
+      if (!deck.videoId) deck.videoId = videoId
+      this.loadYoutubePad(index, videoId, name, deck.effectiveBpm, true, region.start, region.end)
       this.flash(`Saved loop to Pad ${index + 1} (${formatLoopRange(region.start, region.end)})`)
-      return { youtube: true as const, videoId: deck.videoId, buffer: null, name, bpm: deck.effectiveBpm, loop: true, inSec: region.start, outSec: region.end }
+      return { youtube: true as const, videoId, buffer: null, name, bpm: deck.effectiveBpm, loop: true, inSec: region.start, outSec: region.end }
     }
-    const buffer = this.runtime[deckId].buffer
+    const buffer = this.runtime[deckId]?.buffer
     if (!this.ctx || !buffer) {
       this.flash('Load a track before capturing a loop.')
       return null
@@ -998,7 +1006,33 @@ export class Engine {
     const deck = this.decks[id]
     if (!deck.youtube || !duration || Math.abs(deck.duration - duration) < 0.2) return
     deck.duration = duration
+    if (deck.loopEnd > duration) {
+      deck.loopEnd = duration
+      if (deck.loopOut != null) deck.loopOut = duration
+      if (deck.loopEnd < deck.loopStart + 0.05) deck.loopOn = false
+    }
     this.emit()
+  }
+
+  /** YouTube songs often load before the player reports a duration. Zero means unknown, not the end of the track. */
+  private trackEnd(id: DeckId) {
+    const deck = this.decks[id]
+    if (deck.duration > 0) return deck.duration
+    if (!deck.youtube) return Math.max(0, deck.duration)
+    const live = youtubeDeckDuration(id)
+    if (live > 0) {
+      this.noteYoutubeDuration(id, live)
+      return this.decks[id].duration > 0 ? this.decks[id].duration : live
+    }
+    return Number.POSITIVE_INFINITY
+  }
+
+  private markTime(id: DeckId) {
+    const deck = this.decks[id]
+    if (!deck.youtube) return deck.playhead
+    const live = this.livePlayhead(id)
+    if (Number.isFinite(live) && (live > 0.001 || deck.playhead <= 0.05)) return live
+    return deck.playhead
   }
 
   loadToDeck(id: DeckId, buffer: AudioBuffer, info: LoadInfo) {
@@ -1132,7 +1166,8 @@ export class Engine {
       this.flash(`Load a track onto Deck ${id} first.`)
       return
     }
-    if (deck.playhead >= deck.duration - 0.05) this.seek(id, deck.mainCue || 0)
+    const end = this.trackEnd(id)
+    if (Number.isFinite(end) && deck.playhead >= end - 0.05) this.seek(id, deck.mainCue || 0)
     deck.playing = true
     deck.braking = false
     this.post(id, { type: 'brake', value: false })
@@ -1207,7 +1242,8 @@ export class Engine {
 
   seek(id: DeckId, seconds: number) {
     const deck = this.decks[id]
-    const sec = clamp(seconds, 0, Math.max(0, deck.duration - 0.01))
+    const end = this.trackEnd(id)
+    const sec = clamp(seconds, 0, Number.isFinite(end) ? Math.max(0, end - 0.01) : Math.max(0, seconds))
     deck.playhead = sec
     deck.sliphead = sec
     this.playheadStamp[id] = performance.now()
@@ -1537,8 +1573,9 @@ export class Engine {
     const beat = 60 / deck.originalBpm
     if (deck.loopOn) {
       const shift = beats * beat
-      deck.loopStart = clamp(deck.loopStart + shift, 0, Math.max(0, deck.duration - 0.05))
-      deck.loopEnd = clamp(deck.loopEnd + shift, deck.loopStart + 0.05, deck.duration)
+      const end = this.trackEnd(id)
+      deck.loopStart = clamp(deck.loopStart + shift, 0, Number.isFinite(end) ? Math.max(0, end - 0.05) : Math.max(0, deck.loopStart + shift))
+      deck.loopEnd = clamp(deck.loopEnd + shift, deck.loopStart + 0.05, Number.isFinite(end) ? end : deck.loopEnd + shift)
       deck.loopIn = deck.loopStart
       deck.loopOut = deck.loopEnd
       this.postLoop(id)
@@ -1557,9 +1594,11 @@ export class Engine {
       return
     }
     const beat = 60 / deck.originalBpm
-    const start = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
-    deck.loopStart = clamp(start, 0, deck.duration)
-    deck.loopEnd = Math.min(deck.duration, deck.loopStart + beats * beat)
+    const mark = this.markTime(id)
+    const start = this.quantize ? this.snapBeat(deck, mark) : mark
+    const end = this.trackEnd(id)
+    deck.loopStart = clamp(start, 0, Number.isFinite(end) ? end : Math.max(0, start))
+    deck.loopEnd = Math.min(end, deck.loopStart + beats * beat)
     deck.loopOn = deck.loopEnd - deck.loopStart > 0.01
     deck.loopBeats = beats
     deck.loopIn = deck.loopStart
@@ -1574,8 +1613,10 @@ export class Engine {
       this.flash(`Load a track onto Deck ${id} first.`)
       return
     }
-    const marked = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
-    deck.loopIn = clamp(marked, 0, Math.max(0, deck.duration - 0.05))
+    const mark = this.markTime(id)
+    const marked = this.quantize ? this.snapBeat(deck, mark) : mark
+    const end = this.trackEnd(id)
+    deck.loopIn = clamp(marked, 0, Number.isFinite(end) ? Math.max(0, end - 0.05) : Math.max(0, marked))
     deck.loopOut = null
     this.flash('IN set. Move the playhead forward, then tap OUT.')
     this.emit()
@@ -1592,7 +1633,8 @@ export class Engine {
       return
     }
     const beat = 60 / Math.max(1, deck.originalBpm)
-    let end = this.quantize ? this.snapBeat(deck, deck.playhead) : deck.playhead
+    const mark = this.markTime(id)
+    let end = this.quantize ? this.snapBeat(deck, mark) : mark
     if (end + 0.001 < deck.loopIn) {
       this.flash('OUT is before IN. Move past the IN marker, then tap OUT.')
       return
@@ -1603,7 +1645,7 @@ export class Engine {
       if (end < deck.loopIn + 0.25) end = deck.loopIn + 0.25
       lengthened = true
     }
-    end = Math.min(deck.duration, end)
+    end = Math.min(this.trackEnd(id), end)
     if (end < deck.loopIn + 0.05) {
       this.flash('The track ends too soon for an OUT point.')
       return
@@ -1625,7 +1667,7 @@ export class Engine {
       return
     }
     const length = Math.max(0.25, (deck.loopEnd - deck.loopStart) / 2)
-    deck.loopEnd = Math.min(deck.duration, deck.loopStart + length)
+    deck.loopEnd = Math.min(this.trackEnd(id), deck.loopStart + length)
     deck.loopOut = deck.loopEnd
     deck.loopBeats = length / (60 / deck.originalBpm)
     this.postLoop(id)
@@ -1640,7 +1682,7 @@ export class Engine {
       return
     }
     const length = (deck.loopEnd - deck.loopStart) * 2
-    deck.loopEnd = Math.min(deck.duration, deck.loopStart + length)
+    deck.loopEnd = Math.min(this.trackEnd(id), deck.loopStart + length)
     deck.loopOut = deck.loopEnd
     deck.loopBeats = (deck.loopEnd - deck.loopStart) / (60 / deck.originalBpm)
     this.postLoop(id)
@@ -1847,11 +1889,11 @@ export class Engine {
     if (!edge || !deck.loaded) return
     const delta = frames / Math.max(1, this.sampleRate)
     if (edge === 'in' && deck.loopIn != null) {
-      deck.loopIn = clamp(deck.loopIn + delta, 0, (deck.loopOut ?? deck.duration) - 0.05)
+      deck.loopIn = clamp(deck.loopIn + delta, 0, (deck.loopOut ?? this.trackEnd(id)) - 0.05)
       deck.loopStart = deck.loopIn
     }
     if (edge === 'out' && deck.loopOut != null) {
-      deck.loopOut = clamp(deck.loopOut + delta, (deck.loopIn ?? 0) + 0.05, deck.duration)
+      deck.loopOut = clamp(deck.loopOut + delta, (deck.loopIn ?? 0) + 0.05, this.trackEnd(id))
       deck.loopEnd = deck.loopOut
     }
     this.postLoop(id)
