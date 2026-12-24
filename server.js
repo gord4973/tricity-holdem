@@ -147,7 +147,30 @@ const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /go
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });
 app.get('/gorilla/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: gorillaLogN, entries: gorillaLog }); });
 app.get('/healthz', (q, r) => r.json({ ok: 1, rooms: Object.keys(rooms).length, botErrors: Object.values(rooms).reduce((a, R) => a + (R.botErrors || 0), 0), watchdog: Object.values(rooms).reduce((a, R) => a + (R.watchdog || 0), 0), blackjack: BJ.health(), craps: CRAPS.health(), roulette: ROULETTE.health(), gorillaLog: { total: gorillaLogN, recent: gorillaLog.slice(-10) }, jukebox: JUKEBOX.health() }));
-app.post('/api/login', (q, r) => r.json({ ok: pwOk(q.body && q.body.pw) }));
+// Host session cookie: set by a successful /api/login (the /host/dj PIN gate calls it) so same-origin
+// fetches from the unlocked DJ page can prove host auth. Value is an HMAC, never the PIN itself.
+const HOST_COOKIE = 'tc_host';
+const HOST_COOKIE_MAX_AGE = 30 * 24 * 3600;
+const hostCookieToken = () => crypto.createHmac('sha256', PW).update('tricity-club-host-session-v1').digest('hex');
+const readCookie = (q, name) => { for (const part of String(q.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim(); } return ''; };
+const safeEq = (a, b) => typeof a === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const isHttps = q => q.secure || String(q.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+const hasHostSession = q => safeEq(readCookie(q, HOST_COOKIE), hostCookieToken()) || pwOk(String(q.headers['x-host-pin'] || ''));
+app.post('/api/login', (q, r) => {
+  const ok = pwOk(q.body && q.body.pw);
+  if (ok) r.set('Set-Cookie', `${HOST_COOKIE}=${hostCookieToken()}; Path=/; Max-Age=${HOST_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax${isHttps(q) ? '; Secure' : ''}`);
+  r.json({ ok });
+});
+// Host-only DeckCraft Pro Google Drive config. Same Host PIN gate as /host/dj: requires the host session cookie from /api/login.
+app.get('/api/host/dj-config', (q, r) => {
+  r.set('Cache-Control', 'no-store');
+  if (!hasHostSession(q)) return r.status(401).json({ error: 'Unauthorized' });
+  r.json({
+    apiKey: (process.env.GOOGLE_DRIVE_API_KEY || '').trim(),
+    folderId: (process.env.GOOGLE_DRIVE_FOLDER_ID || '12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E').trim(),
+    source: 'tricity-club',
+  });
+});
 app.get('/api/qr', async (q, r) => r.type('svg').send(await QR.toString(String(q.query.u || ''), { type: 'svg', margin: 1 })));
 
 const rooms = {};

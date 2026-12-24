@@ -53,6 +53,20 @@ const CLIENT_STORE = 'deckcraft-gdrive-client'
 const FOLDER_STORE = 'deckcraft-gdrive-folder'
 const URL_STORE = 'deckcraft-gdrive-url'
 const MODE_STORE = 'deckcraft-gdrive-mode'
+const ORIGIN_STORE = 'deckcraft-gdrive-key-origin'
+const HOST_CONFIG_URL = '/api/host/dj-config'
+
+export type HostDriveConfig = {
+  apiKey?: string
+  folderId?: string
+  source?: string
+}
+
+export type HostDriveApplyResult = {
+  justApplied: boolean
+  apiKey: string
+  folderId: string
+}
 
 type GdriveMemory = {
   apiKey: string
@@ -65,6 +79,10 @@ type GdriveMemory = {
 let memory: GdriveMemory = readLocalSettings()
 let restorePromise: Promise<void> | null = null
 let writeChain = Promise.resolve()
+let hostConfigCleared = false
+let hostApplyPromise: Promise<HostDriveApplyResult> | null = null
+let settingsRevision = 0
+const settingsListeners = new Set<() => void>()
 
 function readStore(key: string) {
   try {
@@ -158,6 +176,129 @@ export function flushGdriveSettings() {
   return writeChain
 }
 
+export function gdriveSettingsRevision() {
+  return settingsRevision
+}
+
+export function subscribeGdriveSettings(listener: () => void) {
+  settingsListeners.add(listener)
+  return () => {
+    settingsListeners.delete(listener)
+  }
+}
+
+function emitGdriveSettings() {
+  settingsRevision += 1
+  for (const listener of settingsListeners) listener()
+}
+
+export function gdriveKeyFromHost() {
+  return Boolean(gdriveApiKey()) && readStore(ORIGIN_STORE) === 'host'
+}
+
+function markKeyOrigin(origin: 'host' | 'manual' | '') {
+  if (!origin) {
+    try {
+      localStorage.removeItem(ORIGIN_STORE)
+    } catch {
+      /* storage can be blocked */
+    }
+    return
+  }
+  writeStore(ORIGIN_STORE, origin)
+}
+
+function readInjectedDriveConfig(): HostDriveConfig | null {
+  if (typeof window === 'undefined') return null
+  const raw = (window as Window & { __DECKCRAFT_DRIVE_CONFIG__?: unknown }).__DECKCRAFT_DRIVE_CONFIG__
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as HostDriveConfig
+  const apiKey = typeof row.apiKey === 'string' ? row.apiKey.trim() : ''
+  const folderId = typeof row.folderId === 'string' ? row.folderId.trim() : ''
+  if (!apiKey && !folderId) return null
+  return { apiKey, folderId, source: typeof row.source === 'string' ? row.source : undefined }
+}
+
+function normalizeHostConfig(raw: unknown): HostDriveConfig | null {
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as HostDriveConfig
+  const apiKey = typeof row.apiKey === 'string' ? row.apiKey.trim() : ''
+  const folderId = typeof row.folderId === 'string' ? row.folderId.trim() : ''
+  if (!apiKey) return null
+  return {
+    apiKey,
+    folderId: folderId && ID_RE.test(folderId) ? folderId : undefined,
+    source: typeof row.source === 'string' ? row.source : undefined,
+  }
+}
+
+async function fetchHostDriveConfig(): Promise<HostDriveConfig | null> {
+  try {
+    const response = await fetch(HOST_CONFIG_URL, { credentials: 'same-origin', cache: 'no-store' })
+    if (!response.ok) return null
+    const data = await response.json() as unknown
+    return normalizeHostConfig(data)
+  } catch {
+    return null
+  }
+}
+
+function folderIsCustom() {
+  const saved = memory.folderId ?? readStore(FOLDER_STORE)
+  if (saved === null || saved === '') return false
+  return saved !== JUKEBOX_FOLDER.id
+}
+
+function applyHostDriveConfig(config: HostDriveConfig): boolean {
+  const apiKey = (config.apiKey || '').trim()
+  if (!apiKey || hostConfigCleared) return false
+  const savedKey = gdriveApiKey()
+  const fromHost = readStore(ORIGIN_STORE) === 'host'
+  const shouldWriteKey = !savedKey || (fromHost && savedKey !== apiKey)
+  let changed = false
+  if (shouldWriteKey) {
+    memory.apiKey = apiKey
+    writeStore(KEY_STORE, apiKey)
+    markKeyOrigin('host')
+    saveGdriveAuthMode('key')
+    queueSettingsWrite()
+    changed = true
+  } else if (fromHost && savedKey === apiKey) {
+    saveGdriveAuthMode('key')
+  }
+  const folderId = (config.folderId || '').trim()
+  if (folderId && ID_RE.test(folderId) && !folderIsCustom()) {
+    const url = DRIVE_PRESETS.find((preset) => preset.id === folderId)?.url || `https://drive.google.com/drive/folders/${folderId}`
+    if (gdriveFolderId() !== folderId || (memory.folderId ?? readStore(FOLDER_STORE)) === null) {
+      memory.folderId = folderId
+      memory.folderUrl = url
+      writeStore(FOLDER_STORE, folderId)
+      writeStore(URL_STORE, url)
+      queueSettingsWrite()
+      changed = true
+    }
+  }
+  if (changed) emitGdriveSettings()
+  return shouldWriteKey
+}
+
+export function loadHostDriveConfig() {
+  if (!hostApplyPromise) {
+    hostApplyPromise = (async () => {
+      await restoreGdriveSettings()
+      if (hostConfigCleared) {
+        return { justApplied: false, apiKey: gdriveApiKey(), folderId: gdriveFolderId() }
+      }
+      const remote = await fetchHostDriveConfig()
+      const config = remote || normalizeHostConfig(readInjectedDriveConfig())
+      const justApplied = config ? applyHostDriveConfig(config) : false
+      if (justApplied) await flushGdriveSettings()
+      return { justApplied, apiKey: gdriveApiKey(), folderId: gdriveFolderId() }
+    })().catch(() => ({ justApplied: false, apiKey: gdriveApiKey(), folderId: gdriveFolderId() }))
+  }
+  return hostApplyPromise
+}
+
 export function gdriveFolderUrl() {
   const saved = memory.folderUrl ?? readStore(URL_STORE)
   const folder = memory.folderId ?? readStore(FOLDER_STORE)
@@ -211,9 +352,14 @@ export function gdriveCredentialsSaved() {
 export function saveGdriveApiKey(key: string, options?: { clear?: boolean }) {
   const next = key.trim()
   if (!next && !options?.clear) return gdriveApiKey()
+  const previous = memory.apiKey
   memory.apiKey = next
   writeStore(KEY_STORE, next)
+  if (!next && options?.clear) markKeyOrigin('')
+  else if (next && next !== previous && readStore(ORIGIN_STORE) === 'host') markKeyOrigin('manual')
+  else if (next && readStore(ORIGIN_STORE) !== 'host') markKeyOrigin('manual')
   queueSettingsWrite(options?.clear ? { apiKey: true } : undefined)
+  emitGdriveSettings()
   return next
 }
 
@@ -233,6 +379,7 @@ export function saveGdriveAuthMode(mode: DriveAuthMode) {
 }
 
 export function clearGdriveCredentials() {
+  hostConfigCleared = true
   saveGdriveApiKey('', { clear: true })
   saveGdriveClientId('', { clear: true })
 }

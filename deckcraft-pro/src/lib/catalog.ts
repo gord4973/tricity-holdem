@@ -32,6 +32,7 @@ import {
   fileFromGdriveFolder,
   gdriveFolderId,
   listDriveMusic,
+  loadHostDriveConfig,
   readDriveIndex,
   scanGdriveFolder,
   writeDriveIndex,
@@ -67,6 +68,7 @@ export class Catalog {
   crates: CrateRecord[] = []
   recordings: RecordingRecord[] = []
   revision = 0
+  private hostDriveBoot: Promise<{ justApplied: boolean; apiKey: string; folderId: string }> | null = null
   private buffers = new Map<string, AudioBuffer>()
   private waves = new Map<string, Waveform>()
   private listeners = new Set<() => void>()
@@ -359,6 +361,26 @@ export class Catalog {
       label: `Google Drive index ready. ${result.added} new, ${result.updated} updated.`,
     })
     return { ...result, total: files.length, cached: false, scannedAt: Date.now() }
+  }
+
+  bootstrapHostDrive() {
+    if (!this.hostDriveBoot) this.hostDriveBoot = this.runHostDriveBootstrap()
+    return this.hostDriveBoot
+  }
+
+  private async runHostDriveBootstrap() {
+    await this.load().catch(() => undefined)
+    const applied = await loadHostDriveConfig()
+    if (!applied.justApplied) return applied
+    const folderId = gdriveFolderId()
+    const cached = folderId ? await readDriveIndex(folderId) : null
+    const listed = this.tracks.some((track) => (track.source === 'gdrive' || track.source === 'google-drive') && track.graphId)
+    if (cached?.tracks.length || listed) {
+      if (cached?.tracks.length) await this.loadCachedDriveMusic()
+      return applied
+    }
+    void this.syncDriveMusic().catch(() => undefined)
+    return applied
   }
 
   async loadCachedDriveMusic() {
