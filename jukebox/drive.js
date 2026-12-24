@@ -341,17 +341,32 @@ async function walkFolder(rootId, onProgress) {
   return files;
 }
 
+function stripLeadingSeparators(s) {
+  let out = String(s || '').trim();
+  for (let i = 0; i < 6; i++) {
+    const next = out
+      .replace(/^[-–—•]+\s*/, '')
+      .replace(/^\.(?!\.)\s*/, '')
+      .trim();
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 function cleanLabel(s) {
-  return String(s || '')
-    .replace(AUDIO_EXT_RE, '')
-    .replace(/\s*@\s*\d+\s*(kbps)?/ig, '')
-    .replace(/\s*\[[^\]]*(discography|edition|remaster)[^\]]*\]/ig, '')
-    .replace(/\s*complete discography.*$/i, '')
-    .replace(/[_]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[\s]*[-–—]+[\s]*$/g, '')
-    .trim();
+  return stripLeadingSeparators(
+    String(s || '')
+      .replace(AUDIO_EXT_RE, '')
+      .replace(/\s*@\s*\d+\s*(kbps)?/ig, '')
+      .replace(/\s*\[[^\]]*(discography|edition|remaster)[^\]]*\]/ig, '')
+      .replace(/\s*complete discography.*$/i, '')
+      .replace(/[_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[\s]*[-–—]+[\s]*$/g, '')
+      .trim(),
+  );
 }
 
 function yearFrom(text) {
@@ -545,10 +560,14 @@ function matchTrackPrefix(name) {
   const candidates = [
     // [01] Artist / (01) Artist
     s.match(/^\s*[\(\[]\s*(\d{1,4})\s*[\)\]](?:\s*[.)\]_])?\s*/),
+    // CD1 - 03 Title / Disc 1 - 03 Artist
+    s.match(/^\s*(?:cd|disc|disk)\s*[-.]?\s*\d{1,2}\s*(?:[-–—._:]\s*|\s+)(\d{1,3})(?:\s*[-–—._:)]\s*|\s+)/i),
     // 1-01. Artist / 01-02) Artist
     s.match(/^\s*\d{1,2}\s*-\s*(\d{1,3})\s*[.)\]_]\s*/),
     // 1-01 - Artist - Title
     s.match(/^\s*\d{1,2}\s*-\s*(\d{1,3})\s+[-–—]\s+/),
+    // 1-01 Title / 2-03 Poison
+    s.match(/^\s*\d{1,2}\s*-\s*(\d{1,3})\s+(?=[A-Za-z])/),
     // 0001. Artist / 01) Artist / 01_Artist
     s.match(/^\s*(\d{1,4})\s*[.)\]_]\s*/),
     // Zero-padded 01 - Artist / 001 – Artist
@@ -566,7 +585,7 @@ function matchTrackPrefix(name) {
     const rest = restAfterPrefix(s, m[0]);
     if (!hasUsableRest(rest)) continue;
     // Unpadded 3-4 digit "N - …" is a track index only when the remainder is still Artist - Title.
-    if (i === 6 && !looksLikeArtistTitle(rest)) continue;
+    if (i === 8 && !looksLikeArtistTitle(rest)) continue;
     return { track: Number(m[1]), rest, prefix: m[0] };
   }
   return null;
@@ -598,9 +617,108 @@ function stripTrackPrefix(name) {
   return s;
 }
 
+function cleanTitle(title) {
+  const cleaned = stripTrackPrefix(title) || cleanLabel(title);
+  return stripLeadingSeparators(cleaned) || cleaned;
+}
+
+const NUMERIC_ARTIST_ALLOWLIST = [
+  '10 cc', '10cc', '4 non blondes', '4 strings', '4pm', '5 seconds of summer', '5th dimension',
+  '7 skies', '7 mile', "7 o'clock news", '8 wonders', '8th day', '2pac', '2 unlimited',
+  '2 live crew', '2 chainz', '2 pistols', '2 players', '3 doors down', '3oh!3', '3lw', '3t',
+  '3rd moon', '38 special', '50 cent', '69 boyz', '98 degrees', '10,000 maniacs', '10000 maniacs',
+  '10 years', '21 pilots', '21 savage', '311', '411', '702', '808 state', '999',
+  '1910 fruitgum company', '30 seconds to mars', '112', '5000 volts', '70s', '12 flake',
+  '20 fingers', '100 proof aged in soul', '1968', '2 unlimited',
+];
+
+const NUMERIC_ARTIST_KEYS = NUMERIC_ARTIST_ALLOWLIST
+  .map(name => String(name).trim().toLowerCase().replace(/\s+/g, ' '))
+  .sort((a, b) => b.length - a.length);
+
+const ARTIST_ACRONYMS = new Map([
+  ['abba', 'ABBA'], ['ac/dc', 'AC/DC'], ['acdc', 'AC/DC'], ['inxs', 'INXS'], ['rem', 'REM'],
+  ['r.e.m.', 'R.E.M.'], ['tlc', 'TLC'], ['zz top', 'ZZ Top'], ['nwa', 'NWA'], ['n.w.a.', 'N.W.A.'],
+  ['elo', 'ELO'], ['ub40', 'UB40'], ['10 cc', '10 CC'], ['10cc', '10cc'], ['3oh!3', '3OH!3'],
+  ['2pac', '2Pac'], ['4pm', '4PM'],
+]);
+
+function numericArtistKey(name) {
+  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function startsWithChartToken(name) {
+  const s = String(name || '').trim();
+  return /^[\(\[\d]/.test(s) || /^(?:cd|disc|disk)\b/i.test(s);
+}
+
+function isKnownNumericArtist(name) {
+  const key = numericArtistKey(name);
+  if (!key || !/^\d/.test(key)) return false;
+  for (const allowed of NUMERIC_ARTIST_KEYS) {
+    if (key === allowed) return true;
+    if (!key.startsWith(allowed)) continue;
+    const rest = key.slice(allowed.length);
+    if (!rest) return true;
+    if (/^[\s,&+/]/.test(rest) || /^(?:\s+)?(?:ft|feat|featuring|and|with|vs|x)\b/.test(rest)) return true;
+  }
+  return false;
+}
+
+function stripGluedChartPrefix(name) {
+  let s = String(name || '').trim();
+  if (!startsWithChartToken(s) && !/^[-–—.•]/.test(s)) return stripLeadingSeparators(s);
+  for (let i = 0; i < 3; i++) {
+    let next = s;
+    let m = next.match(/^[\(\[]\s*\d{1,4}\s*[\)\]]\s*[-–—._:]?\s*(.+)$/);
+    if (m && /[A-Za-z]/.test(m[1])) next = m[1].trim();
+    m = next.match(/^(?:cd|disc|disk)\s*[-.]?\s*\d{1,2}\s*(?:[-–—._:]\s*|\s+)\d{1,3}\s*[-–—._:]*\s*(.+)$/i);
+    if (m && /[A-Za-z]/.test(m[1])) next = m[1].trim();
+    m = next.match(/^\d{1,2}\s*[-_.]\s*\d{1,3}\s*[-–—._:)]*\s*(.+)$/);
+    if (m && /[A-Za-z]/.test(m[1])) next = m[1].trim();
+    m = next.match(/^(?:0\d{1,3}|\d{2,4})\s*[-–—._:]+\s*(?=[A-Za-z])(.+)$/);
+    if (m && /[A-Za-z]/.test(m[1]) && !isKnownNumericArtist(s)) next = m[1].trim();
+    next = stripLeadingSeparators(next);
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
+function stripThreeDigitArtistPrefix(name) {
+  const s = String(name || '').trim();
+  if (!/^\d{3,4}\s+/.test(s) || isKnownNumericArtist(s)) return s;
+  const m = s.match(/^(\d{3,4})\s+(.+)$/);
+  if (!m) return s;
+  const n = Number(m[1]);
+  if (n >= 1900 && n <= 2035) return s;
+  const rest = String(m[2] || '').trim();
+  if (!rest || !/[A-Za-z]/.test(rest)) return s;
+  if (/^(?:ft|feat|featuring)\b/i.test(rest)) return s;
+  return rest;
+}
+
+function formatArtistName(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return raw;
+  const letters = raw.replace(/[^A-Za-z\u00C0-\u024F]/g, '');
+  if (!letters || letters !== letters.toLowerCase()) return raw;
+  const whole = ARTIST_ACRONYMS.get(raw.toLowerCase());
+  if (whole) return whole;
+  return raw.split(/(\s+)/).map(part => {
+    if (!part || /^\s+$/.test(part)) return part;
+    const mapped = ARTIST_ACRONYMS.get(part.toLowerCase());
+    if (mapped) return mapped;
+    return part.charAt(0).toUpperCase() + part.slice(1);
+  }).join('');
+}
+
 function cleanArtist(s) {
   const cleaned = stripTrackPrefix(s);
-  const out = cleaned || cleanLabel(s);
+  let out = cleaned || cleanLabel(s);
+  out = stripGluedChartPrefix(out);
+  out = stripThreeDigitArtistPrefix(out);
+  out = stripLeadingSeparators(out);
   if (isBareTrackNumber(out)) return '';
   return out;
 }
@@ -610,15 +728,15 @@ function parseArtistTitle(filename) {
   const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
   if (m) {
     const artist = cleanArtist(m[1]);
-    const title = cleanLabel(m[2]);
+    const title = cleanTitle(m[2]);
     if (artist && isCollectionFolder(artist) && looksLikeArtistTitle(title)) {
       const inner = parseArtistTitle(title);
       if (inner.artist) return inner;
     }
-    if (!artist) return { artist: '', title: title || cleanLabel(base) };
+    if (!artist) return { artist: '', title: title || cleanTitle(base) };
     return { artist, title };
   }
-  return { artist: '', title: base };
+  return { artist: '', title: cleanTitle(base) };
 }
 
 function artistKey(name) {
@@ -643,7 +761,111 @@ function preferArtistName(current, candidate) {
   return current;
 }
 
+function isSpacedChartArtist(name) {
+  const s = String(name || '').trim();
+  if (!s || !/^\d{1,2}\s+\S/.test(s) || isKnownNumericArtist(s)) return false;
+  return true;
+}
+
+function isCompilationContext(item, album) {
+  const values = [
+    item && item.album, item && item.genre, item && item.title, item && item.artist,
+    album && album.title, album && album.artist, album && album.genre,
+  ];
+  for (const value of values) {
+    const s = String(value || '').trim();
+    if (!s) continue;
+    if (isCompilationArtist(s) || isCollectionFolder(s) || isRankedCollectionFolder(s)) return true;
+    if (/^(?:va|various)\b/i.test(s) || /\bva[-_]/i.test(s)) return true;
+    if (/\b(top\s*\d+|billboard|hits|chart|now that'?s|ballads|disc|disk)\b/i.test(s)) return true;
+    if (/^(?:19|20)\d{2}$/.test(s)) return true;
+  }
+  return false;
+}
+
+function albumLookup(albums) {
+  return new Map((albums || []).map(album => [album.id, album]));
+}
+
+function collectKnownArtists(albums, tracks) {
+  const known = new Set();
+  const add = name => {
+    const cleaned = String(name || '').trim();
+    if (!cleaned || isSpacedChartArtist(cleaned) || isBareTrackNumber(cleaned)) return;
+    known.add(artistKey(cleaned));
+  };
+  for (const item of tracks || []) add(item && item.artist);
+  for (const item of albums || []) add(item && item.artist);
+  return known;
+}
+
+function stripSpacedChartArtist(name, ctx) {
+  const s = String(name || '').trim();
+  if (!s || !/^\d{1,2}\s+\S/.test(s) || isKnownNumericArtist(s)) return s;
+  const m = s.match(/^(\d{1,2})\s+(.+)$/);
+  if (!m) return s;
+  const rest = String(m[2] || '').trim();
+  if (!rest || !/[A-Za-z0-9]/.test(rest)) return s;
+  if (/^(?:ft|feat|featuring)\b/i.test(rest)) return s;
+  if (isKnownNumericArtist(rest)) return rest;
+  const restKey = artistKey(rest);
+  if (ctx && ctx.knownArtists && ctx.knownArtists.has(restKey)) return rest;
+  if (ctx && ctx.albumKeys && ctx.albumKeys.has(restKey)) return rest;
+  if (ctx && ctx.compilation) return rest;
+  return s;
+}
+
+function artistStripContext(item, albumsById, knownArtists) {
+  const album = item && item.albumId && albumsById ? albumsById.get(item.albumId) : item;
+  const albumKeys = new Set();
+  const add = value => {
+    const key = artistKey(value);
+    if (key) albumKeys.add(key);
+    const titled = artistKey(cleanTitle(value));
+    if (titled) albumKeys.add(titled);
+  };
+  if (item) {
+    add(item.album);
+    add(item.title);
+  }
+  if (album) {
+    add(album.title);
+    add(album.artist);
+  }
+  return {
+    knownArtists,
+    albumKeys,
+    compilation: isCompilationContext(item, album),
+  };
+}
+
+function sanitizeTrackTitle(track) {
+  if (!track) return;
+  const cleaned = cleanTitle(track.title);
+  if (cleaned) track.title = cleaned;
+}
+
+function sanitizeArtistName(item, albumsById, knownArtists) {
+  if (!item) return;
+  const cleaned = cleanArtist(item.artist);
+  if (!cleaned) return;
+  item.artist = stripSpacedChartArtist(cleaned, artistStripContext(item, albumsById, knownArtists));
+}
+
 function canonicalizeArtists(albums, tracks) {
+  const albumsById = albumLookup(albums);
+  for (const track of tracks || []) sanitizeTrackTitle(track);
+  for (const item of tracks || []) {
+    const cleaned = cleanArtist(item && item.artist);
+    if (cleaned) item.artist = cleaned;
+  }
+  for (const item of albums || []) {
+    const cleaned = cleanArtist(item && item.artist);
+    if (cleaned) item.artist = cleaned;
+  }
+  const knownArtists = collectKnownArtists(albums, tracks);
+  for (const item of tracks || []) sanitizeArtistName(item, albumsById, knownArtists);
+  for (const item of albums || []) sanitizeArtistName(item, albumsById, knownArtists);
   const best = new Map();
   const consider = item => {
     const key = artistKey(item && item.artist);
@@ -654,7 +876,7 @@ function canonicalizeArtists(albums, tracks) {
   for (const item of albums || []) consider(item);
   const apply = item => {
     const key = artistKey(item && item.artist);
-    if (key && best.has(key)) item.artist = best.get(key);
+    if (key && best.has(key)) item.artist = formatArtistName(best.get(key));
   };
   for (const item of tracks || []) apply(item);
   for (const item of albums || []) apply(item);
@@ -662,7 +884,32 @@ function canonicalizeArtists(albums, tracks) {
 }
 
 async function canonicalizeArtistsAsync(albums, tracks) {
-  const yieldIfNeeded = createYielder(16, 200);
+  const yieldIfNeeded = createYielder(12, 80);
+  const albumsById = albumLookup(albums);
+  for (const track of tracks || []) {
+    sanitizeTrackTitle(track);
+    await yieldIfNeeded();
+  }
+  for (const item of tracks || []) {
+    const cleaned = cleanArtist(item && item.artist);
+    if (cleaned) item.artist = cleaned;
+    await yieldIfNeeded();
+  }
+  for (const item of albums || []) {
+    const cleaned = cleanArtist(item && item.artist);
+    if (cleaned) item.artist = cleaned;
+    await yieldIfNeeded();
+  }
+  const knownArtists = collectKnownArtists(albums, tracks);
+  await yieldIfNeeded(true);
+  for (const item of tracks || []) {
+    sanitizeArtistName(item, albumsById, knownArtists);
+    await yieldIfNeeded();
+  }
+  for (const item of albums || []) {
+    sanitizeArtistName(item, albumsById, knownArtists);
+    await yieldIfNeeded();
+  }
   const best = new Map();
   const consider = item => {
     const key = artistKey(item && item.artist);
@@ -679,7 +926,7 @@ async function canonicalizeArtistsAsync(albums, tracks) {
   }
   const apply = item => {
     const key = artistKey(item && item.artist);
-    if (key && best.has(key)) item.artist = best.get(key);
+    if (key && best.has(key)) item.artist = formatArtistName(best.get(key));
   };
   for (const item of tracks || []) {
     apply(item);
@@ -1253,11 +1500,11 @@ function indexLibraryBucket(dir, bucket, albums, tracks) {
   const prefixLabels = filenamePrefixLabels(folders, album, year);
   const trackName = name => stripFilenameAlbumPrefix(name, prefixLabels);
   bucket.audio.sort((a, b) => (parseTrackNumber(trackName(a.name)) - parseTrackNumber(trackName(b.name))) || a.name.localeCompare(b.name));
-  bucket.audio.forEach((f, i) => {
+  const addTrack = (f, i) => {
     const parsed = parseArtistTitle(trackName(f.name));
     let trackArtist = cleanArtist(parsed.artist || artist) || artist;
     if (isBareTrackNumber(trackArtist)) trackArtist = artist && !isBareTrackNumber(artist) ? artist : 'Unknown Artist';
-    const title = parsed.title || stripTrackPrefix(f.name) || f.name;
+    const title = cleanTitle(parsed.title || stripTrackPrefix(f.name) || f.name);
     const track = {
       id: 'trk-' + f.id,
       driveId: f.id,
@@ -1279,7 +1526,8 @@ function indexLibraryBucket(dir, bucket, albums, tracks) {
     tracks.push(track);
     albumTracks.push(track.id);
     if (!artist || artist === 'Unknown Artist') artist = trackArtist;
-  });
+  };
+  for (let i = 0; i < bucket.audio.length; i++) addTrack(bucket.audio[i], i);
   if (isBareTrackNumber(artist)) artist = 'Unknown Artist';
   albums.push({
     id: albumId,
@@ -1292,6 +1540,12 @@ function indexLibraryBucket(dir, bucket, albums, tracks) {
     tracks: albumTracks,
     hue: Math.abs(crypto.createHash('sha1').update(albumId).digest()[0] * 7) % 360,
   });
+}
+
+async function indexLibraryBucketAsync(dir, bucket, albums, tracks) {
+  if (!bucket.audio.length) return;
+  indexLibraryBucket(dir, bucket, albums, tracks);
+  if (bucket.audio.length > 80 || tracks.length % 80 === 0) await yieldTick();
 }
 
 function buildLibrary(files) {
@@ -1314,7 +1568,7 @@ async function buildLibraryAsync(files) {
   const albums = [];
   const tracks = [];
   for (const [dir, bucket] of byDir) {
-    indexLibraryBucket(dir, bucket, albums, tracks);
+    await indexLibraryBucketAsync(dir, bucket, albums, tracks);
     await yieldIfNeeded();
   }
   await canonicalizeArtistsAsync(albums, tracks);
@@ -1411,7 +1665,8 @@ module.exports = {
   listChildren, listChildrenApi, listChildrenPublic, isTransientDriveError,
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, canonicalizeArtistsAsync, preferArtistName,
   slimDriveFile, stringifyJsonAsync, sortAsync, yieldTick,
-  cleanLabel, cleanArtist, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary, buildLibraryAsync,
+  cleanLabel, cleanArtist, cleanTitle, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary, buildLibraryAsync,
+  isKnownNumericArtist, formatArtistName, stripLeadingSeparators,
   parseDiscLabel, displayAlbumTitle, normalizeAlbumTitle, normalizeTrackTitle, consolidateAlbums, consolidateAlbumsAsync,
   isGenericAlbumTitle, isYearAlbumTitle, pickMergedAlbumArtist, compareLibraryText,
   parseBareYear, isCollectionFolder, isRankedCollectionFolder, stripRankPrefix, stripTrailingYearRange,

@@ -404,6 +404,205 @@ test('artists that differ only by capitalization merge to one canonical name', (
   assert.deepEqual(browse, ['Aerosmith', 'Madonna', 'Roxette']);
 });
 
+test('song titles drop leading dashes and track separators without harming real titles', () => {
+  const { cleanTitle, parseArtistTitle, cleanLabel, buildLibrary } = require('../jukebox/drive');
+  const { Library, letterOf } = require('../jukebox/library');
+
+  const dashed = [
+    "-Ain't No Fun",
+    '-Are You Ready',
+    "-Baby Please Don't Go",
+    '-Back In Black',
+    '-Back In Business',
+    '-Bad Boy Boogie',
+  ];
+  for (const title of dashed) {
+    assert.equal(cleanTitle(title), title.replace(/^-+/, ''), title);
+    assert.equal(parseArtistTitle(title + '.mp3').title, title.replace(/^-+/, ''), title);
+  }
+  assert.equal(cleanTitle('–Whole Lotta Rosie'), 'Whole Lotta Rosie');
+  assert.equal(cleanTitle('—Highway To Hell'), 'Highway To Hell');
+  assert.equal(cleanTitle('_Dirty Deeds'), 'Dirty Deeds');
+  assert.equal(cleanTitle('.Steve Miller Band'), 'Steve Miller Band');
+  assert.equal(cleanLabel('-Back In Black'), 'Back In Black');
+  assert.deepEqual(parseArtistTitle("AC/DC - -Back In Black.mp3"), { artist: 'AC/DC', title: 'Back In Black' });
+  assert.deepEqual(parseArtistTitle("01 - AC/DC - -Ain't No Fun.mp3"), { artist: 'AC/DC', title: "Ain't No Fun" });
+  assert.deepEqual(parseArtistTitle("Artist - -Title.mp3"), { artist: 'Artist', title: 'Title' });
+  assert.equal(parseArtistTitle('01 -Ain\'t No Fun.mp3').title, "Ain't No Fun");
+  assert.equal(parseArtistTitle('1-02 The Great Pretender.mp3').title, 'The Great Pretender');
+  assert.equal(parseArtistTitle('CD1 - 03 Song.mp3').title, 'Song');
+  assert.equal(cleanTitle("'74-'75"), "'74-'75");
+  assert.equal(cleanTitle("(I Can't Get No) Satisfaction"), "(I Can't Get No) Satisfaction");
+  assert.equal(cleanTitle('...Baby One More Time'), '...Baby One More Time');
+  assert.equal(cleanTitle('...And In Every Home'), '...And In Every Home');
+  assert.equal(cleanTitle('.. (A Merman I Should Turn To Be)'), '.. (A Merman I Should Turn To Be)');
+
+  const built = buildLibrary([
+    { id: 'dashsong001', name: "-Ain't No Fun.mp3", mimeType: 'audio/mpeg', path: ['Rock', 'AC/DC', 'Dirty Deeds', "-Ain't No Fun.mp3"] },
+    { id: 'dashsong002', name: '-Are You Ready.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'AC/DC', 'Flick Of The Switch', '-Are You Ready.mp3'] },
+    { id: 'dashsong003', name: "-Baby Please Don't Go.mp3", mimeType: 'audio/mpeg', path: ['Rock', 'AC/DC', 'High Voltage', "-Baby Please Don't Go.mp3"] },
+    { id: 'dashsong004', name: 'AC/DC - -Back In Black.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'AC/DC', 'Back In Black', 'AC/DC - -Back In Black.mp3'] },
+    { id: 'dashsong005', name: '-Back In Business.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'AC/DC', 'Flick Of The Switch', '-Back In Business.mp3'] },
+    { id: 'dashsong006', name: '-Bad Boy Boogie.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'AC/DC', 'Live', '-Bad Boy Boogie.mp3'] },
+    { id: 'dashsong007', name: '...Baby One More Time.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'Britney Spears', 'Baby', '...Baby One More Time.mp3'] },
+  ]);
+  const titles = built.tracks.map(t => t.title).sort();
+  assert.deepEqual(titles, [
+    '...Baby One More Time',
+    "Ain't No Fun",
+    'Are You Ready',
+    "Baby Please Don't Go",
+    'Back In Black',
+    'Back In Business',
+    'Bad Boy Boogie',
+  ]);
+  assert.equal(built.tracks.some(t => /^[-–—]/.test(t.title)), false);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const songs = lib.browse({ view: 'songs' }).map(item => item.title);
+  assert.equal(songs[0].startsWith('-'), false);
+  assert.equal(lib.browse({ view: 'songs', letter: 'A' }).some(item => item.title === "Ain't No Fun"), true);
+  assert.equal(letterOf("Ain't No Fun"), 'A');
+});
+
+test('artist names drop chart and track prefixes while keeping real numeric bands', () => {
+  const { cleanArtist, parseArtistTitle, buildLibrary, isKnownNumericArtist } = require('../jukebox/drive');
+  const { Library } = require('../jukebox/library');
+
+  const hyphenated = [
+    ['203-andy williams', 'andy williams'],
+    ['204-adam faith', 'adam faith'],
+    ['205-Night Ranger', 'Night Ranger'],
+    ['205-bobby helms', 'bobby helms'],
+    ['206-the cadillacs', 'the cadillacs'],
+    ['207-alma cogan', 'alma cogan'],
+    ['208-nat king cole and his trio', 'nat king cole and his trio'],
+    ['209-dean martin', 'dean martin'],
+    ['211-andy williams', 'andy williams'],
+    ['212-bing crosby', 'bing crosby'],
+    ['213-peggy lee', 'peggy lee'],
+    ['214-Sheriff', 'Sheriff'],
+    ['214-kay starr', 'kay starr'],
+    ['215-dean martin', 'dean martin'],
+    ['216-alma cogan', 'alma cogan'],
+    ['217-les baxter', 'les baxter'],
+  ];
+  for (const [raw, cleaned] of hyphenated) {
+    assert.equal(cleanArtist(raw), cleaned, raw);
+    assert.equal(parseArtistTitle(raw + ' - Song.mp3').artist, cleaned, raw);
+  }
+  assert.equal(cleanArtist('01. Queen'), 'Queen');
+  assert.equal(cleanArtist('(01) Queen'), 'Queen');
+  assert.equal(cleanArtist('[01] Queen'), 'Queen');
+  assert.equal(cleanArtist('2-03 Poison'), 'Poison');
+  assert.equal(cleanArtist('4-Track'), '4-Track');
+  assert.equal(cleanArtist('Blink-182'), 'Blink-182');
+
+  const preserved = [
+    '10 CC', '10cc', '4 Non Blondes', '4 Strings', '4PM', '5 Seconds Of Summer', '5th Dimension',
+    '7 Skies', '8 Wonders', '8th Day', '3 Doors Down', '38 Special', '50 Cent', '98 Degrees',
+    '10,000 Maniacs', '10 Years', '2 Unlimited', '2 Live Crew', '69 Boyz', '21 Pilots',
+    '30 Seconds To Mars', '1910 Fruitgum Company', '100 Proof Aged In Soul', '12 Flake', '20 Fingers',
+  ];
+  for (const artist of preserved) {
+    assert.equal(cleanArtist(artist), artist, artist);
+    assert.equal(isKnownNumericArtist(artist), true, artist);
+    assert.deepEqual(parseArtistTitle(artist + ' - Song.mp3'), { artist, title: 'Song' }, artist);
+  }
+
+  const files = [
+    { id: 'chartart001', name: 'Poison - Unskinny Bop.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Poison', 'Open Up', 'Poison - Unskinny Bop.mp3'] },
+    { id: 'chartart002', name: 'Deep Purple - Hush.mp3', mimeType: 'audio/mpeg', path: ['Rock', 'Deep Purple', 'Hits', 'Deep Purple - Hush.mp3'] },
+    { id: 'chartart003', name: 'Kelly Clarkson - Since U Been Gone.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'Kelly Clarkson', 'Breakaway', 'Kelly Clarkson - Since U Been Gone.mp3'] },
+    { id: 'chartart004', name: 'Luther Vandross - Never Too Much.mp3', mimeType: 'audio/mpeg', path: ['Soul', 'Luther Vandross', 'Never Too Much', 'Luther Vandross - Never Too Much.mp3'] },
+    { id: 'chartart005', name: 'Chris Brown - Forever.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'Chris Brown', 'Exclusive', 'Chris Brown - Forever.mp3'] },
+    { id: 'chartart006', name: '10 Poison - Every Rose Has Its Thorn.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Best of Poison', '10 Poison - Every Rose Has Its Thorn.mp3'] },
+    { id: 'chartart007', name: '10 Deep Purple - Smoke On The Water.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Greatest Hits', '10 Deep Purple - Smoke On The Water.mp3'] },
+    { id: 'chartart008', name: '10 Kelly Clarkson - Because Of You.mp3', mimeType: 'audio/mpeg', path: ['Pop', 'Kelly Clarkson', 'All I Ever Wanted', '10 Kelly Clarkson - Because Of You.mp3'] },
+    { id: 'chartart009', name: '10 Luther Vandross - Here And Now.mp3', mimeType: 'audio/mpeg', path: ['Soul', 'Luther Vandross', 'Love Songs', '10 Luther Vandross - Here And Now.mp3'] },
+    { id: 'chartart010', name: '100 Chris Brown - Forever Chart.mp3', mimeType: 'audio/mpeg', path: ['Billboard Top 100 Hits Of 1956-2012', '2009', '100 Chris Brown - Forever Chart.mp3'] },
+    { id: 'chartart011', name: '205 Night Ranger - Sister Christian.mp3', mimeType: 'audio/mpeg', path: ['Compilations', "80's Soft Rock", '205 Night Ranger - Sister Christian.mp3'] },
+    { id: 'chartart012', name: '214 Sheriff - When I\'m With You.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Monster Ballads Platinum', '214 Sheriff - When I\'m With You.mp3'] },
+    { id: 'chartart013', name: '01 Queen - Radio Ga Ga.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Now Thats What I Call Music', '01 Queen - Radio Ga Ga.mp3'] },
+    { id: 'chartart014', name: '02 Metallica - One.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Top 40', '02 Metallica - One.mp3'] },
+    { id: 'chartart015', name: '12 Madonna - Vogue.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Hits', '12 Madonna - Vogue.mp3'] },
+    { id: 'chartart016', name: '203-andy williams - Moon River.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Christmas', '203-andy williams - Moon River.mp3'] },
+    { id: 'chartart017', name: 'Andy Williams - Love Story.mp3', mimeType: 'audio/mpeg', path: ['Easy', 'Andy Williams', 'Hits', 'Andy Williams - Love Story.mp3'] },
+    { id: 'chartart018', name: '207-alma cogan - Dreamboat.mp3', mimeType: 'audio/mpeg', path: ['Oldies', '207-alma cogan', 'Hits', '207-alma cogan - Dreamboat.mp3'] },
+    { id: 'chartart019', name: '217-les baxter - Unchained Melody.mp3', mimeType: 'audio/mpeg', path: ['Oldies', '217-les baxter', 'Hits', '217-les baxter - Unchained Melody.mp3'] },
+    { id: 'chartart020', name: '209-dean martin - Volare.mp3', mimeType: 'audio/mpeg', path: ['Oldies', '209-dean martin', 'Hits', '209-dean martin - Volare.mp3'] },
+    { id: 'chartart021', name: '10 CC - Donna.mp3', mimeType: 'audio/mpeg', path: ['Compilations', 'Oldies', '10 CC - Donna.mp3'] },
+    { id: 'chartart022', name: '10cc - Im Not In Love.mp3', mimeType: 'audio/mpeg', path: ['Rock', '10cc', 'Hits', '10cc - Im Not In Love.mp3'] },
+    { id: 'chartart023', name: '4 Non Blondes - Whats Up.mp3', mimeType: 'audio/mpeg', path: ['Rock', '4 Non Blondes', 'Bigger Better Faster', '4 Non Blondes - Whats Up.mp3'] },
+    { id: 'chartart024', name: '5 Seconds Of Summer - She Looks So Perfect.mp3', mimeType: 'audio/mpeg', path: ['Pop', '5 Seconds Of Summer', '5SOS', '5 Seconds Of Summer - She Looks So Perfect.mp3'] },
+    { id: 'chartart025', name: '50 Cent - In Da Club.mp3', mimeType: 'audio/mpeg', path: ['Rap', '50 Cent', 'Get Rich', '50 Cent - In Da Club.mp3'] },
+    { id: 'chartart026', name: '38 Special - Hold On Loosely.mp3', mimeType: 'audio/mpeg', path: ['Rock', '38 Special', 'Wild Eyed', '38 Special - Hold On Loosely.mp3'] },
+    { id: 'chartart027', name: '98 Degrees - Because Of You.mp3', mimeType: 'audio/mpeg', path: ['Pop', '98 Degrees', '98 Degrees', '98 Degrees - Because Of You.mp3'] },
+    { id: 'chartart028', name: '10 Years - Wasteland.mp3', mimeType: 'audio/mpeg', path: ['Rock', '10 Years', 'Division', '10 Years - Wasteland.mp3'] },
+    { id: 'chartart029', name: '7 Skies - Music.mp3', mimeType: 'audio/mpeg', path: ['Trance', '7 Skies', 'Music', '7 Skies - Music.mp3'] },
+    { id: 'chartart030', name: '8 Wonders - Will You Remember.mp3', mimeType: 'audio/mpeg', path: ['Pop', '8 Wonders', 'Hits', '8 Wonders - Will You Remember.mp3'] },
+    { id: 'chartart031', name: '4 Strings - Take Me Away.mp3', mimeType: 'audio/mpeg', path: ['Trance', '4 Strings', 'Hits', '4 Strings - Take Me Away.mp3'] },
+    { id: 'chartart032', name: '4PM - Sukiyaki.mp3', mimeType: 'audio/mpeg', path: ['Pop', '4PM', 'Hits', '4PM - Sukiyaki.mp3'] },
+    { id: 'chartart033', name: '5th Dimension - Aquarius.mp3', mimeType: 'audio/mpeg', path: ['Pop', '5th Dimension', 'Hits', '5th Dimension - Aquarius.mp3'] },
+    { id: 'chartart034', name: '10,000 Maniacs - These Are Days.mp3', mimeType: 'audio/mpeg', path: ['Rock', '10,000 Maniacs', 'Our Time', '10,000 Maniacs - These Are Days.mp3'] },
+    { id: 'chartart035', name: '3 Doors Down - Kryptonite.mp3', mimeType: 'audio/mpeg', path: ['Rock', '3 Doors Down', 'Better Life', '3 Doors Down - Kryptonite.mp3'] },
+    { id: 'chartart036', name: '8th Day - She Is A Lady.mp3', mimeType: 'audio/mpeg', path: ['Soul', '8th Day', 'Hits', '8th Day - She Is A Lady.mp3'] },
+  ];
+  const built = buildLibrary(files);
+  const byTitle = Object.fromEntries(built.tracks.map(t => [t.title, t]));
+  assert.equal(byTitle['Every Rose Has Its Thorn'].artist, 'Poison');
+  assert.equal(byTitle['Smoke On The Water'].artist, 'Deep Purple');
+  assert.equal(byTitle['Because Of You'].artist === 'Kelly Clarkson' || byTitle['Because Of You'].artist === '98 Degrees', true);
+  assert.equal(built.tracks.find(t => t.title === 'Because Of You' && t.album.includes('All I Ever Wanted')).artist, 'Kelly Clarkson');
+  assert.equal(byTitle['Here And Now'].artist, 'Luther Vandross');
+  assert.equal(byTitle['Forever Chart'].artist, 'Chris Brown');
+  assert.equal(byTitle['Sister Christian'].artist, 'Night Ranger');
+  assert.equal(byTitle["When I'm With You"].artist, 'Sheriff');
+  assert.equal(byTitle['Radio Ga Ga'].artist, 'Queen');
+  assert.equal(byTitle['One'].artist, 'Metallica');
+  assert.equal(byTitle['Vogue'].artist, 'Madonna');
+  assert.equal(byTitle['Moon River'].artist, 'Andy Williams');
+  assert.equal(byTitle['Love Story'].artist, 'Andy Williams');
+  assert.equal(byTitle['Dreamboat'].artist, 'Alma Cogan');
+  assert.equal(byTitle['Unchained Melody'].artist, 'Les Baxter');
+  assert.equal(byTitle['Volare'].artist, 'Dean Martin');
+  assert.equal(byTitle['Donna'].artist, '10 CC');
+  assert.equal(byTitle['Im Not In Love'].artist, '10cc');
+  assert.equal(byTitle['Whats Up'].artist, '4 Non Blondes');
+  assert.equal(byTitle['She Looks So Perfect'].artist, '5 Seconds Of Summer');
+  assert.equal(byTitle['In Da Club'].artist, '50 Cent');
+  assert.equal(byTitle['Hold On Loosely'].artist, '38 Special');
+  assert.equal(built.tracks.find(t => t.title === 'Because Of You' && t.artist === '98 Degrees').artist, '98 Degrees');
+  assert.equal(byTitle['Wasteland'].artist, '10 Years');
+  assert.equal(byTitle['Music'].artist, '7 Skies');
+  assert.equal(byTitle['Will You Remember'].artist, '8 Wonders');
+  assert.equal(byTitle['Take Me Away'].artist, '4 Strings');
+  assert.equal(byTitle['Sukiyaki'].artist, '4PM');
+  assert.equal(byTitle['Aquarius'].artist, '5th Dimension');
+  assert.equal(byTitle['These Are Days'].artist, '10,000 Maniacs');
+  assert.equal(byTitle['Kryptonite'].artist, '3 Doors Down');
+  assert.equal(byTitle['She Is A Lady'].artist, '8th Day');
+  assert.equal(built.tracks.some(t => /^(?:10 Poison|10 Deep Purple|10 Kelly Clarkson|10 Luther Vandross|100 Chris Brown|205 Night Ranger|214 Sheriff|203-andy williams)$/.test(t.artist)), false);
+
+  const lib = new Library({ indexLibrary: async () => built });
+  lib.drive = built;
+  lib.rebuild();
+  const artists = lib.browse({ view: 'artists' }).map(item => item.artist);
+  assert.equal(artists.includes('Poison'), true);
+  assert.equal(artists.includes('10 Poison'), false);
+  assert.equal(artists.includes('Andy Williams'), true);
+  assert.equal(artists.includes('Alma Cogan'), true);
+  assert.equal(artists.includes('Les Baxter'), true);
+  assert.equal(artists.includes('10 CC'), true);
+  assert.equal(artists.includes('10cc'), true);
+  assert.equal(artists.includes('4 Non Blondes'), true);
+  assert.equal(artists.includes('5 Seconds Of Summer'), true);
+  assert.equal(lib.browse({ view: 'artists', letter: 'A' }).some(item => item.artist === 'Andy Williams'), true);
+  assert.equal(lib.browse({ view: 'artists', letter: 'P' }).some(item => item.artist === 'Poison'), true);
+});
+
 test('A-Z browse filter keeps only names starting with the chosen letter', () => {
   const { Library, letterOf } = require('../jukebox/library');
   const lib = new Library();
@@ -917,6 +1116,9 @@ test('replaying the live Drive library structure keeps ZenPoint-style album grou
   assert.equal(built.albums.some(a => a.title === 'The Wall' && a.artist === 'Pink Floyd'), true);
   assert.equal(built.albums.filter(a => normalizeAlbumTitle(a.title) === 'tommy').length, 1);
   assert.equal(built.albums.filter(a => normalizeAlbumTitle(a.title) === 'greatest hits').every(a => a.artist !== 'Various Artists' || a.trackCount >= 1), true);
+  assert.equal(built.tracks.some(t => /^[-–—]/.test(t.title)), false);
+  assert.equal(built.tracks.some(t => /^\d{2,4}\s*[-–—._]/.test(t.artist) && !/^\d{4}\s*[-–—]/.test(t.artist)), false);
+  assert.equal(built.tracks.some(t => t.artist === '10CC' || t.artist === '10cc' || t.artist === '10 CC'), true);
 
   const lib = new Library({ indexLibrary: async () => built });
   lib.drive = built;
