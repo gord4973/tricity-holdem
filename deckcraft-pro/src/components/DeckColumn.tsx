@@ -166,6 +166,7 @@ export function DeckColumn({
         <div className="pitch-slot"><Pitch id={id} /></div>
         <div className="jog-slot"><JogWheel id={id} onOpenLibrary={onOpenLibrary} /></div>
         <div className="transport">
+          <RemainClock id={id} />
           <BeatSync id={id} />
           <div className="pair">
             <button type="button" title={id === 'A' ? 'Cue (W)' : 'Cue (O)'} data-testid={`cue-${id.toLowerCase()}`} data-help={`cue-${id.toLowerCase()}`} onClick={() => undefined} onPointerDown={() => engine.cueDown(id)} onPointerUp={() => engine.cueUp(id)} onPointerCancel={() => engine.cueUp(id)}>
@@ -575,6 +576,36 @@ function releaseHold(button: HTMLButtonElement) {
 function padHotkey(id: DeckId, index: number) {
   const base = id === 'A' ? ['1', '2', '3', '4'] : ['7', '8', '9', '0']
   return index < 4 ? base[index] : `⇧${base[index - 4]}`
+}
+
+function RemainClock({ id }: { id: DeckId }) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const labelRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const tick = () => {
+      const deck = engine.decks[id]
+      const playhead = deck.loaded ? engine.livePlayhead(id) : 0
+      const remain = Math.max(0, deck.duration - playhead)
+      if (labelRef.current) labelRef.current.textContent = `−${formatTime(remain)}`
+      rootRef.current?.classList.toggle('is-warn', deck.loaded && remain < 30 && remain >= 15)
+      rootRef.current?.classList.toggle('is-end', deck.loaded && remain < 15)
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [id])
+  return (
+    <div
+      ref={rootRef}
+      className="remain-big"
+      data-testid={`remain-big-${id.toLowerCase()}`}
+      data-help="remaining-time"
+      aria-label={`Deck ${id} remaining time`}
+    >
+      <span ref={labelRef}>−00:00.0</span>
+    </div>
+  )
 }
 
 function Clock({ id }: { id: DeckId }) {
