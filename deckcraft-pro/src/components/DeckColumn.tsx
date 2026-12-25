@@ -399,7 +399,16 @@ export function DeckColumn({
                 onClick={() => {
                   setArmed(null)
                   setEditArmed(false)
-                  setCaptureArmed((value) => !value)
+                  const next = !captureArmed
+                  setCaptureArmed(next)
+                  if (!next) {
+                    engine.flash('Capture Loop cancelled.')
+                    return
+                  }
+                  const region = engine.loopRegion(id)
+                  if (!engine.decks[id].loaded) engine.flash(`Load a track onto Deck ${id} before capturing a loop.`)
+                  else if (!region) engine.flash(`Set IN and OUT on Deck ${id}, then tap a pad to store the loop.`)
+                  else engine.flash(`Tap a pad to store the Deck ${id} loop.`)
                 }}
               >
                 Capture Loop
@@ -479,13 +488,19 @@ export function DeckColumn({
               color={color}
               samplerContinuous={samplerMode === 'continuous'}
               captureArmed={captureArmed}
+              captureArmedRef={captureArmedRef}
               editArmed={editArmed}
               saved={savedPad === index}
               onArm={openPadEdit}
               onHold={(slot) => {
                 setArmed(null)
                 setEditArmed(false)
-                setCaptureArmed(false)
+                if (captureArmedRef.current) {
+                  setCaptureArmed(false)
+                  onCapture(slot)
+                  pulseSaved(slot)
+                  return
+                }
                 if (engine.pads[slot]?.loaded) {
                   onClearSample(slot)
                   return
@@ -607,6 +622,7 @@ function Pad({
   color,
   samplerContinuous,
   captureArmed,
+  captureArmedRef,
   editArmed,
   saved,
   onArm,
@@ -619,6 +635,7 @@ function Pad({
   color: string
   samplerContinuous: boolean
   captureArmed: boolean
+  captureArmedRef: { current: boolean }
   editArmed: boolean
   saved: boolean
   onArm: (index: number) => void
@@ -628,6 +645,8 @@ function Pad({
   const deck = engine.decks[id]
   const hold = useRef(0)
   const long = useRef(false)
+  const capturePress = useRef(false)
+  const gestureDone = useRef(false)
   const cue = deck.cues[index]
   const pad = engine.pads[index]
   let label = String(index + 1)
@@ -653,6 +672,8 @@ function Pad({
       /* A missing pointer id must not cancel the hold timer. */
     }
     long.current = false
+    gestureDone.current = false
+    capturePress.current = false
     if (mode === 'sampler' && event.button === 2) return
     if (mode === 'cues') {
       hold.current = window.setTimeout(() => {
@@ -665,6 +686,10 @@ function Pad({
     } else if (mode === 'release') {
       engine.startRelease(id, RELEASE_PADS[index].kind, event.shiftKey)
     } else if (mode === 'sampler') {
+      if (captureArmedRef.current || captureArmed) {
+        capturePress.current = true
+        return
+      }
       hold.current = window.setTimeout(() => {
         long.current = true
         onHold(index)
@@ -674,6 +699,8 @@ function Pad({
 
   function up(event?: React.PointerEvent<HTMLButtonElement>) {
     window.clearTimeout(hold.current)
+    if (gestureDone.current) return
+    gestureDone.current = true
     if (mode === 'cues') {
       engine.onCuePad(id, index, false)
       return
@@ -687,11 +714,13 @@ function Pad({
       return
     }
     if (mode === 'sampler') {
-      if (event?.button === 2 || long.current) return
-      if (captureArmed) {
+      if (event?.button === 2) return
+      if (capturePress.current || captureArmedRef.current || captureArmed) {
+        capturePress.current = false
         onCaptureSlot(index)
         return
       }
+      if (long.current) return
       if (editArmed) {
         onArm(index)
         return
