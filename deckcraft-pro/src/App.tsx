@@ -496,34 +496,42 @@ function closeManual() {
 async function capturePad(deck: DeckId, index: number) {
   const result = engine.capturePad(deck, index)
   if (!result) return
-  if (result.youtube) {
+  try {
+    if (result.youtube) {
+      await catalog.saveSample({
+        slot: index,
+        name: result.name,
+        blob: new Blob([JSON.stringify({
+          kind: 'deckcraft-youtube-loop',
+          videoId: result.videoId,
+          inSec: result.inSec,
+          outSec: result.outSec,
+        })], { type: 'application/json' }),
+        bpm: result.bpm,
+        loop: result.loop,
+        inSec: result.inSec,
+        outSec: result.outSec,
+        youtube: { videoId: result.videoId, inSec: result.inSec, outSec: result.outSec },
+      })
+      return
+    }
+    if (!result.buffer) {
+      engine.flash(`Pad ${index + 1} could not store that loop because the deck audio is missing.`)
+      return
+    }
     await catalog.saveSample({
       slot: index,
       name: result.name,
-      blob: new Blob([JSON.stringify({
-        kind: 'deckcraft-youtube-loop',
-        videoId: result.videoId,
-        inSec: result.inSec,
-        outSec: result.outSec,
-      })], { type: 'application/json' }),
+      blob: audioBufferToWav(result.buffer),
       bpm: result.bpm,
       loop: result.loop,
       inSec: result.inSec,
       outSec: result.outSec,
-      youtube: { videoId: result.videoId, inSec: result.inSec, outSec: result.outSec },
     })
-    return
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'the browser blocked the save'
+    engine.flash(`Pad ${index + 1} has the loop, but it could not be kept after reload: ${reason}`)
   }
-  if (!result.buffer) return
-  await catalog.saveSample({
-    slot: index,
-    name: result.name,
-    blob: audioBufferToWav(result.buffer),
-    bpm: result.bpm,
-    loop: result.loop,
-    inSec: result.inSec,
-    outSec: result.outSec,
-  })
 }
 
 async function readYoutubeSample(blob: Blob) {
