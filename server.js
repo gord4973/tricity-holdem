@@ -4,6 +4,7 @@ const express = require('express'), http = require('http'), fs = require('fs'), 
 const { Table, blindsFor, rankPlayers } = require('./engine');
 const Bots = require('./bots');
 const Stats = require('./stats');
+const Media = require('./media-base');
 const app = express(), srv = http.createServer(app), io = require('socket.io')(srv, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 30000, maxHttpBufferSize: 8e6 });
 const activeHttp = new Map();
 let httpSeq = 0;
@@ -37,7 +38,20 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const html = f => { const src = Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER), VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+app.get('/media-config.js', (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('application/javascript').send('window.MEDIA_BASE_URL=' + JSON.stringify(Media.mediaBase()) + ';'); });
+app.use((q, r, next) => {
+  if (q.method !== 'GET' && q.method !== 'HEAD') return next();
+  const p = q.path || '';
+  if (!Media.isOffloadedPath(p)) return next();
+  r.set('Cache-Control', 'public, max-age=86400');
+  r.redirect(302, Media.mediaUrl(p) + (q.url.includes('?') ? q.url.slice(q.url.indexOf('?')) : ''));
+});
+app.get('/madness/madness.css', (q, r) => {
+  const css = Media.rewriteMediaUrls(fs.readFileSync(path.join(__dirname, 'public/madness/madness.css'), 'utf8'));
+  r.set('Cache-Control', 'public, max-age=86400');
+  r.type('css').send(css);
+});
 app.use(express.json({ limit: '1mb' }));
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
 const CLUB_MODE = process.env.APP_MODE === 'club';
@@ -53,11 +67,11 @@ const sendDjIndex = (q, r) => {
   const f = path.join(DJ_DIR, 'index.html');
   if (!fs.existsSync(f)) return r.status(503).type('text').send('DeckCraft Pro is not built');
   r.set('Cache-Control', 'no-store, max-age=0');
-  r.type('html').send(fs.readFileSync(f, 'utf8'));
+  r.type('html').send(Media.injectMediaTags(fs.readFileSync(f, 'utf8'), VER));
 };
 app.get(['/host/dj', '/host/dj/'], sendDjIndex);
 app.use('/host/dj', express.static(DJ_DIR, { index: false, fallthrough: true, setHeaders: (r, f) => {
-  r.set('Cache-Control', f.endsWith('.html') ? 'no-store, max-age=0' : 'no-cache');
+  r.set('Cache-Control', Media.staticCacheControl(f));
   if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/host/dj/');
   if (f.endsWith('.webmanifest')) r.type('application/manifest+json');
 } }));
@@ -102,7 +116,7 @@ app.get('/manifest-bj.json', sendManifest('manifest-bj.json'));
 app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
 // TRICITY CASINO lobby: entrance + host / player game floors. Player app scope /casino, host app scope /host/casino (no overlap with any game app).
 // Mitsubishi vehicle selection tools, ported from tricityquiz (same files, same behaviour). tricityquiz keeps serving its own copies.
-const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"')); };
+const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"'), VER)); };
 app.get(['/finder', '/finder/'], toolHtml('finder/index.html'));
 app.get(['/finder/trim', '/finder/trim/', '/trim', '/trim/'], toolHtml('finder/trim.html'));
 // Team Quiz (live hosted multiplayer quiz, ported from tricityquiz). Host big screen + player phones, socket namespace /teamquiz. Must come before /quiz/:id.
@@ -142,7 +156,7 @@ app.post('/madness/log', express.json({ limit: '4kb', type: () => true }), (q, r
 app.get('/madness/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: madLogN, entries: madLog }); });
 app.use('/gorilla/vendor/three', express.static(path.join(__dirname, 'node_modules/three/build'), { maxAge: '7d' }));
 app.get(['/bj', '/bj/'], (q, r) => r.redirect('/blackjack')); app.get('/bj/host', (q, r) => r.redirect('/host/blackjack')); app.get('/bj/j/:pin', (q, r) => r.redirect('/blackjack/j/' + encodeURIComponent(q.params.pin)));
-app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (r, f) => { r.set('Cache-Control', f.endsWith('.html') ? 'no-store' : /[\\/]gorilla[\\/]media[\\/]v[345][\\/]/.test(f) ? 'public, max-age=2592000, immutable' : /[\\/]madness[\\/](art|fonts)[\\/]/.test(f) ? 'public, max-age=604800' : 'no-cache'); if (/manifest[^/]*\.json$/.test(f)) r.type('application/manifest+json'); if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/'); if (/[\\/]training[\\/][^\\/]+\.pdf$/.test(f)) { r.type('application/pdf'); r.set('Content-Disposition', 'inline'); } } }));
+app.use(express.static(path.join(__dirname, 'public'), { index: false, setHeaders: (r, f) => { r.set('Cache-Control', Media.staticCacheControl(f)); if (/manifest[^/]*\.json$/.test(f)) r.type('application/manifest+json'); if (f.endsWith('sw.js')) r.set('Service-Worker-Allowed', '/'); if (/[\\/]training[\\/][^\\/]+\.pdf$/.test(f)) { r.type('application/pdf'); r.set('Content-Disposition', 'inline'); } } }));
 const gorillaLog = []; let gorillaLogN = 0; // client video diagnostics from /gorilla (memory only, last 100)
 app.post('/gorilla/log', express.json({ limit: '4kb', type: () => true }), (q, r) => { const b = q.body && typeof q.body === 'object' ? q.body : {}; const e = { at: new Date().toISOString() }; for (const [k, v] of Object.entries(b).slice(0, 24)) e[k] = typeof v === 'string' ? v.slice(0, 300) : (typeof v === 'number' || typeof v === 'boolean') ? v : undefined; gorillaLog.push(e); gorillaLogN++; if (gorillaLog.length > 100) gorillaLog.shift(); r.status(204).end(); });
 app.get('/gorilla/log', (q, r) => { r.set('Cache-Control', 'no-store'); r.json({ total: gorillaLogN, entries: gorillaLog }); });

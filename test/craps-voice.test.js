@@ -11,7 +11,29 @@ test('every game event maps to a voice line', () => {
   const src = fs.readFileSync(path.join(__dirname, '../public/craps/common.js'), 'utf8'), c = { window: { CrapsAudio: null }, navigator: { userAgent: 'node', platform: 'node', maxTouchPoints: 0 }, location: { pathname: '/craps', origin: 'http://x' }, localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }), addEventListener() {}, setTimeout, clearTimeout, document: { readyState: 'complete', querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} } }; vm.runInNewContext(src + '\nthis.dvNumberKey = dvNumberKey; this.dvOutcome = dvOutcome; this.dvExtra = dvExtra;', c);
   for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) for (const co of [true, false]) { const k = c.dvNumberKey([a, b], co); if (k) assert.ok(M.lines[k], k); }
 });
-test('every line has m4a + mp3 for every voice (plus a preview sample)', () => {
-  for (const v of M.voices) { for (const [k, n] of Object.entries(M.lines)) for (let i = 0; i < n; i++) for (const ext of ['m4a', 'mp3']) { const f = path.join(D, v.id, `${k}_${i}.${ext}`); assert.ok(fs.existsSync(f) && fs.statSync(f).size > 1500, f); }
-    for (const ext of ['m4a', 'mp3']) assert.ok(fs.existsSync(path.join(D, v.id, 'sample_0.' + ext))); }
+test('every line has m4a + mp3 for every voice (plus a preview sample)', async () => {
+  const Media = require('../media-base');
+  const urls = [];
+  for (const v of M.voices) {
+    for (const [k, n] of Object.entries(M.lines)) for (let i = 0; i < n; i++) for (const ext of ['m4a', 'mp3']) urls.push(Media.mediaUrl('/craps/voice/' + v.id + '/' + k + '_' + i + '.' + ext));
+    for (const ext of ['m4a', 'mp3']) urls.push(Media.mediaUrl('/craps/voice/' + v.id + '/sample_0.' + ext));
+  }
+  async function headOk(u) {
+    let last = 'fetch failed';
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const r = await fetch(u, { method: 'HEAD' });
+        if (r.ok && Number(r.headers.get('content-length') || 0) > 1500) return null;
+        last = u + ' ' + r.status;
+      } catch (e) { last = u + ' ' + (e && e.message || e); }
+      await new Promise(res => setTimeout(res, 200 * (attempt + 1)));
+    }
+    return last;
+  }
+  const missing = [];
+  for (let i = 0; i < urls.length; i += 8) {
+    const chunk = urls.slice(i, i + 8);
+    missing.push(...(await Promise.all(chunk.map(headOk))).filter(Boolean));
+  }
+  assert.deepEqual(missing, []);
 });

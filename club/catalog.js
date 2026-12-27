@@ -1,6 +1,7 @@
 'use strict';
 // Karaokee catalog: 4 studio multi-tracks, 500 Top North American songs, Billboard Year-End Hot 100 (1970-2026), Billboard Hot 100 ranks 101-300 (1972-2026), then synth demos.
 const fs = require('fs'), path = require('path');
+const { mediaUrl } = require('../media-base');
 
 const LIBRARY_JSON = path.join(__dirname, 'data', 'karaokee-catalog-top300-1972-2026.json');
 const DRIVE_JSON = LIBRARY_JSON;
@@ -28,9 +29,9 @@ function studioSongs() {
     stems: true,
     source: 'studio',
     crowdPleaser: true,
-    instrumental: '/club/songs/' + s.id + '/instrumental.mp3',
-    guide: '/club/songs/' + s.id + '/vocals.mp3',
-    lrc: '/club/songs/' + s.id + '/lyrics.lrc',
+    instrumental: mediaUrl('/club/songs/' + s.id + '/instrumental.mp3'),
+    guide: mediaUrl('/club/songs/' + s.id + '/vocals.mp3'),
+    lrc: mediaUrl('/club/songs/' + s.id + '/lyrics.lrc'),
   }));
 }
 

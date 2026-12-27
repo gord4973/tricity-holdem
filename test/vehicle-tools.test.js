@@ -15,7 +15,8 @@ test('finder and trim tool are served on the casino domain, no-store, versioned,
     const r = await get(p); assert.equal(r.status, 200, p); assert.match(r.headers.get('cache-control'), /no-store/);
     const h = await r.text(); assert.ok(h.includes(needle), p); assert.ok(h.includes('/finder/payments.js?v=abc1234567'), p + ' versioned'); assert.ok(h.includes('href="/casino/play"'), p + ' back to casino');
   }
-  for (const f of ['finder-data.json', 'trim-data.json', 'payments.js', 'finder.js', 'trim.js', 'img/rvr.png']) assert.equal((await get('/finder/' + f)).status, 200, f);
+  for (const f of ['finder-data.json', 'trim-data.json', 'payments.js', 'finder.js', 'trim.js']) assert.equal((await get('/finder/' + f)).status, 200, f);
+  assert.equal((await fetch(B + '/finder/img/rvr.png')).status, 200, 'img/rvr.png');
 });
 test('solo quizzes: pages, data, 404 for unknown ids, /quiz redirects to the section', async () => {
   const ids = fs.readdirSync(path.join(__dirname, '../public/quiz/games')).map(f => f.replace(/\.json$/, ''));

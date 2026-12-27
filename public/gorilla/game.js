@@ -30,7 +30,7 @@ function wireApe() { window.ape = ape;
 if (qs.get('ape') === '3d') await use3D();
 else { try { const { VideoApe, glog } = await import('/gorilla/video.js?v=' + (new URL(import.meta.url).searchParams.get('v') || '4')); window.glog = glog; ape = new VideoApe($('scene'), { quality: qs.get('q') || localStorage.getItem('gorillaVQ') || undefined });
     ape.gameBusy = () => busy; wireApe(); }
-  catch (e) { console.warn(e); ape = stub; wireApe(); $('scene').style.background = 'url(/gorilla/media/v3/poster.jpg?v=4) center top/cover no-repeat #050101';
+  catch (e) { console.warn(e); ape = stub; wireApe(); $('scene').style.background = 'url(' + (window.mediaUrl ? mediaUrl('/gorilla/media/v3/poster.jpg?v=4') : '/gorilla/media/v3/poster.jpg?v=4') + ') center top/cover no-repeat #050101';
     fetch('/gorilla/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'video-module-failed', msg: String(e && e.message || e), ua: navigator.userAgent }) }).catch(() => {}); } }
 function shakeDom() { const m = $('frame'); m.classList.remove('shakeX'); void m.offsetWidth; m.classList.add('shakeX'); }
 // ---------------- canvas reels ----------------
@@ -54,11 +54,11 @@ function layout() {
 let mediaFiles = [];
 fetch('/gorilla/media/manifest.json').then(r => r.ok ? r.json() : { files: [] }).then(j => { mediaFiles = j.files || []; for (const c of SY.codes) if (mediaFiles.includes(`sym-${c}.png`)) SY.useCustom(c, `/gorilla/media/sym-${c}.png`); }).catch(() => {});
 function playMedia(name) { if (!mediaFiles.includes(name) || quick) return Promise.resolve(false); const v = $('cine'); return new Promise(res => { let done = false; const end = () => { if (done) return; done = true; if (!tkActive) { v.pause(); v.classList.add('hidden'); v.onclick = null; } res(true); };
-  v.src = '/gorilla/media/' + name; v.muted = A.muted; v.classList.remove('hidden'); v.onended = end; v.onerror = end; v.onclick = end; v.play().catch(end); setTimeout(end, 15000); }); }
+  v.src = (window.mediaUrl ? mediaUrl('/gorilla/media/' + name) : '/gorilla/media/' + name); v.muted = A.muted; v.classList.remove('hidden'); v.onended = end; v.onerror = end; v.onclick = end; v.play().catch(end); setTimeout(end, 15000); }); }
 // full-screen cinematic takeover (bonus trigger, mode intros, almost-tease, mega/monster). skippable; cross-fades so the cabinet does not jump sideways.
 // t101u fix: every callback is bound to ONE takeover (seq token) and checks `done`, so a late loadedmetadata / animation frame / stale hide timer can never
 // re-darken the cabinet after the takeover has ended (that left #app.takeover on = black screen, splash invisible and untappable). Always resolves.
-const warmed = new Set(); function warmClip(clip) { const q = (ape && ape.res === 'sd') ? 'sd' : 'hd', u = `/gorilla/media/v5/${clip}-${q}.mp4?v=7`; if (warmed.has(u)) return; warmed.add(u); fetch(u).then(r => r.ok ? r.blob() : null).catch(() => warmed.delete(u)); }
+const warmed = new Set(); function warmClip(clip) { const q = (ape && ape.res === 'sd') ? 'sd' : 'hd', u = (window.mediaUrl ? mediaUrl(`/gorilla/media/v5/${clip}-${q}.mp4?v=7`) : `/gorilla/media/v5/${clip}-${q}.mp4?v=7`); if (warmed.has(u)) return; warmed.add(u); fetch(u).then(r => r.ok ? r.blob() : null).catch(() => warmed.delete(u)); }
 let tkSeq = 0, tkActive = null; window.__tkLog = [];
 function playTakeover(o = {}) {
   if (quick) return Promise.resolve(false);
@@ -68,7 +68,7 @@ function playTakeover(o = {}) {
   v.onloadedmetadata = v.onended = v.onerror = v.onclick = null;
   v.classList.remove('mode-jungle', 'mode-fury', 'mode-inferno', 'show');
   app.classList.remove('quake'); // drop any leftover cabinet shake so the fade does not start mid-nudge
-  v.src = `/gorilla/media/v5/${clip}-${q}.mp4?v=7`; v.muted = true; v.classList.add('full'); if (o.mode) v.classList.add('mode-' + o.mode); v.classList.remove('hidden');
+  v.src = (window.mediaUrl ? mediaUrl(`/gorilla/media/v5/${clip}-${q}.mp4?v=7`) : `/gorilla/media/v5/${clip}-${q}.mp4?v=7`); v.muted = true; v.classList.add('full'); if (o.mode) v.classList.add('mode-' + o.mode); v.classList.remove('hidden');
   try { A.init && A.init(); } catch (e) {}
   // cine is always muted; the roar fires when the clip is actually on screen with the mouth open (not when the takeover is requested:
   // on a phone the clip can take a second or more to load, and a roar fired up front was over before the gorilla appeared)
@@ -280,7 +280,7 @@ async function meterUpdate(m) {
   if (m.added) { meterDraw(m.n, true); A.play('tick'); }
 }
 // ---------------- bonus: Temple Drum Wheel ----------------
-const WIMG = new Image(), CHAIN = new Image(); WIMG.src = '/gorilla/media/v4/art/wheel@2x.webp?v=1'; CHAIN.src = '/gorilla/media/v4/art/chains.webp?v=1';
+const WIMG = new Image(), CHAIN = new Image(); WIMG.src = (window.mediaUrl ? mediaUrl('/gorilla/media/v4/art/wheel@2x.webp?v=1') : '/gorilla/media/v4/art/wheel@2x.webp?v=1'); CHAIN.src = (window.mediaUrl ? mediaUrl('/gorilla/media/v4/art/chains.webp?v=1') : '/gorilla/media/v4/art/chains.webp?v=1');
 const WEDGE_STYLE = { jungle: ['#7fd4ff', '#06223a', 'JUNGLE', 'SPINS'], fury: ['#9dff5a', '#0e2a04', 'FURY', 'SPINS'], inferno: ['#ff7a2a', '#3a0800', 'INFERNO', 'SPINS'], titan: ['#ff5a1a', '#2a0400', 'TITAN', 'JACKPOT'], gold: ['#ffd34a', '#3a2400', 'GOLD', 'JACKPOT'], silver: ['#eef0ff', '#2a2a38', 'SILVER', 'JACKPOT'], bronze: ['#ffb27a', '#3a1404', 'BRONZE', 'JACKPOT'], c8: ['#fff4d0', '#2a1204', '8×', 'BET'], c15: ['#fff4d0', '#2a1204', '15×', 'BET'] };
 const wheel = { ang: 0, locks: new Set(), pieces: [], raf: 0, glow: -1 };
 const WSEG = 2 * Math.PI / 12, wedgeAngle = i => (i + .5) * WSEG; // wedge i spans [i*30°, (i+1)*30°] clockwise from 12 o'clock; centre at 15° + 30°·i
