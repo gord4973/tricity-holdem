@@ -8,6 +8,7 @@ const Score = require('./score');
 const Catalog = require('./catalog');
 const Drive = require('./drive');
 const Sync = require('./sync');
+const Media = require('../media-base');
 
 const MAX_GUESTS = 100;
 
@@ -628,10 +629,14 @@ module.exports = function attach({ app, io, pwOk }) {
     await sendCatalog(q, r, catalogPayload(query), cacheable);
   });
   app.get('/club/songs/:song/:file', (q, r) => {
-    const p = Catalog.studioFile(q.params.song, q.params.file);
-    if (!p) return r.status(404).end();
+    if (!/^[\w-]+$/.test(q.params.song) || !/^(instrumental|vocals)\.mp3$|^lyrics\.lrc$/.test(q.params.file)) return r.status(404).end();
+    const local = Catalog.studioFile(q.params.song, q.params.file);
+    if (local) {
+      r.set('Cache-Control', 'public, max-age=86400');
+      return r.sendFile(local);
+    }
     r.set('Cache-Control', 'public, max-age=86400');
-    r.sendFile(p);
+    r.redirect(302, Media.mediaUrl('/club/songs/' + q.params.song + '/' + q.params.file));
   });
   app.get('/club/demo/:song/:file', async (q, r) => {
     await ready;

@@ -19,6 +19,8 @@ services:
     envVars:
       - key: APP_MODE
         value: club
+      - key: MEDIA_BASE_URL
+        value: https://jlyeinkoqfswvzxlrqaj.supabase.co/storage/v1/object/public/app-media/tricity-club
       - key: HOST_PIN
         sync: false
       - key: CLOUDFLARE_APP_ID

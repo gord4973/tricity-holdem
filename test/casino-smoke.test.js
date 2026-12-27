@@ -75,6 +75,6 @@ test('roulette pages, manifests and icons', async () => {
   assert.equal(P.scope, '/roulette'); assert.equal(P.start_url, '/roulette'); assert.equal(H.scope, '/host/roulette'); assert.equal(H.start_url, '/host/roulette'); assert.notEqual(P.id, H.id);
   for (const m of [P, H]) { assert.equal(m.icons.length, 4); assert.ok(m.icons.some(i => i.purpose === 'maskable')); for (const i of m.icons) { assert.match(i.src, /\?v=abc1234567$/); const r = await get(i.src); assert.equal(r.status, 200, i.src); assert.equal(r.headers.get('content-type'), 'image/png'); } }
   for (const k of ['player', 'host']) for (const f of ['/apple-touch-icon-roulette-' + k + '.png', '/favicon-roulette-' + k + '.png', '/icon-roulette-' + k + '-192.png']) assert.equal((await get(f)).status, 200, f);
-  for (const v of ['m1', 'f1']) for (const k of ['placeBets_0', 'noMoreBets_0', 'n17_0', 'n0_0', 'sample_0']) for (const ext of ['mp3', 'm4a']) assert.equal((await get('/roulette/voice/' + v + '/' + k + '.' + ext)).status, 200, v + k + ext);
+  for (const v of ['m1', 'f1']) for (const k of ['placeBets_0', 'noMoreBets_0', 'n17_0', 'n0_0', 'sample_0']) for (const ext of ['mp3', 'm4a']) assert.equal((await fetch(B + '/roulette/voice/' + v + '/' + k + '.' + ext)).status, 200, v + k + ext);
   const js = await (await get('/casino/casino.js')).text(); assert.ok(js.includes("host: '/host/roulette', join: '/roulette'"), 'roulette station on the casino floors');
 });

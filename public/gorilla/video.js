@@ -37,11 +37,12 @@ export const CLIPS = { // minor: chains smoothly (waits for / speeds up the clip
   'rampage-fury': { pri: 5, v5: 1, dur: 8.04, snd: 'roar', loud: 1, major: 1, shakeAt: [[1.6, .6], [2.4, .9], [3.2, .7], [4.0, .45]], flashAt: [2.2, 3.1], dimAt: [[1.8, 3.2]], burstAt: [[2.3, 1.3], [3.2, .9]] },
   'rampage-inferno': { pri: 5, v5: 1, dur: 8.04, snd: 'roar', loud: 1, major: 1, shakeAt: [[1.6, .6], [2.4, .9], [3.2, .7], [4.0, .45]], flashAt: [2.2, 3.1], dimAt: [[1.8, 3.2]], burstAt: [[2.3, 1.3], [3.2, .9]] },
 };
-const V4 = '/gorilla/media/v4/', V4_V = '1';
-const V5 = '/gorilla/media/v5/', V5_V = '7';
+const media = u => (typeof window.mediaUrl === 'function' ? window.mediaUrl(u) : u);
+const V4 = media('/gorilla/media/v4/'), V4_V = '1';
+const V5 = media('/gorilla/media/v5/'), V5_V = '7';
 const V4_SOUNDS = ['punch-left', 'punch-right', 'overhead-smash', 'thunder-roar-short', 'awaken-roar', 'wheel-swipe', 'lunge-in', 'ledge-heave', 'fist-throw', 'victory-pound', 'breath-heavy', 'dismiss', 'look-reels'];
 const SND_V = { chestbeat: '7' }; // per-sound cache bump (v5 chestbeat carried a stray video stream)
-const MEDIA_V = '5', BASE = '/gorilla/media/v3/';
+const MEDIA_V = '5', BASE = media('/gorilla/media/v3/');
 const SOUNDS = ['anticipate', 'lose', 'smallwin', 'chestbeat', 'roar', 'punch', 'stare', 'roar-real', 'br1', 'br2', 'br3', 'br4', 'br5', 'br6', 'huff1', 'huff2', 'huff3', 'grunt1', 'grunt2'];
 export const LEDGE = 0.80;   // fraction of clip height where the reel frame's top edge sits (just under the fingertips)
 export const CROP_MAX = 0.12; // how much of the clip top may be cropped (head starts at ~0.16)

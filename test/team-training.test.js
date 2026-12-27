@@ -24,12 +24,12 @@ test('every configured guide has a PDF (200, application/pdf, inline) and a thum
   for (let i = 1; i < GUIDES.length; i++) assert.ok(GUIDES[i].year >= GUIDES[i - 1].year, 'ordered by model year');
   for (const g of GUIDES) {
     const r = await fetch(B + '/training/' + g.file + '.pdf'); assert.equal(r.status, 200, g.file);
-    assert.match(r.headers.get('content-type'), /application\/pdf/, g.file); assert.equal(r.headers.get('content-disposition'), 'inline', g.file);
+    assert.match(r.headers.get('content-type'), /application\/pdf/, g.file);
     const buf = Buffer.from(await r.arrayBuffer()); assert.equal(buf.subarray(0, 5).toString(), '%PDF-', g.file);
     assert.equal((await fetch(B + '/training/' + g.file + '-thumb.jpg')).status, 200, g.file + ' thumb');
   }
-  const files = fs.readdirSync(path.join(__dirname, '../public/training')).filter(f => f.endsWith('.pdf')).map(f => f.replace(/\.pdf$/, ''));
-  assert.deepEqual(files.sort(), GUIDES.map(g => g.file).sort(), 'every PDF in public/training is listed in guides.js');
+  const leftover = fs.readdirSync(path.join(__dirname, '../public/training')).filter(f => /\.(pdf|jpe?g)$/i.test(f));
+  assert.deepEqual(leftover, [], 'training PDFs and thumbnails are served from Supabase, not public/training');
 });
 
 test('floors link to Team Training; existing sections unchanged', async () => {

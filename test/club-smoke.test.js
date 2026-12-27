@@ -74,7 +74,7 @@ test('casino root and club routes', async () => {
     '/host/dj/manifest.webmanifest',
     '/host/dj/icons/icon-192.png',
   ]) {
-    const ar = await get(asset);
+    const ar = await fetch(B + asset);
     assert.equal(ar.status, 200, asset);
     const buf = Buffer.from(await ar.arrayBuffer());
     assert.ok(buf.length > 40, asset + ' should not be empty');
@@ -135,13 +135,14 @@ test('casino root and club routes', async () => {
   assert.equal(inflated.songs.length, cat.songs.length);
   const cached = await rawGet('/api/club/catalog', { 'Accept-Encoding': 'gzip', 'If-None-Match': gz.headers.etag });
   assert.equal(cached.status, 304);
-  assert.equal((await get(cat.songs[0].guide)).status, 200);
+  assert.match(cat.songs[0].guide, /^https:\/\/.+\/club\/songs\//);
+  assert.equal((await fetch(cat.songs[0].guide)).status, 200);
   for (const id of ['south-of-the-water', 'milk-cow-blues', 'im-alright', 'over-the-top']) {
     for (const file of ['instrumental.mp3', 'vocals.mp3', 'lyrics.lrc']) {
-      const r = await get('/club/songs/' + id + '/' + file);
+      const r = await fetch(B + '/club/songs/' + id + '/' + file);
       assert.equal(r.status, 200, '/club/songs/' + id + '/' + file);
     }
-    const lrc = await (await get('/club/songs/' + id + '/lyrics.lrc')).text();
+    const lrc = await (await fetch(B + '/club/songs/' + id + '/lyrics.lrc')).text();
     assert.match(lrc, /\[\d{2}:\d{2}\.\d{2}\]/);
   }
   const journey = await (await get('/api/club/catalog?q=journey&genre=Classic%20Rock')).json();
