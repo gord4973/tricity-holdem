@@ -1,3 +1,5 @@
+import { matchesSearch, searchTokens } from './search'
+
 export type YoutubeSong = {
   id: string
   rank: number
@@ -69,7 +71,7 @@ export function filterYoutubeSongs(
   genre: string,
   bpm: BpmBand,
 ) {
-  const needle = query.trim().toLowerCase()
+  const tokens = searchTokens(query)
   return songs.filter((song) => {
     if (chip === 'top500' && !song.top500) return false
     if (chip === 'crowd' && !song.crowdPleaser) return false
@@ -82,8 +84,7 @@ export function filterYoutubeSongs(
       if (bpm === '120-135' && !(song.bpm >= 120 && song.bpm <= 135)) return false
       if (bpm === '136' && !(song.bpm >= 136)) return false
     }
-    if (!needle) return true
-    return song.searchText.includes(needle)
+    return matchesSearch(song.searchText, tokens)
   })
 }
 
@@ -129,7 +130,7 @@ function readSong(value: unknown): YoutubeSong | null {
     chartTier: String(row.chartTier || ''),
     youtubeQuery: String(row.youtubeQuery || `${title} ${artist}`).trim(),
     youtubeSearchUrl: safeYoutubeSearchUrl(String(row.youtubeSearchUrl || '')),
-    searchText: `${title} ${artist} ${chartYear || ''}`.toLowerCase(),
+    searchText: `${title} ${artist} ${chartYear || ''} ${String(row.genre || '')} ${String(row.decade || '')} ${row.key ? String(row.key) : ''}`.toLowerCase(),
   }
 }
 

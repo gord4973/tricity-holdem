@@ -9,6 +9,7 @@ import { libraryPlaylistTrack, addPlaylistTrack, createPlaylist, readPlaylistBan
 import type { PlaylistTrack } from '../lib/playlists'
 import { loadYoutubeCatalog, type YoutubeSong } from '../lib/youtubeCatalog'
 import { crateRevision, isPlayed, subscribeCrate, toggleTag, trackKey } from '../lib/crate'
+import { matchesSearch, searchTokens, trackSearchText } from '../lib/search'
 import { CratePanel } from './CratePanel'
 import { TouchPreview } from './TouchPreview'
 import { GoogleDrivePanel } from './GoogleDrivePanel'
@@ -89,13 +90,13 @@ export function LibraryDrawer({
   const [shown, setShown] = useState(250)
 
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const tokens = searchTokens(query)
     let list = catalog.tracks.filter((track) => {
       if (crate !== 'all' && track.crateId !== crate) return false
       if (sourceFilter === 'demos' && track.source !== 'builtin') return false
       if (sourceFilter === 'onedrive' && track.source !== 'onedrive' && track.source !== 'onedrive-cloud') return false
       if (sourceFilter === 'gdrive' && track.source !== 'gdrive' && track.source !== 'google-drive') return false
-      if (q && !`${track.title} ${track.artist} ${track.album} ${track.key} ${track.relPath || ''}`.toLowerCase().includes(q)) return false
+      if (!matchesSearch(trackSearchText(track), tokens)) return false
       if (bpmOnly && reference.loaded && !bpmCompatible(track.bpm, reference.effectiveBpm || reference.originalBpm)) return false
       if (matchDeck) {
         const deck = engine.decks[matchDeck]
@@ -249,7 +250,7 @@ export function LibraryDrawer({
         ) : (
         <>
         <div className="lib-tools">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, artist, album, folder, key" aria-label="Search library" data-help="library-search" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search words in any order" aria-label="Search library" data-help="library-search" />
           <label className="check">
             <input type="checkbox" checked={bpmOnly} onChange={(event) => setBpmOnly(event.target.checked)} />
             ±6% BPM
