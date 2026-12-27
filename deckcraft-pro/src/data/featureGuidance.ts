@@ -530,7 +530,7 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     rookieMistake: 'Auto Mix cannot rescue songs that are out of time. Sync and check the phase meter before you start it.',
   },
   'library-search': {
-    whatItDoes: 'Search and the filter chips narrow the song list. You can search a title, artist, album, folder path, or key, and limit the list to All, Demos, OneDrive, or Google Drive.',
+    whatItDoes: 'Search and the filter chips narrow the song list. Type words in any order. Every word must appear somewhere in the title, artist, album, folder path, filename, or key. Limit the list to All, Demos, OneDrive, or Google Drive.',
     howToUse: [
       'Open Library and type in Search.',
       'Tap All, Demos, OneDrive, or Google Drive to limit the source.',
@@ -558,7 +558,7 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
       'Follow the 1-minute setup. Use an API key when the folder is shared by link, or a Google OAuth client ID when the folder stays private. Pasting the key saves it on this device.',
       'Tap Scan Folder. Nested artist and album folders are included. Refresh Folder picks up songs uploaded later. Scan also reads deckcraft-metadata.json for Time and BPM.',
       'Tap Analyze Time & BPM to fill any Google Drive song that is still missing a duration or tempo.',
-      'Search by track name, artist, or folder path, then tap Load A or Load B. The same songs also appear in the Library tab.',
+      'Search by words in any order across track name, artist, or folder path, then tap Load A or Load B. The same songs also appear in the Library tab.',
     ],
     proTips: 'Reopening the app uses the saved song list, including Time and BPM, so the library appears immediately. Scan again only after new uploads.',
     rookieMistake: 'A cloud song is not on a deck until you tap Load A or Load B. The deck then streams that one song from Google Drive.',
@@ -628,7 +628,7 @@ export const FEATURE_GUIDANCE: Record<string, FeatureGuidance> = {
     whatItDoes: 'YouTube Songs is a catalog of 14,093 full original songs. You can search, filter, page through results, load a deck, save to a playlist, or open the song on YouTube.',
     howToUse: [
       'Tap YouTube Songs in the top bar, or open Library and choose YouTube Songs. The tab shows the live catalog count.',
-      'Search by title, artist, or year. Use All, Top 500, Crowd Pleasers, decade, genre, and BPM chips.',
+      'Search by words in any order across title, artist, year, or genre. Use All, Top 500, Crowd Pleasers, decade, genre, and BPM chips.',
       'Sort by Title, Artist, BPM, or Year, and use Previous and Next to page.',
       'Tap Load A or Load B. Use + Playlist to save the song, Up Next to tag it, or YouTube to open the full original song.',
       'Tap Link Local File to attach an MP3, WAV, or M4A.',

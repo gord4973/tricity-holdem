@@ -85,7 +85,7 @@ export function YoutubeSongsPanel({
           data-testid="youtube-search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search title, artist, year"
+          placeholder="Search words in any order"
           aria-label="Search YouTube Songs"
         />
         <label>

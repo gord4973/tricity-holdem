@@ -30,6 +30,7 @@ import {
 } from '../lib/gdrive'
 import { formatTrackTime } from '../audio/camelot'
 import { useCatalogRevision } from '../hooks'
+import { matchesSearch, searchTokens, trackSearchText } from '../lib/search'
 import { catalog, engine } from '../studio'
 
 const ORIGINS = ['https://deckcraft-pro.apps.grok.bot', 'https://tricity-club.onrender.com']
@@ -112,12 +113,11 @@ export function GoogleDrivePanel({
   }, [folderId, onNote])
 
   const driveTracks = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const tokens = searchTokens(query)
     return catalog.tracks.filter((track) => {
       if (track.source !== 'gdrive' && track.source !== 'google-drive') return false
       if (!track.graphId) return false
-      if (!q) return true
-      return `${track.title} ${track.artist} ${track.album} ${track.relPath || ''}`.toLowerCase().includes(q)
+      return matchesSearch(trackSearchText(track), tokens)
     })
   }, [query, revision])
 
@@ -468,7 +468,7 @@ export function GoogleDrivePanel({
       <section className="od-card" data-testid="gdrive-tracks">
         <h3>Drive songs</h3>
         <label className="od-field">
-          Search track name, artist, or folder path
+          Search words in any order: title, artist, or folder
           <input
             data-testid="gdrive-search"
             value={query}
@@ -477,7 +477,7 @@ export function GoogleDrivePanel({
               setShown(200)
             }}
             aria-label="Search Google Drive songs"
-            placeholder="Title, artist, or artist/album folder"
+            placeholder="Words in any order"
           />
         </label>
         <div className="gd-list">

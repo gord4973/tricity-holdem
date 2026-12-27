@@ -20,6 +20,7 @@ import {
   type SavedPlaylist,
 } from '../lib/playlists'
 import { isPlayed } from '../lib/crate'
+import { matchesSearch, searchTokens, trackSearchText } from '../lib/search'
 
 export function PlaylistsPanel({
   loadTarget,
@@ -37,11 +38,18 @@ export function PlaylistsPanel({
   const [rename, setRename] = useState('')
   const [sortKey, setSortKey] = useState<PlaylistSort>('custom')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [query, setQuery] = useState('')
   const selected = playlists.find((playlist) => playlist.id === selectedId) || playlists[0] || null
-  const rows = useMemo(
-    () => (selected ? sortedPlaylistTracks(selected.tracks, sortKey, sortDir) : []),
-    [selected, sortKey, sortDir],
-  )
+  const tokens = useMemo(() => searchTokens(query), [query])
+  const visiblePlaylists = useMemo(() => {
+    if (!tokens.length) return playlists
+    return playlists.filter((playlist) => matchesSearch(playlist.name, tokens) || playlist.tracks.some((track) => matchesSearch(playlistTrackText(track), tokens)))
+  }, [playlists, tokens])
+  const rows = useMemo(() => {
+    const list = selected ? sortedPlaylistTracks(selected.tracks, sortKey, sortDir) : []
+    if (!tokens.length) return list
+    return list.filter((track) => matchesSearch(playlistTrackText(track), tokens))
+  }, [selected, sortKey, sortDir, tokens])
 
   function download() {
     const blob = new Blob([exportPlaylists()], { type: 'application/json' })
@@ -57,6 +65,13 @@ export function PlaylistsPanel({
     <div className="yt-panel" data-testid="playlists-panel">
       <div className="yt-tools">
         <input data-testid="playlist-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="New playlist" aria-label="New playlist name" />
+        <input
+          data-testid="playlist-search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search words in any order"
+          aria-label="Search saved playlists"
+        />
         <button
           type="button"
           data-testid="playlist-create"
@@ -102,7 +117,7 @@ export function PlaylistsPanel({
       </div>
       <div className="playlist-layout">
         <div className="playlist-list" data-testid="playlist-list">
-          {playlists.map((playlist) => (
+          {visiblePlaylists.map((playlist) => (
             <button
               key={playlist.id}
               type="button"
@@ -123,6 +138,7 @@ export function PlaylistsPanel({
           <PlaylistDetail
             playlist={selected}
             rows={rows}
+            searching={tokens.length > 0}
             rename={rename || selected.name}
             sortKey={sortKey}
             sortDir={sortDir}
@@ -140,9 +156,20 @@ export function PlaylistsPanel({
   )
 }
 
+function playlistTrackText(track: PlaylistTrack) {
+  return trackSearchText({
+    title: track.title,
+    artist: track.artist,
+    genre: track.genre,
+    decade: track.decade,
+    year: track.year,
+  })
+}
+
 function PlaylistDetail({
   playlist,
   rows,
+  searching,
   rename,
   sortKey,
   sortDir,
@@ -156,6 +183,7 @@ function PlaylistDetail({
 }: {
   playlist: SavedPlaylist
   rows: PlaylistTrack[]
+  searching: boolean
   rename: string
   sortKey: PlaylistSort
   sortDir: 'asc' | 'desc'
@@ -221,7 +249,7 @@ function PlaylistDetail({
             ))}
           </tbody>
         </table>
-        {!rows.length ? <p className="empty">This playlist is empty. Use + Playlist on a song.</p> : null}
+        {!rows.length ? <p className="empty">{searching ? 'No songs in this playlist match those words.' : 'This playlist is empty. Use + Playlist on a song.'}</p> : null}
       </div>
     </div>
   )
