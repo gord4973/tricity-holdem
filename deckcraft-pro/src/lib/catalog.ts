@@ -28,6 +28,7 @@ import { readAudioTags, tagsFromFilename, type Tags } from './id3'
 import {
   applyDriveMetadataToIndex,
   downloadDriveFile,
+  driveFileIdFromUrl,
   drivePathFallback,
   fileFromGdriveFolder,
   gdriveFolderId,
@@ -173,7 +174,11 @@ export class Catalog {
         : await fileFromLinkedFolder(track.relPath)
     } else if (!blob && track.graphId) {
       blob = await this.graphBlob(track.graphId)
-    } else if (!blob && track.url) {
+    } else if (!blob && track.source === 'google-drive') {
+      const fileId = driveFileIdFromUrl(track.url || '')
+      if (fileId) blob = await downloadDriveFile(fileId)
+    }
+    if (!blob && track.url && track.source !== 'gdrive') {
       const safe = safeHttpUrl(track.url)
       if (!safe) throw new Error('This library entry has a blocked link.')
       const response = await fetch(safe)
