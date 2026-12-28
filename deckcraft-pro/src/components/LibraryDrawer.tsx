@@ -15,6 +15,7 @@ import { TouchPreview } from './TouchPreview'
 import { GoogleDrivePanel } from './GoogleDrivePanel'
 import { OneDrivePanel } from './OneDrivePanel'
 import { PlaylistsPanel } from './PlaylistsPanel'
+import { SearchField } from './SearchField'
 import { YoutubeSongsPanel } from './YoutubeSongsPanel'
 
 const SOURCE: Record<TrackSource, string> = {
@@ -250,7 +251,7 @@ export function LibraryDrawer({
         ) : (
         <>
         <div className="lib-tools">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search words in any order" aria-label="Search library" data-help="library-search" />
+          <SearchField value={query} onChange={setQuery} placeholder="Search words in any order" ariaLabel="Search library" testId="library-search" helpId="library-search" />
           <label className="check">
             <input type="checkbox" checked={bpmOnly} onChange={(event) => setBpmOnly(event.target.checked)} />
             ±6% BPM

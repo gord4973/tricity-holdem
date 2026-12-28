@@ -31,6 +31,7 @@ import {
 import { formatTrackTime } from '../audio/camelot'
 import { useCatalogRevision } from '../hooks'
 import { matchesSearch, searchTokens, trackSearchText } from '../lib/search'
+import { SearchField } from './SearchField'
 import { catalog, engine } from '../studio'
 
 const ORIGINS = ['https://deckcraft-pro.apps.grok.bot', 'https://tricity-club.onrender.com']
@@ -469,14 +470,14 @@ export function GoogleDrivePanel({
         <h3>Drive songs</h3>
         <label className="od-field">
           Search words in any order: title, artist, or folder
-          <input
-            data-testid="gdrive-search"
+          <SearchField
+            testId="gdrive-search"
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
+            onChange={(value) => {
+              setQuery(value)
               setShown(200)
             }}
-            aria-label="Search Google Drive songs"
+            ariaLabel="Search Google Drive songs"
             placeholder="Words in any order"
           />
         </label>

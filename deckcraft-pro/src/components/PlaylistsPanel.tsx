@@ -21,6 +21,7 @@ import {
 } from '../lib/playlists'
 import { isPlayed } from '../lib/crate'
 import { matchesSearch, searchTokens, trackSearchText } from '../lib/search'
+import { SearchField } from './SearchField'
 
 export function PlaylistsPanel({
   loadTarget,
@@ -65,12 +66,12 @@ export function PlaylistsPanel({
     <div className="yt-panel" data-testid="playlists-panel">
       <div className="yt-tools">
         <input data-testid="playlist-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="New playlist" aria-label="New playlist name" />
-        <input
-          data-testid="playlist-search"
+        <SearchField
+          testId="playlist-search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           placeholder="Search words in any order"
-          aria-label="Search saved playlists"
+          ariaLabel="Search saved playlists"
         />
         <button
           type="button"

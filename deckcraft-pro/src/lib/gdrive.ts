@@ -542,34 +542,82 @@ export async function listDriveMusic(
   return files
 }
 
+let hostMetadataMissing = false
+
 export async function loadDriveMetadata(folderId = gdriveFolderId(), signal?: AbortSignal) {
   await restoreGdriveSettings()
   if (!folderId || !ID_RE.test(folderId)) return null
   try {
+    const hosted = await loadHostDriveMetadata(folderId, signal)
+    if (hosted) return hosted
     await ensureDriveAccess()
-    // Metadata stays on the Drive API. /api/jukebox/stream is audio-only and returns 503 for JSON.
+    // Metadata stays off /api/jukebox/stream. That route is audio-only and returns 503 for JSON.
     let fileId = await findDriveMetadataId(folderId, signal)
     if (!fileId) {
       await waitForDrive(400, signal)
       fileId = await findDriveMetadataId(folderId, signal)
     }
     if (!fileId) return null
-    let response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
+    const fromApi = await readDriveMetadataMedia(fileId, signal)
+    if (fromApi) return fromApi
+    return await readUserContentMetadata(fileId, signal)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    return null
+  }
+}
+
+async function loadHostDriveMetadata(folderId: string, signal?: AbortSignal) {
+  if (hostMetadataMissing || typeof fetch !== 'function') return null
+  try {
+    const response = await fetch(`/api/host/dj-metadata?folderId=${encodeURIComponent(folderId)}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal,
+    })
+    const type = (response.headers.get('content-type') || '').toLowerCase()
+    if (response.status === 404 || type.includes('text/html')) {
+      hostMetadataMissing = true
+      return null
+    }
+    if (!response.ok) return null
+    return await readMetadataResponse(response)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    return null
+  }
+}
+
+async function readDriveMetadataMedia(fileId: string, signal?: AbortSignal) {
+  let response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
+    alt: 'media',
+    supportsAllDrives: 'true',
+  }, signal)
+  if (!response.ok && driveRetryable(response.status)) {
+    await waitForDrive(700, signal)
+    response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
       alt: 'media',
       supportsAllDrives: 'true',
     }, signal)
-    if (!response.ok && driveRetryable(response.status)) {
-      await waitForDrive(700, signal)
-      response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
-        alt: 'media',
-        supportsAllDrives: 'true',
-      }, signal)
-    }
-    if (!response.ok) return null
-    const data = await response.json() as unknown
-    return parseDriveMetadata(data)
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
+  }
+  if (!response.ok) return null
+  return readMetadataResponse(response)
+}
+
+async function readUserContentMetadata(fileId: string, signal?: AbortSignal) {
+  const url = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`
+  const response = await fetch(url, { signal, cache: 'no-store' })
+  if (!response.ok) return null
+  return readMetadataResponse(response)
+}
+
+async function readMetadataResponse(response: Response) {
+  const text = await response.text()
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('{')) return null
+  try {
+    return parseDriveMetadata(JSON.parse(trimmed) as unknown)
+  } catch {
     return null
   }
 }
@@ -599,15 +647,13 @@ function waitForDrive(ms: number, signal?: AbortSignal) {
 export function mergeDriveMetadata(files: DriveAudio[], metadata: DriveMetadataFile) {
   const byPath = new Map<string, DriveMetadataTrack>()
   const byName = new Map<string, DriveMetadataTrack>()
-  for (const [id, entry] of Object.entries(metadata.tracks || {})) {
+  for (const entry of Object.values(metadata.tracks || {})) {
     if (entry.path) byPath.set(normalizeDrivePath(entry.path), entry)
     if (entry.name) {
       byName.set(entry.name.toLowerCase(), entry)
       byName.set(driveNameStem(entry.name), entry)
     }
     if (entry.title) byName.set(entry.title.toLowerCase(), entry)
-    const file = files.find((item) => item.id === id)
-    if (file) applyDriveMetadata(file, entry)
   }
   let matched = 0
   for (const file of files) {
@@ -684,15 +730,26 @@ function normalizeDrivePath(path: string) {
 async function findDriveMetadataId(folderId: string, signal?: AbortSignal) {
   const response = await driveFetch('/files', {
     q: `'${folderId}' in parents and name = 'deckcraft-metadata.json' and trashed = false`,
-    fields: 'files(id, name)',
-    pageSize: '10',
+    fields: 'files(id, name, modifiedTime)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '20',
     spaces: 'drive',
     supportsAllDrives: 'true',
     includeItemsFromAllDrives: 'true',
   }, signal)
   if (!response.ok) return ''
-  const data = await response.json() as { files?: { id: string; name: string }[] }
-  return data.files?.find((file) => file.name === 'deckcraft-metadata.json' && ID_RE.test(file.id))?.id || ''
+  const text = await response.text()
+  if (!text.trim().startsWith('{')) return ''
+  let data: { files?: { id: string; name: string; modifiedTime?: string }[] }
+  try {
+    data = JSON.parse(text) as { files?: { id: string; name: string; modifiedTime?: string }[] }
+  } catch {
+    return ''
+  }
+  const files = (data.files || [])
+    .filter((file) => file.name === 'deckcraft-metadata.json' && ID_RE.test(file.id))
+    .sort((a, b) => String(b.modifiedTime || '').localeCompare(String(a.modifiedTime || '')))
+  return files[0]?.id || ''
 }
 
 export function driveFileIdFromUrl(input: string) {
