@@ -13,6 +13,7 @@
     const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
     const onEnded = typeof opts.onEnded === 'function' ? opts.onEnded : () => {};
     const onNeedGesture = typeof opts.onNeedGesture === 'function' ? opts.onNeedGesture : () => {};
+    const onError = typeof opts.onError === 'function' ? opts.onError : () => {};
 
     let active = 'A';
     let gen = 0;
@@ -64,6 +65,7 @@
 
     function loadTrack(el, track) {
       if (!el || !track) return;
+      try { el.preload = 'none'; } catch (e) {}
       if (el.dataset.qid === track.qid && (el.src || (el.getAttribute && el.getAttribute('src')))) return;
       el.src = track.url;
       el.dataset.qid = track.qid;
@@ -221,8 +223,10 @@
       });
       el.addEventListener('error', () => {
         if (el !== currentEl()) return;
+        if (!el.src && !(el.getAttribute && el.getAttribute('src'))) return;
         interrupt();
         applyIdleVolumes();
+        onError({ qid: currentQid || el.dataset.qid || '', src: el.src || '' });
       });
     }
     bind(audio.A);

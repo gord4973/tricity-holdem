@@ -72,6 +72,8 @@ test('jukebox routes and club hub links', async () => {
   assert.ok(page.includes('<span>Albums</span>') && page.includes('<span>Artists</span>') && page.includes('<span>Home</span>'));
   assert.ok(page.includes('/jukebox/jukebox.js?v=abc1234567') && page.includes('/jukebox/jukebox.css?v=abc1234567'));
   assert.ok(page.includes('/jukebox/player.js?v=abc1234567'));
+  assert.ok(page.includes('preload="none"'));
+  assert.equal(page.includes('preload="auto"'), false);
   const remote = await (await get('/jukebox/remote')).text();
   assert.ok(remote.includes('Jukebox Remote') && remote.includes('/jukebox/remote.js?v=abc1234567'));
   assert.ok(remote.includes('/jukebox/jukebox.css?v=abc1234567'));
@@ -1377,6 +1379,7 @@ function createFakeAudio() {
     currentTime: 0,
     duration: 12,
     dataset: {},
+    preload: 'none',
     play() { this.paused = false; return Promise.resolve(); },
     pause() { this.paused = true; },
     removeAttribute(name) { if (name === 'src') this.src = ''; },
@@ -1474,6 +1477,28 @@ test('double-tapping a queued song switches playback immediately and leaves Next
   assert.equal(player.isFading(), false);
   assert.equal(player.currentEl().dataset.qid, 'qid-a');
   assert.equal(player.currentEl().paused, false);
+});
+
+test('player reports audio errors so the queue can skip a failed track', async () => {
+  const { createPlayer } = require('../public/jukebox/player');
+  const clock = createFakeClock();
+  const audioA = createFakeAudio();
+  const audioB = createFakeAudio();
+  const errors = [];
+  const player = createPlayer({
+    audioA, audioB,
+    now: clock.now,
+    raf: clock.raf,
+    caf: clock.caf,
+    schedule: clock.schedule,
+    unschedule: clock.unschedule,
+    onError(info) { errors.push(info); },
+  });
+  await player.sync({ now: { qid: 'qid-fail', url: '/missing.mp3' }, playing: true, volume: 0.8, crossfade: 0 });
+  assert.equal(player.currentEl().preload, 'none');
+  player.currentEl().dispatch('error');
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].qid, 'qid-fail');
 });
 
 test('player recovers if play() fails during a queued switch', async () => {
@@ -1675,6 +1700,55 @@ test('song options wait time, delete, play now, and play as next', async () => {
     assert.equal(afterDelete.state.queue.some(q => q.qid === victim.qid), false);
   } finally {
     player.close();
+  }
+});
+
+test('player failed event skips the stuck track without a host PIN', async () => {
+  await waitIdle();
+  const lib = await (await get('/api/jukebox/library')).json();
+  const player = io(B + '/jukebox', { transports: ['websocket'] });
+  const remote = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    await new Promise((resolve, reject) => { player.on('connect', resolve); player.on('connect_error', reject); });
+    await new Promise((resolve, reject) => { remote.on('connect', resolve); remote.on('connect_error', reject); });
+    await new Promise(resolve => player.emit('hello', { role: 'player', name: 'Kiosk' }, resolve));
+    await new Promise(resolve => remote.emit('hello', { role: 'remote', name: 'Phone' }, resolve));
+    await new Promise(resolve => player.emit('control', { action: 'unlock', pw: PIN }, resolve));
+    await new Promise(resolve => player.emit('control', { action: 'clear', pw: PIN }, resolve));
+    await new Promise(resolve => player.emit('control', { action: 'autoRandom', autoRandom: false, pw: PIN }, resolve));
+    for (let i = 0; i < 8; i++) {
+      const st = await jukeStatus();
+      if (!st.state.now) break;
+      await new Promise(resolve => player.emit('failed', { qid: st.state.now.qid }, resolve));
+    }
+    const first = await new Promise(resolve => player.emit('queue', { id: lib.tracks[0].id, now: 1 }, resolve));
+    const second = await new Promise(resolve => player.emit('queue', { id: lib.tracks[1].id }, resolve));
+    assert.equal(first.ok, 1);
+    assert.equal(second.ok, 1);
+    const denied = await new Promise(resolve => remote.emit('failed', { qid: first.item.qid }, resolve));
+    assert.equal(denied.ok, 0);
+    const skipped = await new Promise(resolve => player.emit('failed', { qid: first.item.qid }, resolve));
+    assert.equal(skipped.ok, 1);
+    assert.equal(skipped.advanced, 1);
+    const afterSkip = await jukeStatus();
+    assert.equal(afterSkip.state.now.qid, second.item.qid);
+    assert.equal(afterSkip.state.now.id, lib.tracks[1].id);
+    assert.equal(afterSkip.state.playing, true);
+    const cleared = await new Promise(resolve => player.emit('failed', { qid: afterSkip.state.now.qid }, resolve));
+    assert.equal(cleared.ok, 1);
+    const afterClear = await jukeStatus();
+    assert.equal(afterClear.state.now, null);
+    assert.equal(afterClear.state.playing, false);
+    const again = await new Promise(resolve => player.emit('queue', { id: lib.tracks[2].id, now: 1 }, resolve));
+    const stopped = await new Promise(resolve => player.emit('failed', { qid: again.item.qid, stop: 1 }, resolve));
+    assert.equal(stopped.ok, 1);
+    assert.equal(stopped.stopped, 1);
+    const afterStop = await jukeStatus();
+    assert.equal(afterStop.state.now.id, lib.tracks[2].id);
+    assert.equal(afterStop.state.playing, false);
+  } finally {
+    player.close();
+    remote.close();
   }
 });
 
