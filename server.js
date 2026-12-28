@@ -38,7 +38,11 @@ const PW = (process.env.HOST_PIN || fs.readFileSync(PWF, 'utf8')).trim();
 const pwOk = pw => typeof pw === 'string' && pw.length === PW.length && crypto.timingSafeEqual(Buffer.from(pw), Buffer.from(PW));
 
 const VER = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 10);
-const html = f => { const src = Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER), VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const APP_MODE = (process.env.APP_MODE || '').trim().toLowerCase();
+const CLUB_MODE = APP_MODE === 'club';
+const HUB_MODE = APP_MODE === 'hub';
+const HUB_BACK_HTML = HUB_MODE ? '<a class="pill hubBack" href=/ aria-label="Back to Main Entrance">← Home</a>' : '';
+const html = f => { const src = Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/<!--HUB_BACK-->/g, HUB_BACK_HTML).replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox|hub)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER), VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.get('/media-config.js', (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('application/javascript').send('window.MEDIA_BASE_URL=' + JSON.stringify(Media.mediaBase()) + ';'); });
 app.use((q, r, next) => {
   if (q.method !== 'GET' && q.method !== 'HEAD') return next();
@@ -54,8 +58,9 @@ app.get('/madness/madness.css', (q, r) => {
 });
 app.use(express.json({ limit: '1mb' }));
 app.get(['/play', '/play/', '/play/j/:pin'], html('play.html'));
-const CLUB_MODE = process.env.APP_MODE === 'club';
-app.get('/', (q, r) => CLUB_MODE ? html('club/index.html')(q, r) : r.redirect(302, '/casino'));
+const hubEntrance = html('hub/index.html');
+const clubEntrance = html('club/index.html');
+app.get('/', (q, r) => HUB_MODE ? hubEntrance(q, r) : CLUB_MODE ? clubEntrance(q, r) : r.redirect(302, '/casino'));
 // TriCity Club: entrance, host lobby, Karaokee, host-only DJ, guest join, stage display.
 // Mounted at /club always. When APP_MODE=club, / also serves the club entrance. Casino routes stay unchanged.
 app.get(['/club', '/club/'], html('club/index.html'));
