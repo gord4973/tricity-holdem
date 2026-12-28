@@ -177,6 +177,121 @@ test('service account JSON is exchanged for a Drive Bearer token', async () => {
   }
 });
 
+test('listChildrenApi with service account and API key sends Bearer without ?key=', async () => {
+  const prev = saveEnv(AUTH_ENV);
+  const prevFetch = global.fetch;
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+    client_email: 'jukebox@example.iam.gserviceaccount.com',
+    private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  });
+  process.env.GOOGLE_DRIVE_API_KEY = 'other-project-key';
+  delete process.env.GOOGLE_DRIVE_ACCESS_TOKEN;
+  delete process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
+  delete process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT;
+  Drive.resetAuthCache();
+  const calls = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    calls.push({ url: u, headers: opts.headers || {} });
+    if (u.includes('oauth2.googleapis.com/token')) {
+      return new Response(JSON.stringify({ access_token: 'sa-access', expires_in: 3600 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({
+      files: [{ id: 'abcdefghijk12345', name: 'Track One.mp3', mimeType: 'audio/mpeg', size: '12' }],
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    const files = await Drive.listChildrenApi('folder123456');
+    assert.equal(files.length, 1);
+    assert.equal(files[0].name, 'Track One.mp3');
+    const listed = calls.find(call => call.url.includes('googleapis.com/drive/v3/files'));
+    assert.ok(listed, 'listChildrenApi should call the Drive files endpoint');
+    assert.equal(listed.headers.Authorization, 'Bearer sa-access');
+    assert.equal(/[?&]key=/.test(listed.url), false);
+  } finally {
+    global.fetch = prevFetch;
+    restoreEnv(prev);
+    Drive.resetAuthCache();
+  }
+});
+
+test('listChildrenApi with only GOOGLE_DRIVE_API_KEY attaches ?key= and no Bearer header', async () => {
+  const prev = saveEnv(AUTH_ENV);
+  const prevFetch = global.fetch;
+  process.env.GOOGLE_DRIVE_API_KEY = 'public-folder-key';
+  delete process.env.GOOGLE_DRIVE_ACCESS_TOKEN;
+  delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  delete process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT;
+  delete process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
+  delete process.env.GOOGLE_DRIVE_CLIENT_ID;
+  delete process.env.GOOGLE_DRIVE_CLIENT_SECRET;
+  Drive.resetAuthCache();
+  const calls = [];
+  global.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), headers: opts.headers || {} });
+    return new Response(JSON.stringify({
+      files: [{ id: 'abcdefghijk12345', name: 'Track One.mp3', mimeType: 'audio/mpeg', size: '12' }],
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    const files = await Drive.listChildrenApi('folder123456');
+    assert.equal(files.length, 1);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].headers.Authorization, undefined);
+    assert.match(calls[0].url, /[?&]key=public-folder-key(?:&|$)/);
+  } finally {
+    global.fetch = prevFetch;
+    restoreEnv(prev);
+    Drive.resetAuthCache();
+  }
+});
+
+test('authenticated Drive media requests skip ?key= and API-key fallback stays unauthenticated', async () => {
+  const prev = saveEnv(AUTH_ENV);
+  const prevFetch = global.fetch;
+  process.env.GOOGLE_DRIVE_ACCESS_TOKEN = 'live-access-token';
+  process.env.GOOGLE_DRIVE_API_KEY = 'other-project-key';
+  delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  delete process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT;
+  delete process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
+  Drive.resetAuthCache();
+  const calls = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    calls.push({ url: u, headers: opts.headers || {} });
+    if (u.includes('googleapis.com/drive/v3/files/') && !/[?&]key=/.test(u)) {
+      return jsonError(403, 'auth media unavailable');
+    }
+    return audioResponse(AUDIO);
+  };
+  try {
+    const res = await Drive.driveFetch(FILE_ID);
+    assert.equal(Drive.isPlayableDriveResponse(res), true);
+    const authCall = calls.find(call => call.url.includes('googleapis.com/drive/v3/files/') && !/[?&]key=/.test(call.url));
+    const keyCall = calls.find(call => call.url.includes('googleapis.com/drive/v3/files/') && /[?&]key=/.test(call.url));
+    assert.ok(authCall, 'authenticated media request should be attempted first');
+    assert.equal(authCall.headers.Authorization, 'Bearer live-access-token');
+    assert.ok(keyCall, 'API-key media fallback should still run');
+    assert.match(keyCall.url, /[?&]key=other-project-key(?:&|$)/);
+    assert.equal(keyCall.headers.Authorization, undefined);
+    assert.equal(calls.some(call => /[?&]key=/.test(call.url) && call.headers.Authorization), false);
+  } finally {
+    global.fetch = prevFetch;
+    restoreEnv(prev);
+    Drive.resetAuthCache();
+  }
+});
+
 test('Drive HTML quota pages are rejected instead of treated as audio', async () => {
   const prev = saveEnv(AUTH_ENV);
   const prevFetch = global.fetch;
