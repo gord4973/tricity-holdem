@@ -55,6 +55,10 @@ const URL_STORE = 'deckcraft-gdrive-url'
 const MODE_STORE = 'deckcraft-gdrive-mode'
 const ORIGIN_STORE = 'deckcraft-gdrive-key-origin'
 const HOST_CONFIG_URL = '/api/host/dj-config'
+const JUKEBOX_STREAM = '/api/jukebox/stream/'
+
+/** null until the first stream probe; false after this session sees the route is absent. */
+let jukeboxProxyAvailable: boolean | null = null
 
 export type HostDriveConfig = {
   apiKey?: string
@@ -543,12 +547,24 @@ export async function loadDriveMetadata(folderId = gdriveFolderId(), signal?: Ab
   if (!folderId || !ID_RE.test(folderId)) return null
   try {
     await ensureDriveAccess()
-    const fileId = await findDriveMetadataId(folderId, signal)
+    // Metadata stays on the Drive API. /api/jukebox/stream is audio-only and returns 503 for JSON.
+    let fileId = await findDriveMetadataId(folderId, signal)
+    if (!fileId) {
+      await waitForDrive(400, signal)
+      fileId = await findDriveMetadataId(folderId, signal)
+    }
     if (!fileId) return null
-    const response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
+    let response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
       alt: 'media',
       supportsAllDrives: 'true',
     }, signal)
+    if (!response.ok && driveRetryable(response.status)) {
+      await waitForDrive(700, signal)
+      response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
+        alt: 'media',
+        supportsAllDrives: 'true',
+      }, signal)
+    }
     if (!response.ok) return null
     const data = await response.json() as unknown
     return parseDriveMetadata(data)
@@ -556,6 +572,28 @@ export async function loadDriveMetadata(folderId = gdriveFolderId(), signal?: Ab
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     return null
   }
+}
+
+function driveRetryable(status: number) {
+  return status === 403 || status === 429 || status === 500 || status === 503
+}
+
+function waitForDrive(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Google Drive scan cancelled.', 'AbortError'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    function onAbort() {
+      clearTimeout(timer)
+      reject(new DOMException('Google Drive scan cancelled.', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 export function mergeDriveMetadata(files: DriveAudio[], metadata: DriveMetadataFile) {
@@ -657,15 +695,84 @@ async function findDriveMetadataId(folderId: string, signal?: AbortSignal) {
   return data.files?.find((file) => file.name === 'deckcraft-metadata.json' && ID_RE.test(file.id))?.id || ''
 }
 
+export function driveFileIdFromUrl(input: string) {
+  try {
+    const url = new URL(input)
+    const host = url.hostname.toLowerCase()
+    if (!host.includes('drive.google.com') && !host.includes('docs.google.com') && !host.includes('drive.usercontent.google.com')) return ''
+    const file = url.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)
+    const id = file?.[1] || url.searchParams.get('id') || ''
+    return ID_RE.test(id) ? id : ''
+  } catch {
+    return ''
+  }
+}
+
+export function jukeboxStreamPath(fileId: string) {
+  return `${JUKEBOX_STREAM}${encodeURIComponent(fileId)}`
+}
+
 export async function downloadDriveFile(fileId: string) {
   await restoreGdriveSettings()
   if (!ID_RE.test(fileId)) throw new Error('That Google Drive file id is not valid.')
-  const response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
-    alt: 'media',
-    supportsAllDrives: 'true',
-  })
-  if (!response.ok) throw new Error(await driveError(response, 'Google Drive could not stream this song'))
-  return response.blob()
+  const proxied = await downloadJukeboxAudio(fileId)
+  if (proxied) return proxied
+  try {
+    const response = await driveFetch(`/files/${encodeURIComponent(fileId)}`, {
+      alt: 'media',
+      supportsAllDrives: 'true',
+    })
+    if (!response.ok) throw new Error(await driveError(response, 'Google Drive could not stream this song'))
+    const blob = await response.blob()
+    if (!blob.size || await blobLooksLikePage(blob)) {
+      throw new Error('Google Drive returned a page instead of audio.')
+    }
+    return blob
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    const detail = error instanceof Error ? error.message : 'Google Drive could not stream this song.'
+    throw new Error(driveStreamFailure(detail))
+  }
+}
+
+async function downloadJukeboxAudio(fileId: string) {
+  if (jukeboxProxyAvailable === false || typeof fetch !== 'function') return null
+  let response: Response
+  try {
+    response = await fetch(jukeboxStreamPath(fileId), { credentials: 'same-origin', cache: 'no-store' })
+  } catch {
+    return null
+  }
+  const type = (response.headers.get('content-type') || '').toLowerCase()
+  if (response.status === 404 || type.includes('text/html')) {
+    jukeboxProxyAvailable = false
+    return null
+  }
+  if (response.status !== 200 && response.status !== 206) return null
+  if (type.includes('json') || type.startsWith('text/')) return null
+  const blob = await response.blob()
+  if (!blob.size || await blobLooksLikePage(blob)) {
+    if (!type.startsWith('audio/') && type !== 'application/ogg' && type !== 'application/octet-stream') {
+      jukeboxProxyAvailable = false
+    }
+    return null
+  }
+  jukeboxProxyAvailable = true
+  return blob
+}
+
+async function blobLooksLikePage(blob: Blob) {
+  const head = new Uint8Array(await blob.slice(0, 24).arrayBuffer())
+  const prefix = String.fromCharCode(...head).trimStart().toLowerCase()
+  return prefix.startsWith('<!doctype') || prefix.startsWith('<html') || prefix.startsWith('{')
+}
+
+function driveStreamFailure(detail: string) {
+  if (/club audio stream|direct Google Drive download also failed/i.test(detail)) return detail
+  if (jukeboxProxyAvailable === false) {
+    return `${detail} The club audio stream is not on this site, and the direct Google Drive download also failed.`
+  }
+  return `${detail} The club audio stream did not return this song, and the direct Google Drive download also failed.`
 }
 
 function throwIfAborted(signal?: AbortSignal) {
