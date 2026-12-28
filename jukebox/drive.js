@@ -269,7 +269,8 @@ async function listChildrenApi(parentId) {
     u.searchParams.set('pageSize', '1000');
     u.searchParams.set('supportsAllDrives', 'true');
     u.searchParams.set('includeItemsFromAllDrives', 'true');
-    if (key) u.searchParams.set('key', key);
+    // Drive rejects a Bearer token combined with an API key from a different project.
+    if (key && !headers.Authorization) u.searchParams.set('key', key);
     if (pageToken) u.searchParams.set('pageToken', pageToken);
     let lastErr = null;
     let page = null;
@@ -1738,7 +1739,8 @@ function mediaSources(id, auth) {
     sources.push({ kind: 'auth', url: driveApiMediaUrl(id), headers: { ...auth } });
   }
   if (key) {
-    sources.push({ kind: 'key', url: driveApiMediaUrl(id, key), headers: { ...(auth || { 'User-Agent': ua() }) } });
+    // Keep the API-key source unauthenticated so it is never mixed with a Bearer token.
+    sources.push({ kind: 'key', url: driveApiMediaUrl(id, key), headers: { 'User-Agent': ua() } });
   }
   const publicHeaders = { 'User-Agent': ua() };
   sources.push({ kind: 'public', url: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id), headers: publicHeaders });
