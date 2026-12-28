@@ -343,13 +343,48 @@ module.exports = function attach({ app, io, pwOk }) {
     return true;
   }
 
+  function failCurrent({ stop } = {}) {
+    if (stop) {
+      if (state.playing) {
+        state.playhead += Math.max(0, (Date.now() - (state.playheadAt || Date.now())) / 1000);
+      }
+      state.playing = false;
+      state.playheadAt = Date.now();
+      return { advanced: 0, stopped: 1 };
+    }
+    if (skipQueued()) return { advanced: 1, stopped: 0 };
+    state.now = null;
+    state.playing = false;
+    state.playhead = 0;
+    state.playheadAt = Date.now();
+    return { advanced: 0, stopped: 1 };
+  }
+
+  function rejectDriveStream(res, status, error) {
+    res.set('Cache-Control', 'no-store');
+    res.set('Access-Control-Allow-Origin', '*');
+    return res.status(status).json({ ok: 0, error });
+  }
+
   async function pipeDrive(req, res, fileId) {
     const id = Drive.safeFileId(fileId);
-    if (!id) return res.status(400).end();
+    if (!id) return rejectDriveStream(res, 400, 'Invalid Drive file id');
     try {
       const upstream = await Drive.driveFetch(id, req.headers.range);
-      if (!upstream || (!upstream.ok && upstream.status !== 206)) {
-        return res.status(upstream && upstream.status || 404).json({ ok: 0, error: 'Drive file is unavailable. Share Jukebox Music as Anyone with the link can view.' });
+      const html = !!(upstream && Drive.isHtmlMediaResponse && Drive.isHtmlMediaResponse(upstream));
+      const playable = !!(upstream && Drive.isPlayableDriveResponse && Drive.isPlayableDriveResponse(upstream));
+      if (!upstream || html || !playable) {
+        if (html || (upstream && upstream.status === 503)) {
+          console.warn('jukebox drive stream rejected non-audio response', { fileId: id, status: upstream && upstream.status, range: req.headers.range || '' });
+        }
+        if (upstream && upstream.body && typeof upstream.body.cancel === 'function') {
+          try { await upstream.body.cancel(); } catch (e) {}
+        }
+        const status = html || (upstream && upstream.status === 503) ? 503 : ((upstream && upstream.status) || 502);
+        const error = html || status === 503
+          ? 'Google Drive did not return audio for this file.'
+          : 'Drive file is unavailable. Share Jukebox Music as Anyone with the link can view.';
+        return rejectDriveStream(res, status >= 400 ? status : 502, error);
       }
       res.status(upstream.status);
       res.set('Access-Control-Allow-Origin', '*');
@@ -363,7 +398,7 @@ module.exports = function attach({ app, io, pwOk }) {
       const nodeStream = Readable.fromWeb(upstream.body);
       pipeNodeStream(req, res, nodeStream);
     } catch (e) {
-      if (!res.headersSent) res.status(502).json({ ok: 0, error: e.message });
+      if (!res.headersSent) return rejectDriveStream(res, 502, e.message);
     }
   }
 
@@ -619,6 +654,15 @@ module.exports = function attach({ app, io, pwOk }) {
       if (s.id !== state.playerSid) return;
       startNext();
       emitState();
+    });
+    s.on('failed', (o = {}, cb) => {
+      if (s.id !== state.playerSid) {
+        if (typeof cb === 'function') cb({ ok: 0, error: 'Player only' });
+        return;
+      }
+      const result = failCurrent({ stop: !!(o && o.stop) });
+      emitState();
+      if (typeof cb === 'function') cb({ ok: 1, ...result, state: snapshot() });
     });
     s.on('queue', (o = {}, cb) => {
       const track = lib.track(o.id);

@@ -1378,16 +1378,43 @@ function applySkin(name) {
   localStorage.setItem('jukeboxSkin', name);
 }
 
+let consecutivePlayFailures = 0;
+const MAX_CONSECUTIVE_PLAY_FAILURES = 3;
+let lastFailedQid = '';
+
+function notePlaybackProgress() {
+  consecutivePlayFailures = 0;
+  lastFailedQid = '';
+}
+
+function handleTrackFailure(info) {
+  const qid = (info && info.qid) || (ui.state && ui.state.now && ui.state.now.qid) || '';
+  if (qid && qid === lastFailedQid) return;
+  lastFailedQid = qid;
+  consecutivePlayFailures += 1;
+  const title = (ui.state && ui.state.now && ui.state.now.title) || 'This song';
+  if (consecutivePlayFailures >= MAX_CONSECUTIVE_PLAY_FAILURES) {
+    toast('Playback paused after several songs failed to load.');
+    if (player) player.pauseAll();
+    sock.emit('failed', { qid, stop: 1 });
+    return;
+  }
+  toast(title + ' failed to load. Skipping…');
+  sock.emit('failed', { qid });
+}
+
 const player = (window.JukeboxPlayer && ROLE === 'player')
   ? window.JukeboxPlayer.createPlayer({
     audioA: $('audioA'),
     audioB: $('audioB'),
     onProgress: info => {
+      if (info && info.playhead > 0.2) notePlaybackProgress();
       sock.emit('progress', info);
       if (ui.state && ui.state.now && (!ui.state.now.duration || ui.state.now.duration < 1) && info.duration) ui.state.now.duration = info.duration;
     },
-    onEnded: () => sock.emit('ended'),
+    onEnded: () => { notePlaybackProgress(); sock.emit('ended'); },
     onNeedGesture: () => toast('Tap Play to start audio'),
+    onError: handleTrackFailure,
   })
   : null;
 
@@ -1404,6 +1431,8 @@ function applyState(st) {
   const cut = !!((pendingCutQid && st.now && st.now.qid === pendingCutQid) || fromQueue);
   if (cut) pendingCutQid = '';
   ui.state = st;
+  if (st.now && prev && prev.now && st.now.qid !== prev.now.qid) lastFailedQid = '';
+  if (!st.now) { consecutivePlayFailures = 0; lastFailedQid = ''; }
   if (!queueHold) renderQueue();
   setVol();
   if (ROLE === 'player' && player) player.sync(st, { cut });

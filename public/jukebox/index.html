@@ -155,7 +155,7 @@
         <button type="button" id="clearQueueBtn">Clear queue</button>
       </div>
       <p id="libNote" class="hint"></p>
-      <p class="hint">To stream the real library: share Google Drive folder <b>Jukebox Music</b> (<code>12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E</code>) as Anyone with the link can view, set Render env <code>GOOGLE_DRIVE_API_KEY</code>, and optionally <code>JUKEBOX_DRIVE_FOLDER_ID</code>. The jukebox checks Drive automatically when it opens. Use Rescan Google Drive to force a fresh scan. Karaoke keeps its own <code>GOOGLE_DRIVE_FOLDER_ID</code>.</p>
+      <p class="hint">To stream the real library: share Google Drive folder <b>Jukebox Music</b> (<code>12eNUjYXaRVde8MI0l-nAP_8Awv_s6m_E</code>) as Anyone with the link can view, set Render env <code>GOOGLE_DRIVE_API_KEY</code>, and optionally <code>JUKEBOX_DRIVE_FOLDER_ID</code>. For authenticated downloads that avoid the public Drive quota, set a service account JSON in <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> or <code>GOOGLE_DRIVE_SERVICE_ACCOUNT</code>, or OAuth refresh credentials <code>GOOGLE_DRIVE_CLIENT_ID</code>, <code>GOOGLE_DRIVE_CLIENT_SECRET</code>, and <code>GOOGLE_DRIVE_REFRESH_TOKEN</code>. <code>GOOGLE_DRIVE_ACCESS_TOKEN</code> is also accepted. The jukebox checks Drive automatically when it opens. Use Rescan Google Drive to force a fresh scan. Karaoke keeps its own <code>GOOGLE_DRIVE_FOLDER_ID</code>.</p>
       <div id="statsBox" class="hint"></div>
     </div>
   </div>
@@ -254,8 +254,8 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <audio id="audioA" preload="auto"></audio>
-  <audio id="audioB" preload="auto"></audio>
+  <audio id="audioA" preload="none"></audio>
+  <audio id="audioB" preload="none"></audio>
   <script src=/socket.io/socket.io.js></script>
   <script src=/jukebox/library-sync.js></script>
   <script src=/jukebox/player.js></script>

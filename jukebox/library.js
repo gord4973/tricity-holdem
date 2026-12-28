@@ -120,7 +120,10 @@ function driveIsConfigured(env) {
   const src = env || process.env;
   const folder = String(src.JUKEBOX_DRIVE_FOLDER_ID || Drive.folderId() || '').trim();
   const key = String(src.GOOGLE_DRIVE_API_KEY || '').trim();
-  const auth = !!(src.GOOGLE_DRIVE_ACCESS_TOKEN || src.GOOGLE_SERVICE_ACCOUNT_JSON || src.GOOGLE_DRIVE_SERVICE_ACCOUNT);
+  const auth = typeof Drive.hasAuth === 'function'
+    ? Drive.hasAuth(src)
+    : !!(src.GOOGLE_DRIVE_ACCESS_TOKEN || src.GOOGLE_SERVICE_ACCOUNT_JSON || src.GOOGLE_DRIVE_SERVICE_ACCOUNT
+      || (src.GOOGLE_DRIVE_REFRESH_TOKEN && src.GOOGLE_DRIVE_CLIENT_ID && src.GOOGLE_DRIVE_CLIENT_SECRET));
   return !!(folder && (key || auth));
 }
 
@@ -364,7 +367,7 @@ class Library {
       folderId: Drive.folderId(),
       folderUrl: 'https://drive.google.com/drive/folders/' + Drive.folderId(),
       hasKey: !!process.env.GOOGLE_DRIVE_API_KEY,
-      hasAuth: !!(process.env.GOOGLE_DRIVE_ACCESS_TOKEN || process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT),
+      hasAuth: Drive.hasAuth(),
       driveConfigured: !!this.driveConfigured,
       note: this.mode === 'drive'
         ? (this.drive.tracks && this.drive.tracks.length ? this.drive.note : (this.scanning ? 'Searching for new music…' : (this.drive.note || 'Waiting for Google Drive music.')))

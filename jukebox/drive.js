@@ -66,6 +66,30 @@ function b64url(buf) {
 }
 
 let tokenCache = { token: '', exp: 0 };
+let refreshCache = { token: '', exp: 0 };
+
+function envTrim(name, env) {
+  const src = env || process.env;
+  return String(src[name] || '').trim();
+}
+
+function refreshTokenConfigured(env) {
+  return !!(envTrim('GOOGLE_DRIVE_REFRESH_TOKEN', env) && envTrim('GOOGLE_DRIVE_CLIENT_ID', env) && envTrim('GOOGLE_DRIVE_CLIENT_SECRET', env));
+}
+
+function hasAuth(env) {
+  return !!(
+    envTrim('GOOGLE_DRIVE_ACCESS_TOKEN', env)
+    || envTrim('GOOGLE_SERVICE_ACCOUNT_JSON', env)
+    || envTrim('GOOGLE_DRIVE_SERVICE_ACCOUNT', env)
+    || refreshTokenConfigured(env)
+  );
+}
+
+function resetAuthCache() {
+  tokenCache = { token: '', exp: 0 };
+  refreshCache = { token: '', exp: 0 };
+}
 
 async function serviceAccountToken() {
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT || '';
@@ -97,9 +121,37 @@ async function serviceAccountToken() {
   return tokenCache.token;
 }
 
+async function refreshTokenAccess() {
+  if (!refreshTokenConfigured()) return '';
+  if (refreshCache.token && Date.now() < refreshCache.exp - 60000) return refreshCache.token;
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: envTrim('GOOGLE_DRIVE_REFRESH_TOKEN'),
+    client_id: envTrim('GOOGLE_DRIVE_CLIENT_ID'),
+    client_secret: envTrim('GOOGLE_DRIVE_CLIENT_SECRET'),
+  });
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!j.access_token) return '';
+  refreshCache = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+  return refreshCache.token;
+}
+
+async function bearerToken() {
+  const refreshed = await refreshTokenAccess();
+  if (refreshed) return refreshed;
+  const service = await serviceAccountToken();
+  if (service) return service;
+  return envTrim('GOOGLE_DRIVE_ACCESS_TOKEN');
+}
+
 async function authHeaders() {
   const headers = { 'User-Agent': ua() };
-  const bearer = process.env.GOOGLE_DRIVE_ACCESS_TOKEN || await serviceAccountToken();
+  const bearer = await bearerToken();
   if (bearer) headers.Authorization = 'Bearer ' + bearer;
   return headers;
 }
@@ -1591,30 +1643,292 @@ function coverSvg(album) {
 </svg>`;
 }
 
+const DRIVE_CHUNK_SIZES = [256 * 1024, 64 * 1024, 8 * 1024, 4 * 1024, 2 * 1024, 1024, 512, 256];
+
+function contentTypeOf(res) {
+  return String((res && res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '').toLowerCase();
+}
+
+function isHtmlMediaResponse(res) {
+  return /text\/html|application\/xhtml\+xml/i.test(contentTypeOf(res));
+}
+
+function isNonMediaErrorResponse(res) {
+  const ctype = contentTypeOf(res);
+  return /^(text\/plain|application\/json|application\/xml|text\/xml)\b/.test(ctype);
+}
+
+function isPlayableDriveResponse(res) {
+  if (!res) return false;
+  if (!(res.ok || res.status === 206)) return false;
+  if (isHtmlMediaResponse(res) || isNonMediaErrorResponse(res)) return false;
+  return true;
+}
+
+function parseRangeHeader(range) {
+  const raw = String(range || '').trim();
+  if (!raw) return { present: false, start: 0, end: null, unbounded: true };
+  const m = raw.match(/^bytes=(\d*)-(\d*)$/i);
+  if (!m) return { present: true, start: 0, end: null, unbounded: true };
+  if (m[1] === '' && m[2] !== '') {
+    return { present: true, start: 0, end: null, unbounded: true, suffix: Number(m[2]) || 0 };
+  }
+  const start = m[1] === '' ? 0 : Number(m[1]);
+  const end = m[2] === '' ? null : Number(m[2]);
+  return {
+    present: true,
+    start: Number.isFinite(start) ? Math.max(0, start) : 0,
+    end: Number.isFinite(end) ? end : null,
+    unbounded: m[2] === '',
+  };
+}
+
+function parseContentRange(value) {
+  const m = String(value || '').match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
+  if (!m) return null;
+  return {
+    start: Number(m[1]),
+    end: Number(m[2]),
+    total: m[3] === '*' ? 0 : Number(m[3]) || 0,
+  };
+}
+
+function driveApiMediaUrl(id, key) {
+  const u = new URL('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id));
+  u.searchParams.set('alt', 'media');
+  u.searchParams.set('supportsAllDrives', 'true');
+  if (key) u.searchParams.set('key', key);
+  return u.toString();
+}
+
+async function drainResponse(res) {
+  if (!res) return;
+  try {
+    if (res.body && typeof res.body.cancel === 'function') {
+      await res.body.cancel();
+      return;
+    }
+  } catch (e) {}
+  try { await res.arrayBuffer(); } catch (e) {}
+}
+
+async function readHtmlSnippet(res) {
+  try { return String(await res.text() || '').slice(0, 8000); } catch (e) { return ''; }
+}
+
+function confirmTokenFromHtml(html) {
+  return ((String(html || '').match(/confirm=([0-9A-Za-z_]+)/) || [])[1]) || '';
+}
+
+function isQuotaHtml(html) {
+  return /quota exceeded|too many users have viewed|download quota|sorry, you can.?t view or download/i.test(String(html || ''));
+}
+
+async function fetchDriveUrl(url, headers, range) {
+  const next = { ...(headers || {}) };
+  if (range) next.Range = range;
+  else delete next.Range;
+  return fetch(url, { headers: next, redirect: 'follow' });
+}
+
+function mediaSources(id, auth) {
+  const key = apiKey();
+  const sources = [];
+  if (auth && auth.Authorization) {
+    sources.push({ kind: 'auth', url: driveApiMediaUrl(id), headers: { ...auth } });
+  }
+  if (key) {
+    sources.push({ kind: 'key', url: driveApiMediaUrl(id, key), headers: { ...(auth || { 'User-Agent': ua() }) } });
+  }
+  const publicHeaders = { 'User-Agent': ua() };
+  sources.push({ kind: 'public', url: 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id), headers: publicHeaders });
+  sources.push({
+    kind: 'public',
+    url: 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(id) + '&export=download&confirm=t',
+    headers: publicHeaders,
+  });
+  return sources;
+}
+
+async function pumpBody(res, controller) {
+  if (!res || !res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length) controller.enqueue(buf);
+    return buf.length;
+  }
+  const reader = res.body.getReader();
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value && value.byteLength) {
+      controller.enqueue(value);
+      total += value.byteLength;
+    }
+  }
+  return total;
+}
+
+async function fetchPlayableRange(source, range) {
+  let last = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetchDriveUrl(source.url, source.headers, range);
+    last = res;
+    if (isPlayableDriveResponse(res)) return { res, html: '' };
+    if (isHtmlMediaResponse(res)) {
+      const html = await readHtmlSnippet(res);
+      return { res: null, html, lastStatus: res.status };
+    }
+    await drainResponse(res);
+    if (attempt === 0 && isTransientDriveError(res.status, '')) await sleep(120);
+    else return { res: null, html: '', lastStatus: res.status, last: res };
+  }
+  return { res: null, html: '', lastStatus: last && last.status, last };
+}
+
+async function assembleBoundedMedia(source, id, range) {
+  const parsed = parseRangeHeader(range);
+  const start = parsed.start || 0;
+  const hardEnd = parsed.end;
+  let chunkSize = 0;
+  let first = null;
+  let html = '';
+
+  const requestedLen = hardEnd != null ? (hardEnd - start + 1) : 0;
+  const probeSizes = [];
+  for (const size of DRIVE_CHUNK_SIZES) {
+    if (requestedLen && size >= requestedLen) continue;
+    probeSizes.push(size);
+  }
+  if (requestedLen) probeSizes.push(Math.min(requestedLen, DRIVE_CHUNK_SIZES[DRIVE_CHUNK_SIZES.length - 1]));
+  if (!probeSizes.length) probeSizes.push.apply(probeSizes, DRIVE_CHUNK_SIZES);
+
+  for (const size of probeSizes) {
+    const end = hardEnd != null ? Math.min(start + size - 1, hardEnd) : (start + size - 1);
+    if (end < start) break;
+    const got = await fetchPlayableRange(source, 'bytes=' + start + '-' + end);
+    html = got.html || html;
+    if (got.res) {
+      first = got.res;
+      chunkSize = size;
+      break;
+    }
+  }
+  if (!first) return null;
+
+  const firstRange = parseContentRange(first.headers.get('content-range'));
+  if (!firstRange && first.status === 200) return first;
+  const total = firstRange && firstRange.total ? firstRange.total : 0;
+  const firstEnd = firstRange ? firstRange.end : (start + Math.max(0, (Number(first.headers.get('content-length')) || 1) - 1));
+  const ctype = first.headers.get('content-type') || 'application/octet-stream';
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      try {
+        await pumpBody(first, controller);
+        let next = firstEnd + 1;
+        const limit = hardEnd != null ? hardEnd : (total ? total - 1 : null);
+        while (limit == null || next <= limit) {
+          if (total && next >= total) break;
+          let got = null;
+          let usedEnd = next;
+          const sizes = [chunkSize].concat(DRIVE_CHUNK_SIZES.filter(size => size < chunkSize));
+          for (const size of sizes) {
+            const end = Math.min(next + size - 1, limit != null ? limit : (next + size - 1));
+            const piece = await fetchPlayableRange(source, 'bytes=' + next + '-' + end);
+            if (piece.res) {
+              got = piece.res;
+              chunkSize = size;
+              usedEnd = end;
+              break;
+            }
+          }
+          if (!got) {
+            controller.error(new Error('Drive media chunk failed'));
+            return;
+          }
+          const cr = parseContentRange(got.headers.get('content-range'));
+          await pumpBody(got, controller);
+          if (cr) next = cr.end + 1;
+          else {
+            next = usedEnd + 1;
+            if (!total) break;
+          }
+        }
+        controller.close();
+      } catch (e) {
+        try { controller.error(e); } catch (e2) {}
+      }
+    },
+  });
+
+  const headers = new Headers();
+  headers.set('Content-Type', /text\/html/i.test(ctype) ? 'application/octet-stream' : ctype);
+  headers.set('Accept-Ranges', 'bytes');
+  const status = parsed.present ? 206 : 200;
+  if (status === 206) {
+    const endByte = hardEnd != null ? hardEnd : (total ? total - 1 : firstEnd);
+    headers.set('Content-Range', 'bytes ' + start + '-' + endByte + '/' + (total || '*'));
+    if (total || hardEnd != null) headers.set('Content-Length', String(endByte - start + 1));
+  } else if (total) {
+    headers.set('Content-Length', String(Math.max(0, total - start)));
+  }
+  return new Response(stream, { status, headers });
+}
+
+async function fetchFromSource(source, id, range) {
+  const original = await fetchDriveUrl(source.url, source.headers, range);
+  if (isPlayableDriveResponse(original)) return { response: original, html: false };
+
+  let html = '';
+  if (isHtmlMediaResponse(original)) html = await readHtmlSnippet(original);
+  else await drainResponse(original);
+
+  const confirm = confirmTokenFromHtml(html);
+  if (confirm && source.kind === 'public' && !isQuotaHtml(html)) {
+    const confirmUrl = 'https://drive.google.com/uc?export=download&confirm=' + encodeURIComponent(confirm) + '&id=' + encodeURIComponent(id);
+    const confirmed = await fetchDriveUrl(confirmUrl, source.headers, range);
+    if (isPlayableDriveResponse(confirmed)) return { response: confirmed, html: false };
+    if (isHtmlMediaResponse(confirmed)) html = await readHtmlSnippet(confirmed);
+    else await drainResponse(confirmed);
+  }
+
+  if (html) {
+    const assembled = await assembleBoundedMedia(source, id, range);
+    if (assembled && isPlayableDriveResponse(assembled)) return { response: assembled, html: false };
+    return { response: null, html: true };
+  }
+  return { response: original && original.status >= 400 ? original : null, html: false };
+}
+
+function htmlRejectedResponse() {
+  return new Response(JSON.stringify({ ok: 0, error: 'Google Drive returned an HTML error page instead of audio.' }), {
+    status: 503,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  });
+}
+
 async function driveFetch(fileId, range) {
   const id = safeFileId(fileId);
   if (!id) return null;
   const headers = await authHeaders();
-  if (range) headers.Range = range;
-  const key = apiKey();
-  const urls = [];
-  if (key || headers.Authorization) {
-    const u = new URL('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id));
-    u.searchParams.set('alt', 'media');
-    u.searchParams.set('supportsAllDrives', 'true');
-    if (key) u.searchParams.set('key', key);
-    urls.push(u.toString());
-  }
-  urls.push('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id));
-  urls.push('https://drive.usercontent.google.com/download?id=' + encodeURIComponent(id) + '&export=download&confirm=t');
+  const sources = mediaSources(id, headers);
+  let sawHtml = false;
   let last = null;
-  for (const url of urls) {
-    const r = await fetch(url, { headers, redirect: 'follow' });
-    last = r;
-    const ctype = r.headers.get('content-type') || '';
-    if (r.ok && !/text\/html/i.test(ctype)) return r;
-    if (r.status === 206) return r;
+  for (const source of sources) {
+    try {
+      const got = await fetchFromSource(source, id, range);
+      if (got && got.response && isPlayableDriveResponse(got.response)) return got.response;
+      if (got && got.html) {
+        sawHtml = true;
+        continue;
+      }
+      if (got && got.response) last = got.response;
+    } catch (e) {
+      last = last || null;
+    }
   }
+  if (sawHtml) return htmlRejectedResponse();
   return last;
 }
 
@@ -1622,7 +1936,7 @@ async function indexLibrary(onProgress) {
   const id = folderId();
   const folderUrl = 'https://drive.google.com/drive/folders/' + id;
   const hasKey = !!apiKey();
-  const hasAuth = !!(process.env.GOOGLE_DRIVE_ACCESS_TOKEN || process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_DRIVE_SERVICE_ACCOUNT);
+  const authReady = hasAuth();
   try {
     const files = await walkFolder(id, onProgress);
     await yieldTick();
@@ -1633,13 +1947,13 @@ async function indexLibrary(onProgress) {
       folderId: id,
       folderUrl,
       hasKey,
-      hasAuth,
+      hasAuth: authReady,
       private: privateFolder,
       files: files.length,
       ...lib,
       note: lib.tracks.length
         ? ('Indexed ' + lib.tracks.length + ' track(s) from Google Drive.')
-        : (hasKey || hasAuth
+        : (hasKey || authReady
           ? 'No audio tracks were found yet. Share Jukebox Music as Anyone with the link can view, then tap Rescan Google Drive.'
           : 'Set GOOGLE_DRIVE_API_KEY and share the Jukebox Music folder as Anyone with the link can view.'),
     };
@@ -1649,7 +1963,7 @@ async function indexLibrary(onProgress) {
       folderId: id,
       folderUrl,
       hasKey,
-      hasAuth,
+      hasAuth: authReady,
       private: !!e.private,
       files: 0,
       albums: [],
@@ -1663,6 +1977,7 @@ async function indexLibrary(onProgress) {
 module.exports = {
   DEFAULT_FOLDER_ID, folderId, safeFileId, mimeFromName, indexLibrary, driveFetch, coverSvg, AUDIO_RE, PLAYLIST_RE,
   listChildren, listChildrenApi, listChildrenPublic, isTransientDriveError,
+  hasAuth, resetAuthCache, authHeaders, isHtmlMediaResponse, isPlayableDriveResponse, parseRangeHeader,
   isAudioFile, isPlaylistFile, isBareTrackNumber, artistKey, canonicalizeArtists, canonicalizeArtistsAsync, preferArtistName,
   slimDriveFile, stringifyJsonAsync, sortAsync, yieldTick,
   cleanLabel, cleanArtist, cleanTitle, parseArtistTitle, parseTrackNumber, stripTrackPrefix, buildLibrary, buildLibraryAsync,
