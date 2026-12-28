@@ -27,6 +27,8 @@ import {
 import { readAudioTags, tagsFromFilename, type Tags } from './id3'
 import {
   applyDriveMetadataToIndex,
+  loadDriveMetadata,
+  mergeDriveMetadata,
   downloadDriveFile,
   driveFileIdFromUrl,
   drivePathFallback,
@@ -35,6 +37,7 @@ import {
   listDriveMusic,
   loadHostDriveConfig,
   readDriveIndex,
+  restoreGdriveSettings,
   scanGdriveFolder,
   writeDriveIndex,
   type DriveAudio,
@@ -70,6 +73,7 @@ export class Catalog {
   recordings: RecordingRecord[] = []
   revision = 0
   private hostDriveBoot: Promise<{ justApplied: boolean; apiKey: string; folderId: string }> | null = null
+  private driveMetadataHydrate: Promise<void> | null = null
   private buffers = new Map<string, AudioBuffer>()
   private waves = new Map<string, Waveform>()
   private listeners = new Set<() => void>()
@@ -376,6 +380,7 @@ export class Catalog {
   private async runHostDriveBootstrap() {
     await this.load().catch(() => undefined)
     const applied = await loadHostDriveConfig()
+    void this.hydrateCachedDriveMetadata()
     if (!applied.justApplied) return applied
     const folderId = gdriveFolderId()
     const cached = folderId ? await readDriveIndex(folderId) : null
@@ -395,7 +400,47 @@ export class Catalog {
     if (!cached) return null
     await this.ensureCrate('gdrive', 'Google Drive')
     const result = await this.applyDriveIndex(cached.tracks)
+    void this.hydrateCachedDriveMetadata()
     return { ...result, total: cached.tracks.length, scannedAt: cached.scannedAt }
+  }
+
+  hydrateCachedDriveMetadata() {
+    if (!this.driveMetadataHydrate) {
+      this.driveMetadataHydrate = this.runDriveMetadataHydrate().finally(() => {
+        this.driveMetadataHydrate = null
+      })
+    }
+    return this.driveMetadataHydrate
+  }
+
+  private async runDriveMetadataHydrate() {
+    await restoreGdriveSettings()
+    const folderId = gdriveFolderId()
+    if (!folderId) return
+    const cached = await readDriveIndex(folderId)
+    const files = cached?.tracks?.length
+      ? cached.tracks
+      : this.tracks
+        .filter((track) => track.source === 'gdrive' && track.graphId)
+        .map((track) => ({
+          id: track.graphId || '',
+          name: track.relPath?.split('/').pop() || track.title,
+          path: track.relPath || '',
+          title: track.title,
+          artist: track.artist,
+          duration: track.duration || undefined,
+          bpm: track.bpm || undefined,
+        }))
+    if (!files.length) return
+    const missing = files.some((file) => !file.bpm || !file.duration)
+      || this.tracks.some((track) => track.source === 'gdrive' && track.graphId && (!track.bpm || !track.duration))
+    if (!missing) return
+    const metadata = await loadDriveMetadata(folderId)
+    if (!metadata) return
+    mergeDriveMetadata(files, metadata)
+    if (cached) await writeDriveIndex(folderId, files)
+    await this.ensureCrate('gdrive', 'Google Drive')
+    await this.applyDriveIndex(files)
   }
 
   async analyzeDriveTracks(

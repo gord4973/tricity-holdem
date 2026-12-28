@@ -19,6 +19,7 @@ import {
 } from '../lib/youtubeCatalog'
 import { parseYoutubeVideoId, saveYoutubeVideoId } from '../lib/youtubeIds'
 import { isPlayed, toggleTag, trackKey } from '../lib/crate'
+import { SearchField } from './SearchField'
 
 const PAGE = 50
 const DECADES = ['1970s', '1980s', '1990s', '2000s', '2010s', '2020s']
@@ -81,12 +82,12 @@ export function YoutubeSongsPanel({
   return (
     <div className="yt-panel" data-testid="youtube-panel">
       <div className="yt-tools">
-        <input
-          data-testid="youtube-search"
+        <SearchField
+          testId="youtube-search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           placeholder="Search words in any order"
-          aria-label="Search YouTube Songs"
+          ariaLabel="Search YouTube Songs"
         />
         <label>
           Sort
