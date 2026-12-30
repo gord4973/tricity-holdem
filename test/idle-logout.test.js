@@ -143,6 +143,46 @@ test('host session keys cleared on logout are the PIN memories, not saved games 
   assert.deepEqual(Idle.HOST_SESSION_KEYS, ['holdemPw', 'clubPw', 'jukeboxPw']);
 });
 
+test('a normal entrance or link visit starts a fresh idle clock; reload and back-forward restore it', () => {
+  const now = 90_000;
+  const saved = { lastActivity: now - 40_000, lastBusyEnded: 0, path: '/casino' };
+  const fresh = Idle.resolveInitialActivity({ navType: 'navigate', saved, path: '/casino', now });
+  assert.equal(fresh.restored, false);
+  assert.equal(fresh.lastActivity, now);
+  const reload = Idle.resolveInitialActivity({ navType: 'reload', saved, path: '/casino', now });
+  assert.equal(reload.restored, true);
+  assert.equal(reload.lastActivity, saved.lastActivity);
+  const back = Idle.resolveInitialActivity({ navType: 'back_forward', saved, path: '/casino', now });
+  assert.equal(back.restored, true);
+  const other = Idle.resolveInitialActivity({ navType: 'reload', saved, path: '/club', now });
+  assert.equal(other.restored, false);
+  assert.equal(other.lastActivity, now);
+
+  const c = clock(now);
+  const restored = Idle.createIdleSession({
+    idleMs: 3000, warnMs: 1000, now: c.now,
+    initialActivity: reload.lastActivity,
+  });
+  assert.equal(restored.tick(), 'logout');
+  const entered = Idle.createIdleSession({
+    idleMs: 3000, warnMs: 1000, now: c.now,
+    initialActivity: fresh.lastActivity,
+  });
+  assert.equal(entered.tick(), 'ok');
+});
+
+test('a dropped socket cannot keep a screen busy on stale playing state', () => {
+  assert.equal(Idle.anySocketConnected([]), false);
+  assert.equal(Idle.anySocketConnected([{ connected: false }]), false);
+  assert.equal(Idle.anySocketConnected([{ connected: false }, { connected: true }]), true);
+  const stalePlaying = { playing: true };
+  const socketsDown = [{ connected: false }];
+  const socketsUp = [{ connected: true }];
+  const busyFromSocket = (sockets, st) => Idle.anySocketConnected(sockets) && !!(st && st.playing);
+  assert.equal(busyFromSocket(socketsUp, stalePlaying), true);
+  assert.equal(busyFromSocket(socketsDown, stalePlaying), false);
+});
+
 const PORT = 4800 + Math.floor(Math.random() * 80);
 const B = 'http://127.0.0.1:' + PORT;
 let srv;
@@ -168,6 +208,12 @@ test('app screens load the shared idle-logout script; the hub entrance does not'
     const r = await fetch(B + p, { redirect: 'manual' });
     assert.equal(r.status, 200, p);
     const html = await r.text();
+    assert.ok(html.includes('/idle-logout.js?v=idle123456'), p + ' missing idle logout');
+  }
+  for (const p of ['/finder', '/trim', '/finder/trim']) {
+    const html = await (await fetch(B + p)).text();
+    assert.ok(html.includes('/media-config.js'), p + ' missing media-config');
+    assert.ok(html.includes('/media.js?v=idle123456'), p + ' missing media.js');
     assert.ok(html.includes('/idle-logout.js?v=idle123456'), p + ' missing idle logout');
   }
   const js = await fetch(B + '/idle-logout.js');

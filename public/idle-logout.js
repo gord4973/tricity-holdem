@@ -67,6 +67,33 @@
     return keep;
   }
 
+  function navigationType(perf) {
+    try {
+      const nav = perf && perf.getEntriesByType && perf.getEntriesByType('navigation')[0];
+      if (nav && nav.type) return nav.type;
+      if (perf && perf.navigation) return ['navigate', 'reload', 'back_forward'][perf.navigation.type] || 'navigate';
+    } catch (e) {}
+    return 'navigate';
+  }
+
+  // A normal link or entrance tap starts a fresh 30 minutes. Reload / back-forward
+  // of the same screen keeps the saved clock so sleep restore still logs out.
+  function resolveInitialActivity(opts) {
+    const now = opts.now;
+    const saved = opts.saved || {};
+    const navType = opts.navType || 'navigate';
+    const path = opts.path || '';
+    const restore = (navType === 'reload' || navType === 'back_forward')
+      && saved.lastActivity
+      && (!saved.path || saved.path === path);
+    if (restore) return { lastActivity: saved.lastActivity, lastBusyEnded: saved.lastBusyEnded || 0, restored: true };
+    return { lastActivity: now, lastBusyEnded: 0, restored: false };
+  }
+
+  function anySocketConnected(sockets) {
+    return !!(sockets && sockets.some(s => s && s.connected));
+  }
+
   function createIdleSession(opts) {
     const idleMs = opts.idleMs || DEFAULT_IDLE_MS;
     const warnMs = opts.warnMs || DEFAULT_WARN_MS;
@@ -269,6 +296,7 @@
 
     function isBusy() {
       if (mediaPlaying(doc) || djMixPlaying(doc) || slotBusy(win)) return true;
+      if (!anySocketConnected(hook.sockets)) return false;
       const st = hook.latestState();
       if (st && st.playing) return true;
       if (isLiveTable(st) && hook.lastHumanPlayAt && (Date.now() - hook.lastHumanPlayAt) < timeouts.idleMs) return true;
@@ -285,14 +313,20 @@
 
     let saved = {};
     try { saved = JSON.parse(win.sessionStorage.getItem(ACT_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+    const initial = resolveInitialActivity({
+      navType: navigationType(win.performance),
+      saved,
+      path: win.location.pathname,
+      now: Date.now(),
+    });
 
     const session = createIdleSession({
       idleMs: timeouts.idleMs,
       warnMs: timeouts.warnMs,
-      initialActivity: saved.lastActivity || Date.now(),
-      initialBusyEnded: saved.lastBusyEnded || 0,
+      initialActivity: initial.lastActivity,
+      initialBusyEnded: initial.lastBusyEnded,
       isBusy,
-      persist(v) { try { win.sessionStorage.setItem(ACT_KEY, JSON.stringify(v)); } catch (e) {} },
+      persist(v) { try { win.sessionStorage.setItem(ACT_KEY, JSON.stringify({ ...v, path: win.location.pathname })); } catch (e) {} },
       publishTab(info) {
         const tabs = pruneTabs(readTabs(), Date.now(), timeouts.idleMs);
         tabs[tabId] = info;
@@ -376,7 +410,7 @@
       win.location.replace('/');
     }
 
-    try { win.sessionStorage.setItem(ACT_KEY, JSON.stringify({ lastActivity: session.lastActivity, lastBusyEnded: session.lastBusyEnded })); } catch (e) {}
+    try { win.sessionStorage.setItem(ACT_KEY, JSON.stringify({ lastActivity: session.lastActivity, lastBusyEnded: session.lastBusyEnded, path: win.location.pathname })); } catch (e) {}
     session.tick();
     win.setInterval(() => session.tick(), 250);
     const wake = () => session.wake();
@@ -397,6 +431,9 @@
     parseTabs,
     otherTabActive,
     pruneTabs,
+    navigationType,
+    resolveInitialActivity,
+    anySocketConnected,
     createIdleSession,
     mediaPlaying,
     djMixPlaying,

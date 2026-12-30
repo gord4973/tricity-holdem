@@ -127,7 +127,7 @@ app.get('/manifest-bj.json', sendManifest('manifest-bj.json'));
 app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
 // TRICITY CASINO lobby: entrance + host / player game floors. Player app scope /casino, host app scope /host/casino (no overlap with any game app).
 // Mitsubishi vehicle selection tools, ported from tricityquiz (same files, same behaviour). tricityquiz keeps serving its own copies.
-const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(injectIdleLogout(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"'), VER)); };
+const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(injectIdleLogout(Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"'), VER), VER)); };
 app.get(['/finder', '/finder/'], toolHtml('finder/index.html'));
 app.get(['/finder/trim', '/finder/trim/', '/trim', '/trim/'], toolHtml('finder/trim.html'));
 // Team Quiz (live hosted multiplayer quiz, ported from tricityquiz). Host big screen + player phones, socket namespace /teamquiz. Must come before /quiz/:id.
