@@ -234,6 +234,9 @@ module.exports = function attach({ app, io, pwOk }) {
   }
 
   function requestScan({ force = false, reason = 'auto' } = {}) {
+    if (!booted) {
+      return publicScan({ started: 0, coalesced: 0, skipped: 1, scanning: lib.scanning ? 1 : 0, reason, force: force ? 1 : 0 });
+    }
     if (scanJob || lib.scanning) {
       return publicScan({ started: 0, coalesced: 1, skipped: 0, scanning: 1, reason, force: force ? 1 : 0, promise: scanJob || lib.scanPromise });
     }
@@ -558,13 +561,15 @@ module.exports = function attach({ app, io, pwOk }) {
   });
   app.get('/api/jukebox/stream/:fileId', (q, r) => pipeDrive(q, r, q.params.fileId));
 
-  app.post('/api/jukebox/refresh', (q, r) => {
+  app.post('/api/jukebox/refresh', async (q, r) => {
+    await ready;
     const job = requestScan({ force: false, reason: 'open' });
     r.set('Cache-Control', 'no-store');
     r.json(publicScan(job));
   });
   app.post('/api/jukebox/rescan', async (q, r) => {
     if (!hostOk(q.headers['x-host-pin'] || (q.body && q.body.pw))) return r.status(401).json({ ok: 0, error: 'Host PIN required' });
+    await ready;
     const job = requestScan({ force: true, reason: 'manual' });
     const status = await (job.promise || Promise.resolve(job));
     r.json({ ok: 1, ...status });
@@ -608,6 +613,7 @@ module.exports = function attach({ app, io, pwOk }) {
   });
 
   let readyResolve;
+  let booted = false;
   const ready = new Promise(resolve => { readyResolve = resolve; });
   async function boot() {
     if (boot.started) return ready;
@@ -616,6 +622,7 @@ module.exports = function attach({ app, io, pwOk }) {
       await new Promise(resolve => setImmediate(resolve));
       await new Promise(resolve => setImmediate(resolve));
       await lib.initAsync();
+      booted = true;
       requestScan({ force: true, reason: 'boot' });
       setInterval(() => { requestScan({ force: true, reason: 'interval' }); }, REFRESH_MS).unref();
       console.log('jukebox library', lib.status().mode, lib.tracks.length, 'tracks');
@@ -628,20 +635,33 @@ module.exports = function attach({ app, io, pwOk }) {
   boot.started = false;
 
   nsp.on('connection', s => {
-    s.emit('state', snapshot());
-    s.emit('library', lib.status());
-    s.emit('playlists', { ok: 1, playlists: playlists.list() });
-    if (lib.scanning) s.emit('scan', publicScan({ scanning: 1, reason: 'join', force: 0, note: 'Checking Drive for new music…' }));
+    const emitJoin = () => {
+      if (!s.connected) return;
+      s.emit('state', snapshot());
+      s.emit('library', lib.status());
+      s.emit('playlists', { ok: 1, playlists: playlists.list() });
+      if (lib.scanning) s.emit('scan', publicScan({ scanning: 1, reason: 'join', force: 0, note: 'Checking Drive for new music…' }));
+    };
+    if (booted) emitJoin();
+    else ready.then(emitJoin);
     s.on('hello', (o = {}, cb) => {
-      s.data.role = o.role === 'player' ? 'player' : 'remote';
-      s.data.name = String(o.name || '').slice(0, 24);
-      if (s.data.role === 'player' && (!state.playerSid || !nsp.sockets.get(state.playerSid))) state.playerSid = s.id;
-      if (s.data.role === 'player') requestScan({ force: false, reason: 'open' });
-      if (typeof cb === 'function') cb({ ok: 1, player: state.playerSid === s.id, state: snapshot() });
+      const run = () => {
+        s.data.role = o.role === 'player' ? 'player' : 'remote';
+        s.data.name = String(o.name || '').slice(0, 24);
+        if (s.data.role === 'player' && (!state.playerSid || !nsp.sockets.get(state.playerSid))) state.playerSid = s.id;
+        if (s.data.role === 'player') requestScan({ force: false, reason: 'open' });
+        if (typeof cb === 'function') cb({ ok: 1, player: state.playerSid === s.id, state: snapshot() });
+      };
+      if (booted) run();
+      else ready.then(run);
     });
     s.on('refresh', (o = {}, cb) => {
-      const job = requestScan({ force: false, reason: String(o.reason || 'open').slice(0, 24) });
-      if (typeof cb === 'function') cb(publicScan(job));
+      const run = () => {
+        const job = requestScan({ force: false, reason: String(o.reason || 'open').slice(0, 24) });
+        if (typeof cb === 'function') cb(publicScan(job));
+      };
+      if (booted) run();
+      else ready.then(run);
     });
     s.on('progress', (o = {}) => {
       if (s.id !== state.playerSid) return;

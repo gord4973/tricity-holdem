@@ -35,6 +35,8 @@ const ui = {
   playlistSel: 0,
   addingTo: '',
   sheetMode: '',
+  libraryNeedsSync: false,
+  librarySocketReady: false,
 };
 
 function toast(msg) {
@@ -168,7 +170,7 @@ function applyLiveScan(info, opts) {
   }
   const wasWatching = !!startScanWatch._tm;
   applyScanStatus(info);
-  if ((opts && opts.fromPoll) && wasWatching) loadLibrary({ silent: true });
+  if ((opts && opts.fromPoll) && wasWatching) maybeReloadLibrary(info, { fromPoll: true });
 }
 function applyLibraryChrome() {
   const lib = ui.library || {};
@@ -258,7 +260,21 @@ function searchIncludes(hay, needle) {
   return !!(foldedNeedle && foldSearch(h).includes(foldedNeedle));
 }
 
+let libraryLoadPromise = null;
+function maybeReloadLibrary(info, opts) {
+  const Sync = librarySync();
+  const reload = typeof Sync.shouldReloadLibrary === 'function'
+    ? Sync.shouldReloadLibrary(ui.library, info, Object.assign({ reconnect: ui.libraryNeedsSync }, opts || {}))
+    : true;
+  if (!reload) return Promise.resolve(ui.library);
+  return loadLibrary({ silent: true });
+}
 async function loadLibrary(opts) {
+  if (libraryLoadPromise) return libraryLoadPromise;
+  libraryLoadPromise = loadLibraryNow(opts).finally(() => { libraryLoadPromise = null; });
+  return libraryLoadPromise;
+}
+async function loadLibraryNow(opts) {
   const silent = !!(opts && opts.silent);
   const Sync = librarySync();
   const cached = typeof Sync.readCachedDriveLibrary === 'function' ? Sync.readCachedDriveLibrary() : null;
@@ -291,6 +307,7 @@ async function loadLibrary(opts) {
   else if (ui.library && ui.library.demo) showLoad(true);
   else showDriveSearch(!!(ui.library && ui.library.driveConfigured), ui.library);
   if (ui.library && ui.library.scanning) startScanWatch();
+  if (ui.library && Array.isArray(ui.library.tracks)) ui.libraryNeedsSync = false;
 }
 
 async function refreshBrowse(opts) {
@@ -1450,7 +1467,13 @@ function applyState(st) {
 sock.on('connect', () => {
   sock.emit('hello', { role: ROLE, name: ROLE === 'player' ? 'Jukebox' : 'Guest' });
   requestBackgroundScan();
+  if (ui.librarySocketReady) {
+    ui.libraryNeedsSync = true;
+    maybeReloadLibrary(null, { reconnect: true });
+  }
+  ui.librarySocketReady = true;
 });
+sock.on('disconnect', () => { ui.libraryNeedsSync = true; });
 sock.on('state', applyState);
 sock.on('tick', t => {
   if (!ui.state) return;
@@ -1465,11 +1488,11 @@ sock.on('playlists', payload => {
 sock.on('library', payload => {
   const Sync = librarySync();
   if (payload && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library, payload)) return;
-  loadLibrary({ silent: true });
+  maybeReloadLibrary(payload, { fromLibraryEvent: true });
 });
 sock.on('scan', info => {
   applyLiveScan(info);
-  if (info && !info.scanning) loadLibrary({ silent: true });
+  if (info && !info.scanning) maybeReloadLibrary(info, { fromScan: true });
 });
 
 document.querySelectorAll('#dock [data-view]').forEach(b => b.onclick = () => {
@@ -1618,7 +1641,7 @@ $('rescanBtn').onclick = async () => {
   const j = await r.json();
   applyScanStatus({ ...j, scanning: 0 });
   toast(j.ok ? (j.note || 'Scan complete') : (j.error || 'Scan failed'));
-  loadLibrary({ silent: true });
+  maybeReloadLibrary(j, { fromScan: true });
 };
 $('clearQueueBtn').onclick = async () => { if (!await needPin()) return; control('clear'); };
 

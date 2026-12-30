@@ -1236,6 +1236,41 @@ test('client with a Drive library ignores transient demo payloads during a scan'
   assert.equal(Sync.writeCachedDriveLibrary(drive, store), false);
 });
 
+test('idle library reload skips unchanged scans and refreshes once after real changes', async () => {
+  const Sync = require('../public/jukebox/library-sync');
+  const loaded = {
+    demo: false,
+    mode: 'drive',
+    albums: [{ id: 'alb-drive', title: 'Drive Album' }],
+    tracks: [{ id: 'trk-drive', title: 'Drive Song' }],
+  };
+  const unchangedScan = { scanning: 0, changed: 0, tracks: 1, albums: 1, mode: 'drive', demo: false };
+  const changedScan = { scanning: 0, changed: 1, tracks: 2, albums: 1, mode: 'drive', demo: false, addedTracks: 1 };
+  const sameStatus = { scanning: false, tracks: 1, albums: 1, mode: 'drive', demo: false, scanCount: 9 };
+  const grownStatus = { scanning: false, tracks: 2, albums: 1, mode: 'drive', demo: false, scanCount: 10 };
+  const failedScan = { scanning: 0, ok: 0, error: 'Drive scan timed out', tracks: 1, albums: 1, mode: 'drive', demo: false };
+
+  assert.equal(Sync.shouldReloadLibrary(loaded, unchangedScan, { fromScan: true }), false);
+  assert.equal(Sync.shouldReloadLibrary(loaded, sameStatus, { fromLibraryEvent: true }), false);
+  assert.equal(Sync.shouldReloadLibrary(loaded, sameStatus, { fromPoll: true }), false);
+  assert.equal(Sync.shouldReloadLibrary(loaded, changedScan, { fromScan: true }), true);
+  assert.equal(Sync.shouldReloadLibrary(loaded, grownStatus, { fromLibraryEvent: true }), true);
+  assert.equal(Sync.shouldReloadLibrary(loaded, { scanning: 0, changed: 1, tracks: 1, albums: 1, mode: 'drive' }, { fromScan: true }), true);
+  assert.equal(Sync.shouldReloadLibrary(loaded, sameStatus, { reconnect: true }), true);
+  assert.equal(Sync.shouldReloadLibrary(loaded, failedScan, { fromScan: true }), false);
+  assert.equal(Sync.shouldReloadLibrary(null, unchangedScan, { fromScan: true }), true);
+  assert.equal(Sync.shouldReloadLibrary({ demo: false, mode: 'drive', tracks: [], albums: [] }, sameStatus, { fromLibraryEvent: true }), true);
+  assert.equal(Sync.shouldReloadLibrary(loaded, { scanning: 1, tracks: 1, albums: 1 }, { fromScan: true }), false);
+  assert.equal(Sync.shouldReloadLibrary(loaded, { scanning: false, tracks: 0, albums: 0, scanCount: 0 }, { fromLibraryEvent: true }), false);
+
+  const js = await (await get('/jukebox/jukebox.js')).text();
+  const remote = await (await get('/jukebox/remote.js')).text();
+  assert.ok(js.includes('shouldReloadLibrary') && js.includes('maybeReloadLibrary') && js.includes('libraryNeedsSync'));
+  assert.ok(remote.includes('shouldReloadLibrary') && remote.includes('maybeReloadLibrary') && remote.includes('libraryNeedsSync'));
+  assert.equal(js.includes("sock.on('scan', info => {\n  applyLiveScan(info);\n  if (info && !info.scanning) loadLibrary({ silent: true });"), false);
+  assert.equal(remote.includes('if (info && !info.scanning) load();'), false);
+});
+
 test('library scan exposes live Drive folder and file progress', async () => {
   const { Library } = require('../jukebox/library');
   let release;
@@ -1749,6 +1784,23 @@ test('player failed event skips the stuck track without a host PIN', async () =>
   } finally {
     player.close();
     remote.close();
+  }
+});
+
+test('jukebox socket join reports the ready library instead of an empty catalog', async () => {
+  await waitIdle();
+  const st = await jukeStatus();
+  const sock = io(B + '/jukebox', { transports: ['websocket'] });
+  try {
+    const payload = await new Promise((resolve, reject) => {
+      sock.on('library', resolve);
+      sock.on('connect_error', reject);
+    });
+    assert.equal(payload.tracks, st.tracks);
+    assert.ok(payload.tracks >= 18);
+    assert.ok(payload.scanCount >= 1);
+  } finally {
+    sock.close();
   }
 });
 
