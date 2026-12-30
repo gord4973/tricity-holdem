@@ -27,6 +27,53 @@
     return driveConfiguredStatus(src) && !trackCount(src);
   }
 
+  function catalogTrackCount(lib) {
+    if (!lib) return 0;
+    if (Array.isArray(lib.tracks)) return lib.tracks.length;
+    const n = Number(lib.tracks);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  }
+
+  function catalogAlbumCount(lib) {
+    if (!lib) return 0;
+    if (Array.isArray(lib.albums)) return lib.albums.length;
+    const n = Number(lib.albums);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  }
+
+  function libraryIsReady(lib) {
+    return !!(lib && Array.isArray(lib.tracks) && lib.tracks.length);
+  }
+
+  function scanChangedFlag(info) {
+    if (!info || info.changed == null || info.changed === '') return null;
+    return info.changed === true || info.changed === 1 || info.changed === '1';
+  }
+
+  function catalogCountsDiffer(current, info) {
+    if (!info) return false;
+    if (info.tracks != null && catalogTrackCount(info) !== catalogTrackCount(current)) return true;
+    if (info.albums != null && catalogAlbumCount(info) !== catalogAlbumCount(current)) return true;
+    if (info.mode && current && current.mode && info.mode !== current.mode) return true;
+    if (info.demo != null && current && current.demo != null && !!info.demo !== !!current.demo) return true;
+    return false;
+  }
+
+  function shouldReloadLibrary(current, info, opts) {
+    const o = opts || {};
+    if (o.reconnect) return true;
+    if (!libraryIsReady(current)) return true;
+    if (info && (info.scanning || info.started)) return false;
+    if (o.fromLibraryEvent && catalogTrackCount(info) === 0 && !(Number(info.scanCount) > 0)) return false;
+    if (catalogCountsDiffer(current, info)) return true;
+    if (o.fromLibraryEvent) return false;
+    const changed = scanChangedFlag(info);
+    if (changed === false) return false;
+    if (changed === true) return true;
+    if (info && (info.error || info.ok === 0 || info.ok === false)) return false;
+    return false;
+  }
+
   function scanCount(value) {
     const n = Number(value);
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
@@ -111,6 +158,8 @@
     driveConfiguredStatus,
     shouldIgnoreLibraryPayload,
     shouldShowDriveSearchOverlay,
+    libraryIsReady,
+    shouldReloadLibrary,
     readCachedDriveLibrary,
     writeCachedDriveLibrary,
     formatScanCount,

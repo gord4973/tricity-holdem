@@ -2,9 +2,10 @@
 (() => {
 const $ = id => document.getElementById(id);
 const sock = io('/jukebox');
-const ui = { view: 'albums', items: [], state: null };
+const ui = { view: 'albums', items: [], state: null, library: null, libraryNeedsSync: false, librarySocketReady: false };
 let queueHold = false;
 let queueConfirmQid = '';
+let libraryLoadPromise = null;
 
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -14,7 +15,22 @@ function esc(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function maybeReloadLibrary(info, opts) {
+  const Sync = window.JukeboxLibrarySync || {};
+  const reload = typeof Sync.shouldReloadLibrary === 'function'
+    ? Sync.shouldReloadLibrary(ui.library, info, Object.assign({ reconnect: ui.libraryNeedsSync }, opts || {}))
+    : true;
+  if (!reload) return Promise.resolve(ui.library);
+  return load();
+}
+
 async function load() {
+  if (libraryLoadPromise) return libraryLoadPromise;
+  libraryLoadPromise = loadNow().finally(() => { libraryLoadPromise = null; });
+  return libraryLoadPromise;
+}
+
+async function loadNow() {
   const Sync = window.JukeboxLibrarySync || {};
   const cached = typeof Sync.readCachedDriveLibrary === 'function' ? Sync.readCachedDriveLibrary() : null;
   if (!ui.library && cached) ui.library = cached;
@@ -29,6 +45,7 @@ async function load() {
     Sync.writeCachedDriveLibrary(ui.library);
   }
   $('modePill').textContent = ui.library && ui.library.demo ? 'DEMO' : 'DRIVE';
+  if (ui.library && Array.isArray(ui.library.tracks)) ui.libraryNeedsSync = false;
   await browse();
 }
 
@@ -100,12 +117,20 @@ function setScanBadge(msg, show) {
   el.textContent = msg;
   el.classList.remove('hidden');
 }
-sock.on('connect', () => sock.emit('hello', { role: 'remote', name: 'Phone' }));
+sock.on('connect', () => {
+  sock.emit('hello', { role: 'remote', name: 'Phone' });
+  if (ui.librarySocketReady) {
+    ui.libraryNeedsSync = true;
+    maybeReloadLibrary(null, { reconnect: true });
+  }
+  ui.librarySocketReady = true;
+});
+sock.on('disconnect', () => { ui.libraryNeedsSync = true; });
 sock.on('state', st => { ui.state = st; renderNow(); if (ui.view === 'playlist' && !queueHold) renderQueueList(); });
 sock.on('library', payload => {
   const Sync = window.JukeboxLibrarySync || {};
   if (payload && typeof Sync.shouldIgnoreLibraryPayload === 'function' && Sync.shouldIgnoreLibraryPayload(ui.library, payload)) return;
-  load();
+  maybeReloadLibrary(payload, { fromLibraryEvent: true });
 });
 function scanBadgeText(info) {
   const Sync = window.JukeboxLibrarySync || {};
@@ -142,7 +167,7 @@ sock.on('scan', info => {
     stopRemoteScanWatch();
     setScanBadge('', false);
   }
-  if (info && !info.scanning) load();
+  if (info && !info.scanning) maybeReloadLibrary(info, { fromScan: true });
 });
 document.querySelectorAll('.remoteTabs [data-view]').forEach(b => b.onclick = () => {
   ui.view = b.dataset.view;
