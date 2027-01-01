@@ -42,7 +42,13 @@ const APP_MODE = (process.env.APP_MODE || '').trim().toLowerCase();
 const CLUB_MODE = APP_MODE === 'club';
 const HUB_MODE = APP_MODE === 'hub';
 const HUB_BACK_HTML = HUB_MODE ? '<a class="pill hubBack" href=/ aria-label="Back to Main Entrance">← Home</a>' : '';
-const html = f => { const src = Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/<!--HUB_BACK-->/g, HUB_BACK_HTML).replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox|hub)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER), VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
+const injectIdleLogout = (src, ver) => {
+  if (!src || /data-page=hub/.test(src) || src.includes('/idle-logout.js')) return src;
+  const tag = `<script src="/idle-logout.js?v=${ver || ''}"></script>`;
+  if (/<head[^>]*>/i.test(src)) return src.replace(/<head([^>]*)>/i, `<head$1>${tag}`);
+  return tag + src;
+};
+const html = f => { const src = injectIdleLogout(Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/<!--HUB_BACK-->/g, HUB_BACK_HTML).replace(/(href|src)=\/(style\.css|cards\.js|voice\.js|bj\.js|bj\.css|(?:gorilla|madness|craps|casino|quiz|training|club|jukebox|hub)\/[\w.\/-]+\.(?:js|css)|roulette\/[\w.\/-]+\.(?:js|css))/g, `$1=/$2?v=${VER}`).replace(/__V__/g, VER), VER), VER); return (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(src); }; };
 app.get('/media-config.js', (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('application/javascript').send('window.MEDIA_BASE_URL=' + JSON.stringify(Media.mediaBase()) + ';'); });
 app.use((q, r, next) => {
   if (q.method !== 'GET' && q.method !== 'HEAD') return next();
@@ -72,7 +78,7 @@ const sendDjIndex = (q, r) => {
   const f = path.join(DJ_DIR, 'index.html');
   if (!fs.existsSync(f)) return r.status(503).type('text').send('DeckCraft Pro is not built');
   r.set('Cache-Control', 'no-store, max-age=0');
-  r.type('html').send(Media.injectMediaTags(fs.readFileSync(f, 'utf8'), VER));
+  r.type('html').send(injectIdleLogout(Media.injectMediaTags(fs.readFileSync(f, 'utf8'), VER), VER));
 };
 app.get(['/host/dj', '/host/dj/'], sendDjIndex);
 app.use('/host/dj', express.static(DJ_DIR, { index: false, fallthrough: true, setHeaders: (r, f) => {
@@ -121,7 +127,7 @@ app.get('/manifest-bj.json', sendManifest('manifest-bj.json'));
 app.get('/manifest-bj-host.json', sendManifest('manifest-bj-host.json'));
 // TRICITY CASINO lobby: entrance + host / player game floors. Player app scope /casino, host app scope /host/casino (no overlap with any game app).
 // Mitsubishi vehicle selection tools, ported from tricityquiz (same files, same behaviour). tricityquiz keeps serving its own copies.
-const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"'), VER)); };
+const toolHtml = f => (q, r) => { r.set('Cache-Control', 'no-store, max-age=0'); r.type('html').send(injectIdleLogout(Media.injectMediaTags(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8').replace(/(href|src)="\/finder\/([\w.-]+\.(?:js|css))"/g, '$1="/finder/$2?v=' + VER + '"'), VER), VER)); };
 app.get(['/finder', '/finder/'], toolHtml('finder/index.html'));
 app.get(['/finder/trim', '/finder/trim/', '/trim', '/trim/'], toolHtml('finder/trim.html'));
 // Team Quiz (live hosted multiplayer quiz, ported from tricityquiz). Host big screen + player phones, socket namespace /teamquiz. Must come before /quiz/:id.
@@ -179,6 +185,10 @@ app.post('/api/login', (q, r) => {
   const ok = pwOk(q.body && q.body.pw);
   if (ok) r.set('Set-Cookie', `${HOST_COOKIE}=${hostCookieToken()}; Path=/; Max-Age=${HOST_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax${isHttps(q) ? '; Secure' : ''}`);
   r.json({ ok });
+});
+app.post('/api/logout', (q, r) => {
+  r.set('Set-Cookie', `${HOST_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${isHttps(q) ? '; Secure' : ''}`);
+  r.json({ ok: 1 });
 });
 // Host-only DeckCraft Pro Google Drive config. Same Host PIN gate as /host/dj: requires the host session cookie from /api/login.
 app.get('/api/host/dj-config', (q, r) => {
